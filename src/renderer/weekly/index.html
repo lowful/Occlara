@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none';" />
+  <title>Your week</title>
+  <link rel="stylesheet" href="../shared/theme.css" />
+  <link rel="stylesheet" href="../shared/ui.css" />
+  <link rel="stylesheet" href="weekly.css" />
+</head>
+<body>
+  <div class="sheet glass">
+    <header class="drag">
+      <div class="h-brand">
+        <img src="../../../assets/logo-mark.svg" alt="" width="18" height="18" />
+        <div>
+          <h2>Your week</h2>
+          <span id="subtitle" class="sub"></span>
+        </div>
+      </div>
+      <button id="close" class="icon-btn no-drag" title="Close" aria-label="Close"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg></button>
+    </header>
+
+    <div class="body" id="body">
+      <p class="loading" id="loading">Putting your week together...</p>
+
+      <!-- Nothing worth reporting yet -->
+      <section id="empty" hidden>
+        <div class="empty-wrap">
+          <h3 id="empty-title">Not enough to report yet</h3>
+          <p id="empty-msg" class="empty-msg"></p>
+        </div>
+      </section>
+
+      <div id="content" hidden>
+        <!-- Headline: rank + matches graded -->
+        <section class="topline" id="topline"></section>
+
+        <!-- Stat movement -->
+        <section>
+          <h3>What moved</h3>
+          <p id="first-week" class="note" hidden>This is your first week being tracked, so there is nothing to compare against yet. Next week these will show which way each stat is heading.</p>
+          <div class="deltas" id="deltas"></div>
+        </section>
+
+        <!-- Category ratings -->
+        <section id="cat-section">
+          <h3>Your game, rated</h3>
+          <div class="cats" id="cats"></div>
+        </section>
+
+        <!-- Doing well -->
+        <section id="well-section" hidden>
+          <h3>What you are doing well</h3>
+          <ul class="notes good" id="well"></ul>
+        </section>
+
+        <!-- To improve -->
+        <section id="fix-section" hidden>
+          <h3>What to work on</h3>
+          <ul class="notes bad" id="fix"></ul>
+        </section>
+
+        <!-- Recurring mistakes. Sits last because it is the part worth acting
+             on, and it reads better after the numbers have set the context. -->
+        <section id="habits-section" hidden>
+          <h3>Your recurring mistakes</h3>
+          <p class="habits-lede">The mistakes that showed up in more than one of your recent matches, each with its fix.</p>
+          <ul class="habits" id="habits"></ul>
+        </section>
+
+        <div class="actions">
+          <button id="stats" class="btn btn-primary">See full stats</button>
+          <button id="ask" class="btn">Ask the coach</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="../shared/i18n-apply.js"></script>
+  <script src="weekly.js"></script>
+</body>
+</html>

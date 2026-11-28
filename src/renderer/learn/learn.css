@@ -1,0 +1,308 @@
+/* palette: tokens only */
+/* The learning surface, THE TRAINING LOG (8.7). A dashboard of ruled rows in
+   a window of its own: the rank and role as segmented capsules, the coach's
+   pick as the page's one large heading, the twelve as rows with a tick, the
+   champions as rows with a portrait. No card, no box in a box. The tick's
+   colour is --good because it already means "this went well" everywhere
+   else in the app, and it carries a shape as well. */
+
+html, body { width: 100%; height: 100%; background: transparent; overflow: hidden; }
+
+/* The window shaped frame: a solid ground with a hairline. */
+.sheet {
+  margin: 10px; height: calc(100% - 20px);
+  border-radius: var(--r-lg);
+  display: flex; flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+  border: 1px solid var(--line-2);
+}
+
+header {
+  position: relative; z-index: 5;
+  display: flex; align-items: center; gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--line);
+}
+.h-brand { flex: none; display: flex; align-items: center; gap: var(--space-3); }
+header h2 { font-size: 20px; font-weight: 600; letter-spacing: var(--track-display); line-height: 1.1; }
+
+/* Progress in the header. Text AND a rule: the rule is read at a glance, the
+   number is what someone actually wants when they are close to finishing. */
+.hprog { flex: 1 1 auto; display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.hprog-text {
+  flex: none; font-family: var(--font-mono); font-size: 11px; font-weight: 500;
+  font-variant-numeric: tabular-nums;    /* stops the count jittering as it climbs */
+  color: var(--text-dim);
+}
+.hprog-bar { flex: 1 1 auto; min-width: 40px; height: 2px; background: var(--line-2); overflow: hidden; }
+.hprog-bar i {
+  display: block; height: 100%; width: 100%;
+  background: var(--text);
+  /* scaleX rather than width, so the bar animates on the compositor instead of
+     relaying out the header on every frame. */
+  transform: scaleX(0); transform-origin: left center;
+  transition: transform var(--t-med) var(--ease-expo);
+}
+
+.body {
+  flex: 1; overflow-y: auto;
+  padding: var(--space-5) var(--space-5) var(--space-10);
+  display: flex; flex-direction: column;
+  gap: var(--space-10);      /* between groups, beats everything within one */
+}
+.body::-webkit-scrollbar { width: 8px; }
+.body::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.10); border-radius: 4px; }
+.body::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.16); }
+/* A scrolling flex column: nothing in it shrinks to fit, or the last button
+   is squeezed to a sliver once the page is taller than the window. */
+.body > * { flex: none; }
+
+.intro { font-size: 14px; color: var(--text-dim); line-height: 1.5; margin: 0; }
+
+/* ── Who is learning ─────────────────────────────────────────────────────────
+   Rank band and role are graded inputs, not preferences: the role decides which
+   skills apply at all and the band decides every sourced target. Two labelled
+   rows, each a segmented capsule whose thumb shared/seg.js slides. */
+.profile { display: flex; flex-direction: column; gap: var(--space-3); }
+.prof-row { display: flex; flex-direction: column; gap: var(--space-2); }
+/* The shared label (8.7): Geist 12/500, quiet, sentence case. No mono kicker. */
+.prof-label { font-family: var(--font); font-size: 12px; font-weight: 500; line-height: 1.3; color: var(--text-mute); }
+.prof-note { font-size: 13px; color: var(--text-dim); line-height: 1.5; margin: 0; }
+
+/* The capsule, drawn here as shared/seg.js draws it once its thumb is in
+   (ui.css .seg-slide); without the thumb the chosen button carries the fill.
+   Narrower buttons than the shared 16px, so five bands with their marks fit
+   the window on one line; wrapping is allowed and the thumb follows. */
+.seg {
+  display: inline-flex; flex-wrap: wrap; align-self: flex-start; padding: 3px;
+  border: 1px solid var(--line-2); border-radius: var(--r-btn);
+  background: rgba(0, 0, 0, 0.32);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+.seg > button {
+  display: inline-flex; align-items: center; gap: var(--space-1);
+  height: 30px; padding: 0 9px; border: 0; border-radius: var(--r-btn);
+  background: transparent; color: var(--text-dim);
+  font: 500 12px var(--font); white-space: nowrap; cursor: pointer;
+  transition: color var(--t-fast) var(--ease);
+}
+.seg > button:hover:not(:disabled) { color: var(--text); }
+.seg:not(.seg-slide) > button.active { background: var(--text); color: var(--bg); }
+.seg-btn:focus-visible { outline: 2px solid rgba(var(--cyan-rgb), 0.55); outline-offset: 2px; }
+/* The rank mark sits inside its button and inherits nothing from it: the tier
+   colour is set per mark, so it stays readable whether the button is active. */
+.rank-mark { flex: none; width: 14px; height: 14px; }
+
+/* ── The suggestion ──────────────────────────────────────────────────────────
+   The coach's pick, as a SUGGESTION in the dashboard rather than a gate in
+   front of it, and the page's hero: its title is the largest type here. One
+   skill, its target for the next game, and last game's result as two columns
+   divided by the hairline. */
+.focus { display: flex; flex-direction: column; gap: var(--space-3); padding-top: var(--space-5); border-top: 1px solid var(--line); }
+.f-top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.f-eyebrow, .a-track { font-family: var(--font); font-size: 12px; font-weight: 500; line-height: 1.3; color: var(--text-mute); }
+.focus h3 { font-size: 24px; font-weight: 600; letter-spacing: var(--track-display); line-height: 1.15; }
+
+.a-numbers { display: flex; margin-top: var(--space-2); }
+.a-num { flex: 1 1 0; min-width: 0; padding: 0 var(--space-4); border-left: 1px solid var(--line); }
+.a-num:first-child { padding-left: 0; border-left: 0; }
+.a-num-label {
+  font-family: var(--font); font-size: 12px; font-weight: 500; line-height: 1.3; color: var(--text-mute);
+  margin-bottom: var(--space-1);
+}
+.a-num-value {
+  font-size: 28px; font-weight: 600;
+  letter-spacing: var(--track-display); line-height: var(--lh-display);
+  font-variant-numeric: tabular-nums;      /* so a changing number does not jitter */
+  color: var(--text);
+}
+/* Not a number yet. Smaller, because "no game recorded" is a sentence and
+   rendering it at 28px makes an absence look like a result. */
+.a-num-value.is-text { font-size: 14px; font-weight: 500; line-height: 1.4; color: var(--text-dim); }
+.a-num-note { font-size: 12px; color: var(--text-mute); line-height: 1.45; margin-top: var(--space-1); }
+
+/* Last game's verdict. Colour AND a word, never colour alone. */
+.a-num.pass .a-num-value { color: var(--good); }
+.a-num.fail .a-num-value { color: var(--bad); }
+
+/* A target with no sourced benchmark behind it says so, in the UI, every time.
+   The whole feature rests on not presenting a judgement call as a measurement. */
+.a-num-note.unsourced { color: var(--warn); }
+
+/* Why this skill and not one of the other eleven: one quiet line. */
+.a-why { font-size: 13px; line-height: 1.5; color: var(--text-dim); margin-top: var(--space-1); }
+
+/* ── Tracks and lessons ──────────────────────────────────────────────────── */
+.track { display: flex; flex-direction: column; }
+.track + .track { margin-top: var(--space-6); }
+.track-head { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-1); }
+.track-ico { flex: none; color: var(--text-mute); }
+.track-head h3 { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+.track-count {
+  margin-left: auto;
+  font-family: var(--font-mono); font-size: 11px; font-weight: 500;
+  font-variant-numeric: tabular-nums; color: var(--text-mute);
+}
+.track-blurb { font-size: 13px; color: var(--text-dim); line-height: 1.45; margin-bottom: var(--space-2); }
+
+/* A ROW IS TWO CONTROLS. The tick marks a skill done without opening it, which
+   is what makes this a dashboard rather than a reading list; the title opens
+   the lesson. They are separate buttons because a button inside a button is
+   invalid HTML and the inner one stops receiving clicks. A ruled row, its
+   hover a faint fill across the whole of it. */
+.lesson-row {
+  display: flex; align-items: stretch; gap: 0;
+  width: 100%;
+  border-top: 1px solid var(--line);
+  transition: background var(--t-fast) var(--ease);
+}
+.lesson-row:last-child { border-bottom: 1px solid var(--line); }
+.lesson-row:hover { background: rgba(255, 255, 255, 0.035); }
+.lesson-row:focus-within { background: rgba(255, 255, 255, 0.035); }
+
+.row-tick, .row-open {
+  background: none; border: 0; font-family: var(--font);
+  cursor: pointer; padding: var(--space-3) var(--space-2);
+  display: flex; align-items: center; gap: var(--space-3);
+  border-radius: var(--r-frame);
+}
+.row-tick { padding-right: 0; }
+.row-open { flex: 1; text-align: left; min-width: 0; }
+.row-tick:focus-visible, .row-open:focus-visible { outline: 2px solid rgba(var(--cyan-rgb), 0.55); outline-offset: -2px; }
+.row-tick:hover .tick { border-color: var(--text-dim); }
+
+/* The tick is the completion state. It carries a SHAPE as well as a colour,
+   because colour alone is not a state anyone can rely on. */
+.tick {
+  flex: none; width: 18px; height: 18px; border-radius: 50%;
+  border: 1.5px solid var(--line-2);
+  display: flex; align-items: center; justify-content: center;
+  color: transparent;
+  transition: border-color var(--t-fast) var(--ease);
+}
+.lesson-row.done .tick { border-color: var(--good); color: var(--good); }
+.lesson-row.done .l-name { color: var(--text-dim); }
+
+.l-name { flex: 1; font-size: 14px; font-weight: 500; color: var(--text); line-height: 1.35; min-width: 0; }
+.l-chev { flex: none; color: var(--text-mute); }
+
+/* ── Your champions ───────────────────────────────────────────────────────── */
+.starters h3 { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; margin-bottom: var(--space-1); }
+.starters .hint { font-size: 13px; color: var(--text-dim); margin-bottom: var(--space-4); line-height: 1.45; }
+.starter-lanes { display: flex; flex-direction: column; gap: var(--space-5); }
+.lane-name {
+  font-family: var(--font); font-size: 12px; font-weight: 500; line-height: 1.3; color: var(--text-mute);
+  margin-bottom: var(--space-1);
+}
+.picks { display: flex; flex-direction: column; }
+.pick { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--line); }
+.pick:last-child { border-bottom: 1px solid var(--line); }
+/* Riot's Data Dragon licenses these for third-party use, which is why League
+   ships real portraits: the one framed image on the page. */
+.pick img { flex: none; width: 32px; height: 32px; border-radius: var(--r-frame); background: rgba(0, 0, 0, 0.3); }
+.pick-text { min-width: 0; }
+.pick-name { font-size: 14px; font-weight: 500; color: var(--text); }
+.pick-why { font-size: 12px; color: var(--text-mute); line-height: 1.4; }
+
+/* ── A lesson ────────────────────────────────────────────────────────────── */
+.back-btn {
+  align-self: flex-start;
+  display: flex; align-items: center; gap: var(--space-2);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-1);
+  margin-bottom: calc(var(--space-6) * -1);
+  background: transparent; border: none; cursor: pointer;
+  font-family: var(--font); font-size: 13px; font-weight: 500;
+  color: var(--text-mute);
+  border-radius: var(--r-frame);
+  transition: color var(--t-fast) var(--ease);
+}
+.back-btn:hover { color: var(--text); }
+
+.l-head { display: flex; flex-direction: column; gap: var(--space-2); }
+.l-track { font-family: var(--font); font-size: 12px; font-weight: 500; line-height: 1.3; color: var(--text-mute); }
+.l-head h3 { font-size: 24px; font-weight: 600; letter-spacing: var(--track-display); line-height: 1.15; }
+/* The mistake the lesson fixes, set apart because it is the line a player
+   recognises themselves in, and that recognition is what makes them read on. */
+.l-mistake {
+  font-size: 14px; line-height: 1.5; color: var(--text-dim);
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--bad);
+}
+
+.l-body { display: flex; flex-direction: column; gap: var(--space-3); }
+.l-body p { font-size: 14px; line-height: 1.6; color: var(--text-dim); }
+
+.practice h4 { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; margin-bottom: var(--space-3); }
+.q { display: flex; flex-direction: column; }
+.q + .q { margin-top: var(--space-6); }
+.q-text { font-size: 14px; line-height: 1.5; color: var(--text); font-weight: 500; margin-bottom: var(--space-2); }
+.opts { display: flex; flex-direction: column; }
+/* An answer is a ruled row; chosen, it says right or wrong in a word, the
+   row's hairline taking the colour with it. */
+.opt {
+  text-align: left; width: 100%;
+  display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3);
+  padding: var(--space-3) var(--space-2);
+  font-family: var(--font); font-size: 14px; line-height: 1.4;
+  color: var(--text-dim);
+  background: transparent;
+  border: 0; border-top: 1px solid var(--line);
+  cursor: pointer;
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.opt:last-child { border-bottom: 1px solid var(--line); }
+.opt:hover:not(:disabled) { background: rgba(255, 255, 255, 0.035); color: var(--text); }
+.opt:disabled { cursor: default; }
+.opt:focus-visible { outline: 2px solid rgba(var(--cyan-rgb), 0.55); outline-offset: -2px; border-radius: var(--r-frame); }
+/* Right and wrong carry a MARK as well as a colour, for the same reason the
+   completion tick does. */
+.opt.right { color: var(--text); background: rgba(var(--good-rgb), 0.06); }
+.opt.wrong { color: var(--text); background: rgba(var(--bad-rgb), 0.06); }
+.opt-mark { flex: none; font-size: 12px; font-weight: 500; }
+.opt.right .opt-mark { color: var(--good); }
+.opt.wrong .opt-mark { color: var(--bad); }
+
+/* The explanation is the whole point of the quiz: getting it right without
+   knowing why teaches nothing, so this appears either way. */
+.why { font-size: 13px; line-height: 1.5; color: var(--text-dim); padding: var(--space-3) var(--space-2) 0; }
+
+.full { align-self: flex-start; margin-top: var(--space-2); }
+.btn-primary.is-done { background: var(--good); border-color: transparent; }
+
+/* An empty state is never a blank panel. */
+.empty { font-size: 13px; color: var(--text-mute); line-height: 1.5; padding: var(--space-6); text-align: center; }
+/* Until the data lands (8.7): one quiet line where the page will be. */
+#learn-loading { margin: 0; padding: var(--space-6) var(--space-5); font-size: 14px; color: var(--text-mute); }
+#learn-loading[hidden] { display: none; }
+
+/* ── Motion ──────────────────────────────────────────────────────────────────
+   Restrained on purpose: this window is used beside a game, so movement has to
+   register and then STOP. Nothing here loops, and every duration comes from
+   the token scale. The list rises in row by row, once, as it first appears
+   (learn.js sets the delay, capped). */
+.lesson-row { animation: riseIn var(--t-med) var(--ease-expo) both; }
+
+/* Switching view is a short settle, not a slide: the two views are the same
+   place at different depths, so the movement is inward rather than sideways. */
+.view-in { animation: viewIn var(--t-med) var(--ease-expo) both; }
+@keyframes viewIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* The explanation rises in under the answer. */
+.why { animation: riseIn var(--t-med) var(--ease-expo) both; }
+
+/* A completed tick lands rather than blinks on. */
+.lesson-row.done .tick svg { animation: tickIn var(--t-med) var(--ease-spring) both; }
+@keyframes tickIn {
+  from { opacity: 0; transform: scale(0.5); }
+  to   { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hprog-bar i { transition: none; }
+  .lesson-row, .view-in, .why, .lesson-row.done .tick svg { animation: none; }
+}

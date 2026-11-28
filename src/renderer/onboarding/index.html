@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none';" />
+  <title>Welcome to Occlara</title>
+  <link rel="stylesheet" href="../shared/theme.css" />
+  <link rel="stylesheet" href="../shared/ui.css" />
+  <link rel="stylesheet" href="../shared/motion.css" />
+  <link rel="stylesheet" href="../shared/dropdown.css" />
+  <link rel="stylesheet" href="onboarding.css" />
+</head>
+<body>
+  <main class="card glass">
+    <button id="close" class="icon-btn x no-drag" title="Close"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg></button>
+
+    <!-- ── 1. Welcome ─────────────────────────────────────────────────── -->
+    <section class="page" data-page="0">
+      <div class="hero">
+        <img class="mark" src="../../../assets/logo-mark.svg" alt="" width="28" height="28" />
+        <h1>You're in.</h1>
+        <p class="sub">Five quick things, then you're playing.</p>
+      </div>
+      <!-- Language first, before anything else is read, so the rest of the tour
+           and every review arrive in the player's own language. One row with
+           its label, so the welcome page fits its card (onboarding.css). -->
+      <!-- Hidden until the picker is drawn (onboarding.js), so the label never
+           stands over nothing. -->
+      <div class="ob-lang ob-lang-row" id="ob-lang-row" hidden>
+        <label for="ob-language" data-i18n="onboarding.chooseLanguage">Choose your language</label>
+        <div id="ob-language" class="ob-lang-pick"></div>
+        <p class="ob-lang-note" id="ob-language-note" hidden></p>
+      </div>
+      <!-- Three ruled steps, each its index, its title and one line. -->
+      <ol class="steps">
+        <li><span class="n">1</span><div><b>Press Start before your match</b><span>Set your game to Windowed Fullscreen and press Start. While you play, Occlara shows only the map, your agent, the score and the round, each switchable in Settings, and never coaches.</span></div></li>
+        <!-- No agent to confirm since 8.4.4: the engine reads it off the
+             player's own ability bar in the match (coaching-engine.js
+             lookForAgent), and nothing on the sidebar asks for it. -->
+        <li><span class="n">2</span><div><b>Just play</b><span>Nothing asks which agent you are on. Occlara reads it off your own ability bar during the match.</span></div></li>
+        <li><span class="n">3</span><div><b>Read your graded review</b><span>It opens when the match ends: a grade out of 100, your repeated mistakes, what went well and what you missed.</span></div></li>
+      </ol>
+    </section>
+
+    <!-- ── 2. Stay out of the way ─────────────────────────────────────── -->
+    <section class="page" data-page="1" hidden>
+      <div class="hero">
+        <h1>Keep it out of your way</h1>
+        <p class="sub">Occlara sits behind your game like any other app.</p>
+      </div>
+      <p class="lead"><kbd>Ctrl+Shift+M</kbd> hides the window while you play, and brings it back.</p>
+      <div class="keys">
+        <div class="k"><span>Last review</span><kbd>Ctrl+Shift+E</kbd></div>
+        <div class="k"><span>Matches</span><kbd>Ctrl+Shift+H</kbd></div>
+        <div class="k"><span>Hide or show Occlara</span><kbd>Ctrl+Shift+M</kbd></div>
+        <div class="k"><span>Pause / resume</span><kbd>Ctrl+Shift+P</kbd></div>
+        <!-- The one key the player chooses (8.13, shared/flag-key.js). -->
+        <div class="k k-flag"><span>Flag a death</span><span id="ob-flagkey"></span></div>
+      </div>
+      <p class="keys-note">Press your flag key after a death you want to study. You hear one tick, and the review keeps its clip and looks deeper. Nothing is coached while you play, so <kbd>Ctrl+Shift+E</kbd> does nothing during a match.</p>
+    </section>
+
+    <!-- ── 3. What arrives after the match ────────────────────────────── -->
+    <section class="page" data-page="2" hidden>
+      <div class="hero">
+        <h1>After every match</h1>
+        <!-- The Matches note used to be a paragraph under the sample. With the
+             Advanced coaching switch on this page too it overflowed the card
+             by 74px, so it lives in this line now. -->
+        <p class="sub">Your review opens on its own, and Matches keeps every one.</p>
+      </div>
+      <!-- A REAL MATCH, as the grader scores it: the 13 to 11 Abyss match in
+           scripts/fixtures, checked against Riot's record. A hand made sample
+           here once claimed a grade and a mistake the product would never
+           give that match, on the first review a new player ever sees. If the
+           grader changes, rerun it on the fixture and update these numbers.
+           Drawn as one ruled entry, the way the review itself is. -->
+      <div class="ob-review" aria-hidden="true">
+        <div class="obr-head"><span class="obr-result">Victory</span><span class="obr-score">13 : 11</span>
+          <span class="obr-grade"><i>Grade</i><b>71</b></span></div>
+        <div class="obr-cats">
+          <span>Survival <b>61</b></span><span>Impact <b>100</b></span><span>Teamplay <b>54</b></span><span>Decisions <b>60</b></span>
+        </div>
+        <div class="obr-card">
+          <div class="obr-rn">Your repeated mistake</div>
+          <p class="obr-why">Deaths nobody traded: 20 of your 21 deaths went unanswered. Before you swing, check someone can see the same angle.</p>
+        </div>
+      </div>
+      <p class="lead small">Advanced coaching gives you deeper coaching that fits your rank, from damage breakpoints to reads across rounds. Leave it on unless you want fundamentals only.</p>
+      <div class="seg" id="advanced">
+        <button data-val="off">Off, fundamentals</button>
+        <button data-val="on" class="active">On, advanced</button>
+      </div>
+    </section>
+
+    <!-- ── 4. How Occlara watches ─────────────────────────────────────── -->
+    <!-- Record gameplay or Frames only: the recorder's On and Off
+         (recordingMode 'auto' and 'off', Settings' Record match video) and
+         its size. The PC check behind the choice runs as the page opens: main
+         says what Node can tell of this PC (pc-check.js), the page asks the
+         GPU's encoder itself as the recorder's gate does, and pc-rules.js
+         recommends. Every word holds in each game: Valorant and League are
+         recorded, and League's screen is never read (its review is built
+         from the game's own record), so the one sentence about the screen
+         names Valorant. -->
+    <section class="page" data-page="3" id="ob-watch" hidden>
+      <div class="hero">
+        <h1>How Occlara watches</h1>
+        <p class="sub">Pick one. You can change it in Settings.</p>
+      </div>
+      <div class="ob-pc" id="ob-pc">
+        <p class="ob-pc-line checking" id="ob-pc-line" aria-live="polite">Checking this PC</p>
+        <dl class="ob-pc-facts" id="ob-pc-facts" hidden></dl>
+      </div>
+      <!-- Two ruled rows, each a radio: the ring fills for the one chosen. -->
+      <div class="ob-opts" role="radiogroup" aria-label="How Occlara watches">
+        <div class="ob-opt has-res">
+          <button type="button" class="ob-opt-main" id="ob-rec" role="radio" aria-checked="true">
+            <span class="ob-opt-title">Record gameplay <span class="ob-tag" id="ob-rec-tag" hidden>Recommended</span></span>
+            <span class="ob-opt-text">Recorded at about 30 fps for clips of your deaths, kept on this PC. For the smoothest game, turn off NVIDIA Instant Replay, AMD ReLive or Xbox Game Bar capture while Occlara records.</span>
+          </button>
+          <div class="ob-res seg" id="ob-res" role="radiogroup" aria-label="Recording quality">
+            <button type="button" data-res="480" role="radio" aria-checked="false">480p</button>
+            <button type="button" data-res="720" role="radio" aria-checked="true" class="active">720p</button>
+            <button type="button" data-res="1080" role="radio" aria-checked="false">1080p</button>
+          </div>
+        </div>
+        <div class="ob-opt">
+          <button type="button" class="ob-opt-main" id="ob-frames" role="radio" aria-checked="false">
+            <span class="ob-opt-title">Frames only <span class="ob-tag" id="ob-frames-tag" hidden>Recommended</span></span>
+            <span class="ob-opt-text">Nothing is recorded, so your review has no clips. In Valorant the coach reads your screen either way.</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 5. Grade your last matches ─────────────────────────────────── -->
+    <!-- Connect tests the Riot ID and main starts grading the account's recent
+         matches from Riot's record (backfill.js). The rows below follow it as
+         it works, and it carries on after the tour closes. -->
+    <section class="page" data-page="4" hidden>
+      <div class="hero">
+        <h1>Grade your last matches</h1>
+        <p class="sub">Connect your Riot ID and Occlara grades your recent matches from Riot's record.</p>
+      </div>
+      <div class="ob-riot">
+        <input id="ob-riot" class="input" type="text" placeholder="PlayerName#TAG" maxlength="40" autocomplete="off" spellcheck="false" aria-label="Riot ID" />
+        <button id="ob-connect" class="btn btn-primary ob-connect" type="button">Connect</button>
+      </div>
+      <p id="ob-riot-status" class="ob-riot-status" aria-live="polite" hidden></p>
+      <div id="ob-bf" class="ob-bf" hidden>
+        <div id="ob-bf-line" class="ob-bf-line" aria-live="polite"></div>
+        <div id="ob-bf-list" class="ob-bf-list" role="list"></div>
+      </div>
+      <p class="lead small">Use the account you play Valorant on. Every match you record from now on is checked against Riot's record too: who killed you and when, your trades and your clutches.</p>
+    </section>
+
+    <!-- ── Footer nav ─────────────────────────────────────────────────── -->
+    <!-- Back, the progress rule (one segment a page, filled as far as the
+         tour has come; each segment is still the button it was, so a page
+         can be skimmed to), and the one primary capsule. -->
+    <div class="nav">
+      <button id="back" class="btn btn-ghost md">Back</button>
+      <div class="dots" id="dots" aria-label="Progress"></div>
+      <button id="next" class="btn btn-primary md">Next</button>
+    </div>
+  </main>
+
+  <script src="../shared/dropdown.js"></script>
+  <script src="../shared/seg.js"></script>
+  <script src="../shared/i18n-apply.js"></script>
+  <script src="../shared/grade-view.js"></script>
+  <!-- How Occlara watches: its rules, a file of their own so test:pccheck runs them. -->
+  <script src="pc-rules.js"></script>
+  <script src="../shared/motion.js"></script>
+  <script src="../shared/flag-key.js"></script>
+  <script src="onboarding.js"></script>
+</body>
+</html>

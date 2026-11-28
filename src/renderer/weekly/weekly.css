@@ -1,0 +1,162 @@
+/* palette: tokens only */
+/* The weekly report, THE TRAINING LOG (8.7). One ruled sheet in a window of
+   its own: the headline numbers as columns divided by hairlines, then each
+   section a heading and ruled rows. No card, no tinted box, no halo on a
+   bar; a change up is --good and down --bad, with its arrow, never the
+   colour alone. */
+
+body {
+  background: transparent;
+  overflow: hidden;
+  padding: 8px;
+  height: 100vh;
+}
+
+/* The window shaped frame: a solid ground with a hairline, --r-lg. */
+.sheet {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--line-2);
+  background: var(--bg);
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+  box-shadow: var(--shadow-win);
+  overflow: hidden;
+}
+
+/* ── Header ─────────────────────────────────────────────────────────────── */
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--line);
+  flex: 0 0 auto;
+}
+.h-brand { display: flex; align-items: center; gap: var(--space-3); }
+.h-brand h2 { font-size: 20px; font-weight: 600; letter-spacing: var(--track-display); line-height: 1.1; }
+.sub { font-size: 12px; color: var(--text-mute); }
+
+/* ── Body ───────────────────────────────────────────────────────────────── */
+.body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: var(--space-2) var(--space-5) var(--space-6);
+}
+.body::-webkit-scrollbar { width: 8px; }
+.body::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.10); border-radius: 4px; }
+.body::-webkit-scrollbar-track { background: transparent; }
+
+/* Space between sections beats the space within one. */
+section { margin-top: var(--space-10); }
+h3 { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; margin-bottom: var(--space-2); }
+.loading { color: var(--text-dim); font-size: 13px; padding: 28px 0; text-align: center; }
+.note { font-size: 13px; color: var(--text-dim); line-height: 1.5; margin-bottom: var(--space-2); }
+
+/* ── Topline ────────────────────────────────────────────────────────────── */
+/* The headline numbers: columns divided by the hairline, the figure Geist
+   600 with tabular figures, the label the shared one (Geist 12/500, quiet,
+   sentence case: no mono kicker, 8.7). */
+.topline { display: flex; margin-top: var(--space-5); }
+.top-card { flex: 1; min-width: 0; padding: 0 var(--space-4); border-left: 1px solid var(--line); }
+.top-card:first-child { padding-left: 0; border-left: 0; }
+/* The shared hover lift is for a card; these are columns and do not move. */
+.top-card.hover-lift, .top-card.hover-lift:hover { transform: none; box-shadow: none; border-color: var(--line); }
+.top-card .k {
+  font-family: var(--font); font-size: 12px; font-weight: 500; line-height: 1.3;
+  color: var(--text-mute);
+  margin-bottom: var(--space-1);
+}
+.top-card .v {
+  font-size: 28px; font-weight: 600;
+  letter-spacing: var(--track-display); line-height: var(--lh-display);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* ── Stat deltas ────────────────────────────────────────────────────────── */
+/* Ruled rows: the stat, its value, and how it moved, with its arrow. */
+.deltas { display: flex; flex-direction: column; }
+.delta {
+  display: flex; align-items: baseline; gap: var(--space-3);
+  min-height: 40px; padding: var(--space-2) 0;
+  border-top: 1px solid var(--line);
+}
+.delta:last-child { border-bottom: 1px solid var(--line); }
+.delta .label { flex: 1; font-size: 14px; color: var(--text-dim); }
+.delta .value { font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--text); }
+.delta .chg { font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 56px; text-align: right; }
+.delta.up   .chg { color: var(--good); }
+.delta.down .chg { color: var(--bad); }
+.delta.flat .chg { color: var(--text-mute); }
+
+/* ── Category bars ──────────────────────────────────────────────────────── */
+.cats { display: flex; flex-direction: column; gap: var(--space-3); }
+.cat .cat-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: var(--space-1); }
+.cat .name { font-size: 14px; color: var(--text-dim); }
+.cat .score { font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.cat .score .arrow { font-size: 10px; margin-left: 4px; }
+.arrow.up   { color: var(--good); }
+.arrow.down { color: var(--bad); }
+.arrow.flat { color: var(--text-mute); }
+.bar { height: 3px; background: var(--line-2); overflow: hidden; }
+/* Bars fill from zero on open, staggered with the rows, on the compositor:
+   the fill is scaled, never resized (weekly.js sets the scale). */
+.bar > i {
+  display: block; height: 100%; width: 100%;
+  background: var(--text);
+  transform: scaleX(0); transform-origin: left center;
+  transition: transform var(--t-slow) var(--ease-expo);
+  transition-delay: calc(var(--i, 0) * 60ms);
+}
+.cat.best  .name::after { content: ' · strongest'; color: var(--good); font-size: 12px; }
+.cat.worst .name::after { content: ' · weakest';   color: var(--bad);  font-size: 12px; }
+
+/* ── Coach notes ────────────────────────────────────────────────────────── */
+/* Ruled rows, a mark before each: filled in --good for what went well, a
+   ring in --bad for what to work on. */
+.notes { list-style: none; display: flex; flex-direction: column; }
+.notes li {
+  display: flex; align-items: baseline; gap: var(--space-3);
+  padding: var(--space-3) 0;
+  font-size: 14px; line-height: 1.5; color: var(--text);
+  border-top: 1px solid var(--line);
+}
+.notes li:last-child { border-bottom: 1px solid var(--line); }
+.notes li::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; transform: translateY(-2px); }
+.notes.good li::before { background: var(--good); }
+.notes.bad  li::before { box-shadow: inset 0 0 0 1.5px var(--bad); }
+
+/* ── Empty state ────────────────────────────────────────────────────────── */
+.empty-wrap { text-align: center; padding: 48px 16px; }
+.empty-wrap h3 { font-size: 15px; margin-bottom: var(--space-2); }
+.empty-msg { font-size: 13px; color: var(--text-dim); line-height: 1.6; max-width: 40ch; margin: 0 auto; }
+
+/* ── Actions ────────────────────────────────────────────────────────────── */
+.actions { display: flex; gap: var(--space-2); margin-top: var(--space-8); }
+
+/* The window settles in rather than snapping on. It is shown on its first
+   frame (weekly-window.js, ready-to-show), so the whole of this plays on
+   screen. */
+.sheet { animation: sheetIn var(--t-slow) var(--ease-expo) both; }
+
+/* Recurring mistakes. The fix is set as plainly as the mistake, because
+   naming a habit without saying what to do about it is the failure mode of
+   every stats product. Ruled entries, the fix in the ink under the mistake
+   in the support colour. */
+.habits-lede { margin: 0 0 var(--space-2); color: var(--text-dim); font-size: 13px; line-height: 1.5; }
+.habits { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.habit { padding: var(--space-3) 0; border-top: 1px solid var(--line); }
+.habit:last-child { border-bottom: 1px solid var(--line); }
+.habit-head { display: flex; align-items: baseline; gap: var(--space-2); }
+.habit-head b { color: var(--text); font-size: 14px; font-weight: 600; }
+.habit-freq {
+  margin-left: auto; white-space: nowrap;
+  font-family: var(--font); font-size: 12px; font-weight: 500; color: var(--text-mute);
+  font-variant-numeric: tabular-nums;
+}
+.habit-blurb { margin: var(--space-1) 0 0; color: var(--text-dim); font-size: 13px; line-height: 1.5; }
+.habit-fix { margin: var(--space-2) 0 0; color: var(--text); font-size: 13px; font-weight: 500; line-height: 1.5; }

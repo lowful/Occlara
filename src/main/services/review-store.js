@@ -1,0 +1,656 @@
+'use strict';
+
+/**
+ * Every post-match review, kept, for every game.
+ *
+ * A review used to be pushed to a window and then gone, so closing the window
+ * lost the match. The library is where the player goes back to them, and the
+ * cross-match patterns are counted from what is saved here, so a review that
+ * is not saved is a match that does not count.
+ *
+ *   <root>/index.json          one small row per review, newest first, for the list
+ *   <root>/<id>.json           the whole review, exactly as the window paints it
+ *   <root>/<id>/<name>.jpg     the frames the review looked at, when it looked
+ *   <root>/<id>/r<n>-clip.mkv  a clip of each moment it looked at, cut from the
+ *                              match's recording (8.3, shared/clips.js), under
+ *                              a cap on what every clip takes together; a
+ *                              League game's are d<k>-clip.mkv, by death
+ *
+ * A REVIEW IS SAVED MORE THAN ONCE. The Valorant review opens at once from the
+ * screen, again when the scoreboard links, and again when Riot's round record
+ * and the rewritten summary land. Every version goes to the same id, so the
+ * library holds the best one and never three copies of one match.
+ *
+ * A GAME OCCLARA NO LONGER COACHES (games.js RETIRED) HAS NO REVIEWS HERE.
+ * Its saved ones are never listed or opened, so none is counted or shown
+ * anywhere, and they are deleted at launch, folder and row and all
+ * (removeRetired(), from retired-games.js): there is no page left to open
+ * one with.
+ *
+ * Plain fs, no Electron, so the tests run it against a temp folder.
+ */
+
+const fs = require('fs');
+const path = require('path');
+const { CLIP_RE, posterNameOf } = require('../../shared/clips');
+const { isRetired } = require('../../shared/games');
+const { clipNames } = require('../../shared/death-flags');
+const { cleanSaved } = require('../../shared/rating');
+const Display = require('../../shared/display');
+const { todaysTitle } = require('../../shared/mistake-titles');
+
+const MAX_REVIEWS = 300;          // about a season of daily play
+const ID_RE = /^[a-z]+-\d{10,}-[a-z0-9]{4,}$/;
+const FRAME_RE = /^[a-z0-9-]{1,40}\.jpg$/;
+
+/** A review id of a retired game: an id starts with its game (newId). */
+const retiredId = (id) => isRetired(String(id || '').split('-')[0]);
+/** A library row of a retired game, by its game or its id. */
+const retiredRow = (r) => !!r && (isRetired(r.game) || retiredId(r.id));
+
+function readJson(file, fallback) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
+}
+
+/**
+ * Write through a temp file, so a crash mid write never leaves half a JSON,
+ * flushed to the disk before the rename: renamed unflushed, a power cut can
+ * leave the new name on a file of no bytes.
+ */
+function writeJson(file, data) {
+  const tmp = `${file}.tmp`;
+  const fd = fs.openSync(tmp, 'w');
+  try {
+    fs.writeSync(fd, JSON.stringify(data));
+    try { fs.fsyncSync(fd); } catch {}
+  } finally {
+    fs.closeSync(fd);
+  }
+  fs.renameSync(tmp, file);
+}
+
+/** When an id says it was made (newId), or null. */
+function atOfId(id) {
+  const m = /^[a-z]+-(\d{10,})-/.exec(String(id || ''));
+  const at = m ? Number(m[1]) : NaN;
+  return Number.isFinite(at) ? at : null;
+}
+
+/** A new id: the game, the time, and a few random characters. */
+function newId(game, at = Date.now()) {
+  return `${String(game || 'match').toLowerCase().replace(/[^a-z]/g, '') || 'match'}-${at}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/** The row the list shows, from a whole review. */
+/** A saved rating as a row carries it: { value, shown } on the 100 scale, or null. */
+function rowRating(saved) {
+  const s = cleanSaved(saved);
+  return s ? { value: s.value, shown: Display.rating(s.value) } : null;
+}
+
+function metaOf(id, game, review, at) {
+  const r = review || {};
+  const g = r.game || {};
+  const grade = r.grade || null;
+  const top = r.insights && r.insights.mistakes && r.insights.mistakes[0];
+  const flaggedClips = clipNames(r.deathFlags).filter((n) => CLIP_RE.test(n));
+  return {
+    id, game, at,
+    title: g.agent || g.champion || null,
+    map: g.map || null,
+    mode: g.mode || null,
+    result: g.result || null,
+    score: g.score || null,
+    grade: grade && grade.score !== null && grade.score !== undefined
+      ? { score: grade.score, letter: grade.letter, provisional: !!grade.provisional } : null,
+    topMistake: top ? top.title : null,
+    // THE MATCH RATING on the row (9.1, the owner's item 16: Home and Matches
+    // show it beside the grade): the saved one, as its page shows it, on the
+    // 100 scale. A Valorant review with none saved is null; League has no key.
+    // A row saved before 9.1 has no key either, and index.js rates it once
+    // in the background (fillRowRatings).
+    ...(game === 'valorant' ? { rating: rowRating(r.rating) } : {}),
+    verified: !!r.verified,
+    // The Riot match it is linked to, so the match link never gives the same
+    // match to a second review.
+    matchId: r.matchId || null,
+    // And when Riot says that match started, so Home places it in the rank
+    // history by its own start (home-model.js startOf) rather than one put
+    // back from `at`, which is when the watch ended it or Stop was pressed.
+    matchStartedAt: Number.isFinite(r.matchStartedAt) && r.matchStartedAt > 0 ? r.matchStartedAt : null,
+    // And when the screen saw it start (9.1, index.js onValorantMatchEnded):
+    // When you play on Matches times a match never linked to Riot's record by
+    // it (play-times.js startOf). Only on a review that kept one, so every row
+    // saved before is written as it was.
+    ...(Number.isFinite(r.watchedFrom) && r.watchedFrom > 0 ? { watchedFrom: r.watchedFrom } : {}),
+    // A review recording was stopped in the middle of: it never owns its Riot
+    // link against a later recording of the same match.
+    stoppedLive: !!r.stoppedLive,
+    // 'riot' when it was graded from Riot's record of a match the coach never
+    // watched, so the list can say so (backfill.js).
+    source: r.source || null,
+    // Saved while the account had no games left (8.7): the list shows Riot's
+    // numbers and the upgrade card's line for it. Only on a locked one, so
+    // every row saved before is written as it was.
+    ...(r.locked === true ? { locked: true } : {}),
+    // From a recording the player imported (8.12), a live match's review in
+    // every other way. Only on one, so every other row is written as it was.
+    ...(r.imported === true ? { imported: true } : {}),
+    // The clips of the deaths the player flagged (8.13), which the cap spares
+    // (capClips). Only on a review that has some.
+    ...(flaggedClips.length ? { flaggedClips } : {}),
+    // Where its frames are in the AI log (8.2, index.js), so the list can say
+    // whether they are still kept without opening the review. Null when the
+    // log was off; left out for a review saved before 8.2, which kept none
+    // and is looked up by when its match ended (ai-log-store.js scopeFor).
+    ...(r.aiLog !== undefined ? { aiLog: r.aiLog || null } : {}),
+  };
+}
+
+/**
+ * A row as the list hands it out. A review graded from Riot's record alone has
+ * no mistakes (insights.countable), but 8.0.3 and 8.1 wrote the first of the
+ * list it then had into the index as its top one, and a row is only written
+ * again when its own review is saved again. So it is cleaned on the way out,
+ * for the library and Stats alike, and never rewritten on disk. Its top
+ * mistake is in today's words too (9.1, mistake-titles.js): a row saved as
+ * "Died where nobody could trade" lists as "Deaths nobody traded", as its
+ * review now reads.
+ */
+function listed(row) {
+  if (row && row.source === 'riot' && row.topMistake) return { ...row, topMistake: null };
+  const top = row && row.topMistake ? todaysTitle(null, row.topMistake) : null;
+  return top && top !== row.topMistake ? { ...row, topMistake: top } : row;
+}
+
+class ReviewStore {
+  /**
+   * @param opts.year  the year record (year-record.js), which every save
+   *   writes its row to and a removal on purpose takes it from; the library's
+   *   own trim never does (docs/claude/wrapped.md)
+   * @param opts.yearExtra  (id, review) => { rank } for the row, optional
+   */
+  constructor(root, opts) {
+    this.root = root;
+    this.year = (opts && opts.year) || null;
+    this.yearExtra = (opts && typeof opts.yearExtra === 'function') ? opts.yearExtra : null;
+  }
+
+  /** The year record told of a save (by id, so a save again replaces): never a throw out of a save. */
+  recordYear(id, game, at, review) {
+    if (!this.year) return;
+    try {
+      const extra = this.yearExtra ? this.yearExtra(id, review) : null;
+      this.year.put(id, game, at, review, extra);
+    } catch (e) {
+      console.warn('[reviews] the year record:', e && e.message);
+    }
+  }
+
+  ensure() {
+    if (!fs.existsSync(this.root)) fs.mkdirSync(this.root, { recursive: true });
+  }
+
+  /**
+   * The library's rows, newest first.
+   *
+   * AN INDEX THAT CANNOT BE READ IS NEVER AN EMPTY LIBRARY. index.json cut
+   * short by a power cut, or held by a scanner the moment it was read, used to
+   * come back as no rows: the next save wrote an index of one review over
+   * every other row, a remove wrote none, and the clip cap and Clear clips
+   * then took every old review's folder for one no review owns and deleted it
+   * whole, frames and all. So an index that is missing or unreadable is
+   * rebuilt from the reviews on disk (rebuild()), and every write after it
+   * writes the whole library back. A whole index is the list as it is.
+   */
+  index() {
+    const rows = readJson(path.join(this.root, 'index.json'), null);
+    if (!Array.isArray(rows)) return this.rebuild();
+    if (!rows.some((r) => r && r.fromId)) return rows;
+    // A row a rebuild could only make from its id: its review read again.
+    return rows.map((r) => (r && r.fromId ? this.rowOf(r.id) || r : r));
+  }
+
+  /** One review's row from its own file, or null when it cannot be read. */
+  rowOf(id) {
+    const e = readJson(path.join(this.root, `${id}.json`), null);
+    if (!e || !e.review) return null;
+    const at = Number.isFinite(e.at) ? e.at : atOfId(id);
+    return metaOf(id, e.game || String(id).split('-')[0], e.review, at);
+  }
+
+  /**
+   * Every review on disk as the list's rows, newest first: what the index
+   * says when it says nothing. A review whose own file cannot be read either
+   * is still listed, its game and time from its id, and read again at the
+   * next index() (fromId), so a moment's lock never unlists it for good.
+   */
+  rebuild() {
+    let names = [];
+    try { names = fs.readdirSync(this.root); } catch { return []; }
+    const rows = [];
+    for (const name of names) {
+      if (!name.endsWith('.json')) continue;
+      const id = name.slice(0, -'.json'.length);
+      if (!ID_RE.test(id)) continue;
+      const row = this.rowOf(id);
+      if (row) { rows.push(row); continue; }
+      const at = atOfId(id);
+      if (at !== null) rows.push({ ...metaOf(id, id.split('-')[0], null, at), fromId: true });
+    }
+    rows.sort((a, b) => b.at - a.at);
+    return rows;
+  }
+
+  /**
+   * Save (or replace) one review.
+   *
+   * @param entry.id      the review's id, from newId(); the same id replaces
+   * @param entry.game    'valorant' | 'lol'
+   * @param entry.at      when the match ended
+   * @param entry.review  the review object the window paints
+   * @param entry.frames  { name: jpeg base64 } to keep beside it, optional
+   */
+  save({ id, game, at, review, frames }) {
+    if (!ID_RE.test(String(id || ''))) throw new Error(`bad review id: ${id}`);
+    this.ensure();
+    const when = at || Date.now();
+    writeJson(path.join(this.root, `${id}.json`), { id, game, at: when, review });
+    if (frames && typeof frames === 'object') {
+      const dir = path.join(this.root, id);
+      for (const [name, b64] of Object.entries(frames)) {
+        if (!FRAME_RE.test(name) || typeof b64 !== 'string') continue;
+        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, name), Buffer.from(b64, 'base64'));
+      }
+    }
+    const rows = this.index().filter((r) => r && r.id !== id);
+    rows.push(metaOf(id, game, review, when));
+    rows.sort((a, b) => b.at - a.at);
+    // THE TRIM: the oldest reviews past the cap go, files and folders. Their
+    // rows in the year record STAY (trim() never tells it), so Wrapped keeps
+    // a heavy player's January.
+    for (const old of rows.splice(MAX_REVIEWS)) this.trim(old.id);
+    writeJson(path.join(this.root, 'index.json'), rows);
+    this.recordYear(id, game, when, review);
+    return rows[0] && rows.find((r) => r.id === id);
+  }
+
+  /** A review pushed out by the cap: its files go, its index row is the caller's, its year row stays. */
+  trim(id) {
+    if (!ID_RE.test(String(id || ''))) return false;
+    try { fs.rmSync(path.join(this.root, `${id}.json`), { force: true }); } catch {}
+    try { fs.rmSync(path.join(this.root, id), { recursive: true, force: true }); } catch {}
+    return true;
+  }
+
+  /** The list, newest first, optionally one game's. Never a retired game's. */
+  list(game) {
+    const rows = this.index().filter((r) => !retiredRow(r)).map(listed);
+    return game ? rows.filter((r) => r.game === game) : rows;
+  }
+
+  /** One whole review, or null. Null for a retired game's: none can be opened. */
+  get(id) {
+    if (!ID_RE.test(String(id || '')) || retiredId(id)) return null;
+    const e = readJson(path.join(this.root, `${id}.json`), null);
+    if (!e || !e.review || isRetired(e.game) || isRetired(e.review.kind)) return null;
+    return e;
+  }
+
+  /** The last `n` whole reviews of one game, newest first. */
+  recent(game, n = 10) {
+    return this.list(game).slice(0, n).map((r) => this.get(r.id)).filter(Boolean);
+  }
+
+  /** Whether a review is on disk by that id: its own file, read nowhere (the history's test of a review entry). */
+  has(id) {
+    if (!ID_RE.test(String(id || ''))) return false;
+    try { return fs.statSync(path.join(this.root, `${id}.json`)).isFile(); } catch { return false; }
+  }
+
+  /** A kept frame as base64, or null. */
+  frame(id, name) {
+    if (!ID_RE.test(String(id || '')) || !FRAME_RE.test(String(name || ''))) return null;
+    try { return fs.readFileSync(path.join(this.root, id, name)).toString('base64'); } catch { return null; }
+  }
+
+  /** Every kept frame of one review, { name: base64 }, to save it again whole. */
+  framesOf(id) {
+    const out = {};
+    if (!ID_RE.test(String(id || ''))) return out;
+    let names = [];
+    try { names = fs.readdirSync(path.join(this.root, id)); } catch { return out; }
+    for (const name of names) {
+      const b64 = FRAME_RE.test(name) ? this.frame(id, name) : null;
+      if (b64) out[name] = b64;
+    }
+    return out;
+  }
+
+  /**
+   * The ids that saving review `id` dated `at` would push out of the cap, the
+   * same sort save() makes. Replacing a review pushes nothing out.
+   */
+  pushedOutBy(id, at) {
+    const all = this.index().filter(Boolean);
+    if (all.some((r) => r.id === id)) return [];
+    const rows = [...all, { id, at: at || Date.now() }].sort((a, b) => b.at - a.at);
+    return rows.slice(MAX_REVIEWS).map((r) => r.id).filter((x) => x !== id);
+  }
+
+  /**
+   * A review taken out ON PURPOSE (the player deleting an imported recording,
+   * a match that resumed, a stop folded into the whole match, a backfill taken
+   * back): its files, its index row and its year record row go, so the year
+   * never counts a match that was deleted. The cap's trim is trim() above,
+   * and removeRetired's is a game Occlara no longer coaches, which never had
+   * a row; `skipIndex` is that one's.
+   */
+  remove(id, skipIndex = false) {
+    if (!this.trim(id)) return false;
+    if (!skipIndex) {
+      writeJson(path.join(this.root, 'index.json'), this.index().filter((r) => r.id !== id));
+      if (this.year) { try { this.year.drop(id); } catch (e) { console.warn('[reviews] the year record:', e && e.message); } }
+    }
+    return true;
+  }
+
+  /**
+   * Every saved review of a game Occlara no longer coaches, deleted: its
+   * file, its folder (frames, clips) and its library row, and a file or a
+   * folder of one left without a row too. Returns how many reviews went, 0
+   * when there was nothing to delete.
+   *
+   * THE INDEX IS READ ONCE, and written back only from that one read. Read
+   * again after the deletes, an index the disk did not hand over at that
+   * moment (a scanner holding the file) came back as no rows at all, and was
+   * written back empty over every Valorant and League row in the library. An
+   * index that cannot be read is not written at all: its retired rows are
+   * never listed or opened, and go at the next launch that reads it.
+   */
+  removeRetired() {
+    const file = path.join(this.root, 'index.json');
+    const read = readJson(file, null);
+    const rows = Array.isArray(read) ? read : null;
+    const ids = new Set((rows || []).filter(retiredRow).map((r) => r.id).filter((id) => ID_RE.test(String(id || ''))));
+    let names = [];
+    try { names = fs.readdirSync(this.root); } catch { names = []; }
+    for (const name of names) {
+      const id = name.endsWith('.json') ? name.slice(0, -'.json'.length) : name;
+      if (ID_RE.test(id) && retiredId(id)) ids.add(id);
+    }
+    const gone = (r) => !!r && (ids.has(r.id) || retiredRow(r));
+    const stale = !!rows && rows.some(gone);
+    if (!ids.size && !stale) return 0;
+    for (const id of ids) this.remove(id, true);
+    if (stale) writeJson(file, rows.filter((r) => !gone(r)));
+    return ids.size;
+  }
+
+  // ── Clips (8.3) ────────────────────────────────────────────────────────────
+  // A clip of each moment a review looked at, cut from its match's recording
+  // (review-clips.js). Kept in the review's folder beside its frames, so it
+  // goes with the review whichever way the review goes (remove() above, or
+  // pushed out of the library by save()). Never read whole into a review: the
+  // page plays it by range through occlara-clip (clip-scheme.js), and this is
+  // where that scheme's path comes from.
+
+  /**
+   * Where one clip of one review is kept, or null when the id is not a
+   * review's or the name not a clip's (shared/clips.js CLIP_RE): that review's
+   * own folder under the root, and nowhere else.
+   */
+  clipFile(id, name) {
+    if (!ID_RE.test(String(id || '')) || !CLIP_RE.test(String(name || ''))) return null;
+    return path.join(this.root, id, name);
+  }
+
+  /**
+   * Keep one clip beside a review, WRITTEN BY PATH: the bytes go to the file
+   * and nowhere else, never into the review's JSON or through base64 as its
+   * frames do, a clip being a few MB. Through a temp file, so a page playing
+   * the last one under that name never reads half of the next. Returns the
+   * bytes kept, 0 when nothing was.
+   */
+  saveClip(id, name, bytes) {
+    const file = this.clipFile(id, name);
+    if (!file || !bytes || !bytes.length) return 0;
+    const dir = path.dirname(file);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    const tmp = `${file}.tmp`;
+    try {
+      fs.writeFileSync(tmp, bytes);
+      fs.renameSync(tmp, file);
+    } catch (e) {
+      try { fs.rmSync(tmp, { force: true }); } catch {}
+      throw e;
+    }
+    return bytes.length;
+  }
+
+  /*
+   * A clip's POSTER (Orbit, 28 Nov 2026, services/clip-posters.js): one still
+   * of it, kept beside it as <clip>-poster.jpg, read only while its clip is
+   * still there, and deleted wherever its clip is (keepClips, dropClips).
+   */
+  /** Where a clip's poster is kept, or null for an id or a clip name that is not one. */
+  posterFile(id, clip) {
+    const name = posterNameOf(clip);
+    if (!name || !ID_RE.test(String(id || ''))) return null;
+    return path.join(this.root, id, name);
+  }
+
+  /** A clip's poster as base64, or null: none made yet, or its clip gone. */
+  poster(id, clip) {
+    const file = this.posterFile(id, clip);
+    if (!file || !this.hasClip(id, clip)) return null;
+    try { return fs.readFileSync(file).toString('base64'); } catch { return null; }
+  }
+
+  /** Keep a clip's poster beside it, through a temp file; only while the clip is there. Returns the bytes kept. */
+  savePoster(id, clip, bytes) {
+    const file = this.posterFile(id, clip);
+    if (!file || !bytes || !bytes.length || !this.hasClip(id, clip)) return 0;
+    const tmp = `${file}.tmp`;
+    try {
+      fs.writeFileSync(tmp, bytes);
+      fs.renameSync(tmp, file);
+    } catch (e) {
+      try { fs.rmSync(tmp, { force: true }); } catch {}
+      return 0;
+    }
+    return bytes.length;
+  }
+
+  /** A clip deleted, and its poster with it. */
+  removeClipFile(id, clip) {
+    try { fs.rmSync(path.join(this.root, id, clip), { force: true }); } catch {}
+    const poster = this.posterFile(id, clip);
+    if (poster) { try { fs.rmSync(poster, { force: true }); } catch {} }
+  }
+
+  /**
+   * ONE CLIP DELETED BY THE PLAYER (9.1, the owner's item 18, CLIP_DELETE):
+   * the file and its poster, nothing else. The review keeps its frames, facts
+   * and grade, and its page shows the frames where the clip was (present()
+   * asks the disk each time). Returns the bytes freed, 0 when there was no
+   * such clip (a name that is not a clip's, or one already gone).
+   */
+  removeClip(id, name) {
+    const file = this.clipFile(id, name);
+    if (!file) return 0;
+    let bytes = 0;
+    try { const st = fs.statSync(file); if (!st.isFile()) return 0; bytes = st.size; } catch { return 0; }
+    this.removeClipFile(id, name);
+    if (this.hasClip(id, name)) return 0;
+    this.markClipDeleted(id, name);
+    return bytes;
+  }
+
+  /**
+   * Say on the saved review that the player deleted this one clip (9.1), so
+   * every page names it "Clip deleted" rather than taking it for one simply
+   * missing (`review.clipsDeleted`, the clip names, each once, at most every
+   * clip a review can name). Only the review's own file is written.
+   */
+  markClipDeleted(id, name) {
+    if (!ID_RE.test(String(id || '')) || !CLIP_RE.test(String(name || ''))) return false;
+    const file = path.join(this.root, `${id}.json`);
+    const e = readJson(file, null);
+    if (!e || !e.review) return false;
+    const had = Array.isArray(e.review.clipsDeleted) ? e.review.clipsDeleted.filter((n) => typeof n === 'string' && CLIP_RE.test(n)) : [];
+    if (had.includes(name)) return true;
+    e.review.clipsDeleted = [...had, name].slice(-32);
+    writeJson(file, e);
+    return true;
+  }
+
+  /** Whether that clip is on disk. */
+  hasClip(id, name) {
+    const file = this.clipFile(id, name);
+    if (!file) return false;
+    try { return fs.statSync(file).isFile(); } catch { return false; }
+  }
+
+  /** One review's clips on disk: [{ name, bytes }], by name. */
+  clipsOf(id) {
+    if (!ID_RE.test(String(id || ''))) return [];
+    let names = [];
+    try { names = fs.readdirSync(path.join(this.root, id)); } catch { return []; }
+    const out = [];
+    for (const name of names.filter((n) => CLIP_RE.test(n)).sort()) {
+      try {
+        const st = fs.statSync(path.join(this.root, id, name));
+        if (st.isFile()) out.push({ name, bytes: st.size });
+      } catch {}
+    }
+    return out;
+  }
+
+  /**
+   * A review's clips are the last look's: any other clip in its folder (one an
+   * earlier look cut, of a round this one did not choose) goes. Returns how
+   * many went.
+   */
+  keepClips(id, names) {
+    const keep = new Set(names || []);
+    let gone = 0;
+    for (const c of this.clipsOf(id)) {
+      if (keep.has(c.name)) continue;
+      this.removeClipFile(id, c.name); gone += 1;
+    }
+    return gone;
+  }
+
+  /**
+   * Every clip kept, review by review, oldest first: { bytes, clips, reviews,
+   * byReview: [{ id, at, bytes, clips }] }. A folder of clips whose review is
+   * gone from the library (written as it went) sorts before every review.
+   */
+  clipUsage() {
+    const rows = this.index().filter(Boolean);
+    const at = new Map(rows.map((r) => [r.id, r.at]));
+    const flagged = new Map(rows.filter((r) => Array.isArray(r.flaggedClips)).map((r) => [r.id, r.flaggedClips]));
+    let dirs = [];
+    try { dirs = fs.readdirSync(this.root, { withFileTypes: true }); } catch { dirs = []; }
+    const byReview = [];
+    for (const d of dirs) {
+      if (!d.isDirectory() || !ID_RE.test(d.name)) continue;
+      const list = this.clipsOf(d.name);
+      if (!list.length) continue;
+      // Owned when its review is on disk, listed or not: a folder is only
+      // deleted whole when no review is left to lose its frames.
+      const listed = at.has(d.name);
+      const owned = listed || fs.existsSync(path.join(this.root, `${d.name}.json`));
+      byReview.push({
+        id: d.name, at: listed ? at.get(d.name) : owned ? (atOfId(d.name) ?? -Infinity) : -Infinity, owned,
+        bytes: list.reduce((n, c) => n + c.bytes, 0), clips: list.length,
+        ...(flagged.has(d.name) ? { flagged: flagged.get(d.name) } : {}),
+      });
+    }
+    byReview.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    return {
+      bytes: byReview.reduce((n, r) => n + r.bytes, 0),
+      clips: byReview.reduce((n, r) => n + r.clips, 0),
+      reviews: byReview.length,
+      byReview,
+    };
+  }
+
+  /**
+   * THE CAP. Past `capBytes` together, the clips go a review at a time, the
+   * oldest review first (a folder no review owns before any), until what is
+   * left fits. A review that lost its clips keeps its frames, its facts and
+   * its grade, and is told why (clipsCleared, 'space'), which its page says.
+   * A DEATH THE PLAYER FLAGGED KEEPS ITS CLIP (8.13): the cap passes over it,
+   * and only Clear clips or deleting the review takes it. Returns the ids
+   * cleared, oldest first.
+   */
+  capClips(capBytes, flaggedNow) {
+    const cap = Number(capBytes);
+    if (!Number.isFinite(cap) || cap < 0) return [];
+    const u = this.clipUsage();
+    // `flaggedNow`: id -> names, for a review whose flagged clips were cut and
+    // whose next version is not saved yet. Flagged clips do not count against
+    // the cap, so a pile of them never clears every other clip.
+    const spareOf = (r) => new Set([...(r.flagged || []), ...((flaggedNow && flaggedNow.get(r.id)) || [])]);
+    let total = 0;
+    for (const r of u.byReview) {
+      const spare = spareOf(r);
+      total += this.clipsOf(r.id).filter((c) => !spare.has(c.name)).reduce((n, c) => n + c.bytes, 0);
+    }
+    const cleared = [];
+    for (const r of u.byReview) {
+      if (total <= cap) break;
+      const spare = spareOf(r);
+      const going = this.clipsOf(r.id).filter((c) => !spare.has(c.name));
+      if (!going.length) continue;
+      this.dropClips(r, 'space', spare);
+      total -= going.reduce((n, c) => n + c.bytes, 0);
+      cleared.push(r.id);
+    }
+    return cleared;
+  }
+
+  /** Every clip, gone (Clear clips in Settings), each review told so. Returns the ids cleared. */
+  clearClips(reason) {
+    const why = reason === 'space' ? 'space' : 'cleared';
+    const cleared = [];
+    for (const r of this.clipUsage().byReview) {
+      this.dropClips(r, why);
+      cleared.push(r.id);
+    }
+    return cleared;
+  }
+
+  /** One review's clips deleted, and the review told why; a folder no review owns, deleted whole. */
+  dropClips(r, why, spare) {
+    if (!r.owned) {
+      try { fs.rmSync(path.join(this.root, r.id), { recursive: true, force: true }); } catch {}
+      return;
+    }
+    for (const c of this.clipsOf(r.id)) {
+      if (spare && spare.has(c.name)) continue;
+      this.removeClipFile(r.id, c.name);
+    }
+    this.markClipsCleared(r.id, why);
+  }
+
+  /**
+   * Say on the saved review that its clips were cleared, and why: 'space'
+   * (the cap) or 'cleared' (Settings). Only the review's own file is written:
+   * the library's row carries nothing about clips.
+   */
+  markClipsCleared(id, reason) {
+    if (!ID_RE.test(String(id || ''))) return false;
+    const file = path.join(this.root, `${id}.json`);
+    const e = readJson(file, null);
+    if (!e || !e.review) return false;
+    e.review.clipsCleared = { reason: reason === 'space' ? 'space' : 'cleared', at: Date.now() };
+    writeJson(file, e);
+    return true;
+  }
+}
+
+module.exports = { ReviewStore, newId, metaOf, MAX_REVIEWS, ID_RE, FRAME_RE, CLIP_RE };

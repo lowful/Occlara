@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none';" />
+  <title>Occlara</title>
+  <link rel="stylesheet" href="../shared/theme.css" />
+  <link rel="stylesheet" href="../shared/ui.css" />
+  <link rel="stylesheet" href="../shared/motion.css" />
+  <link rel="stylesheet" href="../shared/rating-badge.css" />
+  <link rel="stylesheet" href="shell.css" />
+</head>
+<body>
+  <!-- THE ONE WINDOW (8.1), ORBIT'S TOP BAR (27 Nov 2026). This document is
+       the 56px bar, the account menu's layout and the Recording screen;
+       every page under the bar is a view of its own that
+       src/main/windows/main-window.js lays over #page-host, at x 0 and y
+       TOP_H (56), and it paints over this document, covering anything drawn
+       there: the account menu is drawn over it by a view of its own
+       (main-window.js openMenu). -->
+  <div class="app">
+    <!-- THE SKY (Orbit): the star field and the moon's lit limb, drawn once
+         (shared/sky.js) and cached. On Home its top strip shows behind the
+         bar, where Home's own sky leaves off; mid match the moon rests low
+         behind the Recording screen. Still: nothing here moves mid match. -->
+    <div id="sky" class="sky" aria-hidden="true">
+      <canvas id="sky-stars" class="sky-stars"></canvas>
+      <div id="sky-moon" class="sky-moon"></div>
+    </div>
+
+    <header class="bar drag" aria-label="Occlara">
+      <div class="brand">
+        <!-- The full moon in colour, the 24 unit drawing at 22 (assets/mark-bar.svg,
+             scripts/generate-icon.js): the logo at the bar's own size. -->
+        <img class="mark" src="../../../assets/mark-bar.svg" alt="" width="22" height="22" />
+        <span class="name">Occlara</span>
+      </div>
+
+      <!-- The four links (shell-nav.js TOP), plain words; the current one
+           in the ink with a 4px dot under it that glides from link to link
+           (shell.js placeMarker). -->
+      <nav id="nav" class="nav no-drag" aria-label="Pages">
+        <span id="nav-marker" class="nav-marker" aria-hidden="true"></span>
+      </nav>
+      <!-- Mid match the links are locked (syncSeal), and this says so. -->
+      <p id="sealed-note" class="sealed-note" hidden><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="10.5" width="13" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg><span>Locked until the match ends</span></p>
+      <!-- THE NOTICE LINE (8.3): one line, and only when there is something to
+           say: the licence ending, paused, or a notice from main. Never
+           anything about the match being played. Out of the drag region, the
+           text only, so its title (the whole of a line cut short) can show.
+           Never hidden, only empty, which takes no width: a live region shown
+           and filled in the same moment is not always read out. -->
+      <p id="notice" class="top-notice no-drag" aria-live="polite"></p>
+
+      <div class="bar-end no-drag">
+        <!-- WHAT'S NEW (9.1; Home's update line until then, which sat faint
+             on the moon): once, on the first launch after an update, a small
+             glass pill in the bar that opens What's new, main's words whole in
+             its title ("Occlara updated to 9.1.0. See what's new"). Never mid
+             match: main answers null until the seal lifts (index.js
+             changelogIpc), and the bar hides it while recording. -->
+        <button id="news" class="btn md bar-pill news" type="button" hidden>
+          <span class="btn-label"><svg class="news-spark" viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 1.5c.35 2.9 1.6 4.15 4.5 4.5c-2.9.35-4.15 1.6-4.5 4.5c-.35-2.9-1.6-4.15-4.5-4.5c2.9-.35 4.15-1.6 4.5-4.5z"/><path d="M12.6 10.4c.15 1.2.65 1.7 1.9 1.85c-1.25.15-1.75.65-1.9 1.85c-.15-1.2-.65-1.7-1.85-1.85c1.2-.15 1.7-.65 1.85-1.85z"/></svg><span class="news-text">What's new<span id="news-ver" class="news-ver"></span></span><span class="news-short" aria-hidden="true">New</span></span><span class="btn-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+        </button>
+        <!-- THE GAME (9.1: in the bar's right group, the controls' own 36px
+             and glass, beside the profile, never floating on the art). -->
+        <div id="gamepick" class="game-seg" role="group" aria-label="Game" hidden></div>
+        <!-- BACK TO THE RECORDING VIEW (9.1): recording between matches
+             with a page open, the still dot and "Recording" take the
+             player back to the Recording screen's waiting state. Gone on
+             that screen and mid match (the seal shows it anyway). -->
+        <button id="rec-back" class="rec-back" type="button" title="Back to the Recording screen" aria-label="Back to the Recording screen" hidden>
+          <span class="rec-back-dot" aria-hidden="true"></span><span class="rec-back-word">Recording</span>
+        </button>
+        <!-- The record controls: Start on every page but Home (Home's hero
+             carries the big one), Stop and pause while recording; mid match
+             Stop is the Recording screen's own. Start is the loudest word in
+             the app: the indigo glass, the record icon beside the word, and
+             the arrow sliding in under the pointer. -->
+        <section id="rec" class="rec" aria-label="Recording">
+          <div class="rec-controls">
+            <button id="toggle" class="btn btn-rec toggle" type="button">
+              <span class="btn-label"><span class="t-ico rec-ico" aria-hidden="true"></span><span class="t-label">Start</span></span><span class="btn-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+            </button>
+            <button id="pause" class="icon-btn" type="button" title="Pause or resume (Ctrl+Shift+P)" aria-label="Pause or resume" disabled>
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-blocked="false" aria-hidden="true"><path d="M9 5v14"/><path d="M15 5v14"/></svg>
+            </button>
+          </div>
+        </section>
+        <!-- THE UPDATER IN THE BAR (9.1, the owner's item 22; the native
+             restart question until then): green, a download. While a new
+             version downloads, the arrow with its progress drawn round it;
+             once it is ready, "Restart to update", which installs it and
+             restarts (updater.js install). Never shown while the player is
+             playing (main says nothing then, and the bar hides it), and
+             nothing restarts the app by itself. -->
+        <button id="upd" class="btn md upd" type="button" hidden>
+          <span class="upd-ico" aria-hidden="true">
+            <svg viewBox="0 0 34 34" width="34" height="34" fill="none">
+              <circle class="upd-track" cx="17" cy="17" r="15.25"></circle>
+              <circle id="upd-arc" class="upd-arc" cx="17" cy="17" r="15.25" pathLength="100"></circle>
+              <path class="upd-arrow" d="M17 10.5v10.25M12.75 16.5L17 20.75l4.25-4.25M11.5 24h11"></path>
+            </svg>
+          </span>
+          <span class="upd-word"><span id="upd-label" class="upd-label">Restart to update</span></span>
+        </button>
+        <!-- What a screen reader is told as the update changes state, once. -->
+        <span id="upd-say" class="sr-only" aria-live="polite"></span>
+        <!-- The account menu's button: the profile. -->
+        <button id="menu-btn" class="avatar-btn" type="button" title="Profile, settings and more" aria-label="Profile, settings and more" aria-haspopup="menu" aria-expanded="false" aria-controls="drawer">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8.8" r="3.6"/><path d="M5.2 19.5c1.2-3.4 3.8-5.2 6.8-5.2s5.6 1.8 6.8 5.2"/></svg>
+        </button>
+        <div class="win-controls">
+          <button id="w-min" class="win-btn" type="button" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 10 10" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true"><path d="M0 5.5h10"/></svg></button>
+          <button id="w-max" class="win-btn" type="button" title="Maximize" aria-label="Maximize"><svg viewBox="0 0 10 10" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true"><rect x=".5" y=".5" width="9" height="9" rx="1.5"/></svg></button>
+          <button id="w-close" class="win-btn close" type="button" title="Close Occlara" aria-label="Close"><svg viewBox="0 0 10 10" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true"><path d="M.5.5l9 9M9.5.5l-9 9"/></svg></button>
+        </div>
+      </div>
+    </header>
+
+    <div class="main">
+      <!-- THE ACCOUNT MENU (a dropdown since 8.9.1): opened from the profile
+           button at the bar's right (shell.js setDrawer). Every page in it is
+           locked by the seal like the links (shell.js paintNav). Laid out
+           here and never painted: a page's view paints over this document,
+           so the menu's own view (src/renderer/menu) draws these rows over
+           the page, and the page keeps its width (8.9.1). -->
+      <div id="drawer" class="drawer" role="menu" aria-label="Profile and more" aria-describedby="rail-games" tabindex="-1" hidden>
+        <button id="account" class="account" type="button" role="menuitem" tabindex="-1" hidden></button>
+        <!-- THE GAMES LEFT (8.7): main's words alone (usage.js gamesLeft,
+             shell.js paintGamesLeft), said here and nowhere else. Nothing
+             while a match is read. -->
+        <p id="rail-games" class="rail-games" role="none" hidden></p>
+        <div class="foot" role="none">
+          <button id="nav-profile" class="nav-item" type="button" role="menuitem" tabindex="-1" data-page="profile">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="10" r="3"/><path d="M6.8 18.3a6 6 0 0 1 10.4 0"/></svg>
+            <span>Profile</span>
+          </button>
+          <!-- ASK COACH (Orbit): a review's "Ask about this match" opens it on
+               that match; here it is reachable on its own, locked by the seal
+               like every page. -->
+          <button id="nav-coach" class="nav-item" type="button" role="menuitem" tabindex="-1" data-page="coach">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 5h13A1.5 1.5 0 0 1 20 6.5v9a1.5 1.5 0 0 1-1.5 1.5H11l-4.5 3.5V17h-1A1.5 1.5 0 0 1 4 15.5v-9A1.5 1.5 0 0 1 5.5 5z"/></svg>
+            <span>Ask Coach</span>
+          </button>
+          <!-- PLAYERS (docs/claude/social.md): search the players who made their
+               profile public, locked by the seal like every page (shell.js
+               paintNav), and shown only once the server says player search
+               is open (paintPlayers). -->
+          <button id="nav-players" class="nav-item" type="button" role="menuitem" tabindex="-1" data-page="players" hidden>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5l5 5"/></svg>
+            <span>Players</span>
+          </button>
+          <!-- DUOS (docs/claude/duos.md): a friend's side of the matches you
+               played together, locked by the seal like every page, and shown
+               only once the server says Duos is open (shell.js paintDuos):
+               with it off there is no trace of it. -->
+          <button id="nav-duos" class="nav-item" type="button" role="menuitem" tabindex="-1" data-page="duos" hidden>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8.5" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><path d="M3 19.5a5.5 5.5 0 0 1 11 0"/><path d="M13.6 14.3A5.5 5.5 0 0 1 21.5 19.5"/></svg>
+            <span>Duos</span>
+          </button>
+          <button id="nav-invite" class="nav-item" type="button" role="menuitem" tabindex="-1" data-page="invite">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="8" r="3.5"/><path d="M3.5 20a6.5 6.5 0 0 1 13 0"/><path d="M19 8v6M16 11h6"/></svg>
+            <span>Invite</span>
+          </button>
+          <button id="nav-settings" class="nav-item" type="button" role="menuitem" tabindex="-1" data-page="settings">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7.5h9.5M18.5 7.5H20M4 16.5h3.5M12.5 16.5H20"/><circle cx="16" cy="7.5" r="2.4"/><circle cx="10" cy="16.5" r="2.4"/></svg>
+            <span data-i18n="common.settings">Settings</span>
+          </button>
+          <button id="learn" class="nav-item" type="button" role="menuitem" tabindex="-1" hidden>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A1.5 1.5 0 015.5 4H10a2 2 0 012 2v13a1.5 1.5 0 00-1.5-1.5H4z"/><path d="M20 5.5A1.5 1.5 0 0018.5 4H14a2 2 0 00-2 2v13a1.5 1.5 0 011.5-1.5H20z"/></svg>
+            <span>Learn</span>
+          </button>
+          <!-- REPORT A PROBLEM (docs/claude/feedback.md): a page like the
+               others, locked by the seal (shell.js paintNav). -->
+          <button id="nav-feedback" class="nav-item" type="button" role="menuitem" tabindex="-1" data-page="feedback" title="Report a problem" aria-label="Report a problem">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 20.5V4.5M6 4.5h10.5l-2.2 4 2.2 4H6"/></svg>
+            <span>Report a problem</span>
+          </button>
+          <!-- THE DISCORD (the community): not a page. Main opens the invite in
+               the browser, only as config.js DISCORD_URL and never mid match;
+               the seal locks it like every page (shell.js paintNav). -->
+          <button id="discord" class="nav-item" type="button" role="menuitem" tabindex="-1" title="Join the Occlara Discord" aria-label="Join the Occlara Discord">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M19.27 5.33A16.6 16.6 0 0 0 15.1 4l-.2.4a15.4 15.4 0 0 1 3.7 1.86 12.6 12.6 0 0 0-13.2 0A15.4 15.4 0 0 1 9.1 4.4L8.9 4a16.6 16.6 0 0 0-4.17 1.33C2.1 9.2 1.38 12.97 1.74 16.69a16.8 16.8 0 0 0 5.1 2.58l.83-1.37a10.8 10.8 0 0 1-1.76-.85l.43-.33a11.9 11.9 0 0 0 11.32 0l.43.33c-.56.33-1.15.62-1.76.85l.83 1.37a16.8 16.8 0 0 0 5.1-2.58c.43-4.3-.73-8.04-2.99-11.36zM8.68 14.4c-1 0-1.82-.92-1.82-2.05s.8-2.05 1.82-2.05 1.84.93 1.82 2.05c0 1.13-.8 2.05-1.82 2.05zm6.64 0c-1 0-1.82-.92-1.82-2.05s.8-2.05 1.82-2.05 1.84.93 1.82 2.05c0 1.13-.8 2.05-1.82 2.05z"/></svg>
+            <span>Discord</span>
+          </button>
+        </div>
+      </div>
+      <div id="page-host" class="page-host">
+        <!-- While a match is in progress no page shows: only this. Held (a stop
+             in the middle of a match), it says so and the links stay open. -->
+        <!-- tabindex -1: Start hands the keyboard here (shell.js paintNav),
+             so a Tab from it reaches Stop rather than a hidden page. -->
+        <section id="sealed" class="sealed" aria-label="Recording" tabindex="-1" hidden>
+          <!-- HELD, and LEAGUE: the moon, one line, nothing of the match.
+               The moon is inline so it takes currentColor: the same path
+               as assets/logo-mark.svg, so change both. -->
+          <div id="sealed-quiet" class="sealed-quiet">
+            <svg class="sealed-mark" viewBox="0 0 120 120" width="88" height="88" fill="none" role="img" aria-label="Occlara">
+              <path fill-rule="evenodd" d="M10 60a50 50 0 1 0 100 0a50 50 0 1 0 -100 0ZM49.86 25.85L47.71 26.13L46.57 26.44L45.57 26.83L45.29 26.83L41.57 28.69L40 29.24L39.14 29.33L38.29 29.22L37.43 28.96L36 28.36L35.29 28.24L34.57 28.32L33.71 28.57L32.57 29.02L31.71 29.44L30.57 30.23L29.15 31.43L27.14 33.55L23.97 38L22.14 41.09L21.43 42.51L20.73 44.14L19.29 47.92L18.86 49.25L18.56 51L18.14 54.86L18.1 56.29L18.23 57.71L18.86 60.87L19.14 61.77L19.57 62.62L21 64.28L22.56 66.86L23.4 68L24.14 68.66L26.14 70.01L26.71 70.21L27.14 70.19L29.57 69.25L30.29 68.72L31.06 67.71L31.56 66.86L31.88 66L32.54 62.43L32.76 60.29L32.91 59.86L33.14 59.57L33.43 59.43L33.86 59.38L36.14 59.77L37.43 59.74L38.14 59.62L39 59.27L40.14 58.54L40.86 57.97L41.46 57.29L41.9 56.57L42.22 55.86L42.43 55.14L42.52 54.43L42.54 53.43L42.41 51.86L41.68 48.43L41.73 48L41.93 47.71L42.57 47.38L46.14 46.24L47.43 45.91L51.14 45.38L52.29 45.06L53.43 44.6L54.43 44.07L55.43 43.44L57.14 42.07L58.34 40.86L59.2 39.57L59.76 38.29L60.46 36.14L60.75 35L60.85 34L60.76 33L60.46 31.86L59.88 30.29L59.36 29.29L58.71 28.51L57.86 27.84L56.35 27L54.72 26.29L53.71 26L52.71 25.84ZM69.43 32.85L68.07 33.29L66.71 34.09L65.9 34.86L65.61 35.29L65.33 35.86L64.78 37.71L64.69 38.29L64.69 38.86L64.99 40L65.9 41.86L66.71 43L67.86 44.05L68.86 44.7L69.86 45.18L72 45.85L73.43 46.18L74.57 46.21L76.43 45.91L76.86 45.99L76.94 46.14L76.91 46.43L76.7 46.86L76.2 47.57L75.99 47.71L75.66 48.14L75.06 49.14L74.1 51.86L72.71 54.99L72.43 55.86L72.05 58L72.03 59.14L72.4 60.57L73.05 62L73.46 62.57L74.11 63.29L74.59 63.71L75.14 64.08L77.43 64.99L78.14 65.12L78.71 65.11L79.57 64.94L80.57 64.52L83.43 62.69L84.29 62.39L86.29 61.85L88.71 60.59L89.14 60.51L89.43 60.6L89.65 60.86L89.82 61.29L89.93 61.86L89.96 62.43L89.85 63.14L89.43 64.54L89.32 65.14L89.29 68.14L89.15 69.14L89 69.53L88.86 69.59L88.71 69.51L88.12 68.71L87.71 68.29L87.14 67.91L86.57 67.64L86 67.51L85.43 67.52L84.57 67.64L84 67.84L83.29 68.35L82.65 69L82.26 69.57L81.99 70.14L81.66 71.14L81.54 71.86L81.56 72.86L81.72 73.57L82 74.1L82.45 74.71L82.73 75L83.14 75.25L83.71 75.42L84.29 75.48L85.38 75.29L86.43 74.77L87.18 74.14L88.09 72.86L89 71.11L89.14 70.93L89.29 70.92L89.71 71.3L91.14 72.88L92.14 73.65L92.71 73.85L93.29 73.86L93.86 73.7L94.43 73.41L95 73L95.71 72.34L96.37 71.57L96.97 70.71L97.95 68.86L98.24 68L98.44 67.14L98.97 63.29L99.01 62.29L98.96 61.29L98.75 60L98.45 59L98.01 58L97.37 56.86L96.86 56.13L96.29 55.53L95.86 55.3L95.43 55.19L94.57 55.2L93.43 55.36L92.71 55.61L91.57 56.26L91.29 56.3L91.14 56.22L90.94 55.86L90.79 55.29L90.06 50.71L89.88 50.57L89.61 49.71L89.14 48.86L88.57 48.14L87.69 47.29L86.29 46.21L85.71 45.86L84.86 45.55L83.71 45.39L81.43 45.37L79.43 45.25L78.71 45.15L78.41 45L78.29 44.71L78.33 44.29L79.01 41.29L78.96 40L78.57 38.43L78.11 37.14L77.54 36.14L76.86 35.28L76.14 34.58L75.36 34L74.57 33.57L73.57 33.17L72.57 32.92L71.43 32.76L70.43 32.74ZM95.14 41.57L94.43 41.68L93.71 42.04L93.29 42.43L92.99 43L92.75 44.14L92.69 45.43L92.81 46.43L93.15 47.57L93.69 48.86L94.26 49.86L94.91 50.71L95.71 51.5L96.43 51.98L97.29 52.3L98.14 52.36L99 52.22L99.43 51.93L99.77 51.43L100.06 50.71L100.24 49.86L100.27 49L100.16 48L99.94 47L99.63 46L99.22 45L98.71 44.04L98.14 43.21L97.57 42.59L97 42.11L96.43 41.77L95.86 41.62ZM33.15 44.57L33.43 44.46L33.86 44.48L34.57 44.89L35.16 45.43L35.49 45.86L35.65 46.29L35.63 46.57L35.44 47L35.09 47.43L33.24 49.14L32.57 49.86L32.02 50.71L31.43 52.08L31 52.54L30.71 52.62L30.43 52.46L30.29 52.22L30.12 51.43L30.14 50.57L30.47 49.43L30.98 48L31.66 46.43L32.43 45.25L32.86 44.78ZM40.57 63.27L40 63.5L38.98 64.14L38.57 64.45L38.29 64.8L38.12 65.14L37.97 65.71L37.75 67L37.7 67.71L37.84 68.71L38.1 69.71L39.19 72L39.83 73.71L40.04 74.57L40.31 76.43L40.5 77.14L40.93 78L41.32 78.57L42.43 79.77L43.57 80.71L44.29 81.17L45.29 81.58L48.43 82.38L49.14 82.48L49.71 82.48L52.71 82.02L53.71 81.73L54.43 81.31L55.31 80.43L56.48 78.86L56.89 78L57.08 77L57 76L56.66 74.86L55.58 72.43L54.98 71.43L54.43 70.86L53.86 70.49L51.75 69.71L49.71 68.49L48 67.87L47.43 67.56L46.85 67L45.13 64.57L44.57 64.01L44 63.6L43.43 63.34L42.86 63.21L41.29 63.18ZM32.57 74.26L32 74.46L31.35 75L30.93 75.57L30.75 76.14L30.66 77L30.74 77.86L31.01 78.71L31.43 79.63L31.96 80.43L32.52 81L33.29 81.56L34.14 82L34.71 82.18L35.29 82.22L35.86 82.13L36.71 81.86L37.07 81.57L37.71 80.83L37.97 80.43L38.11 80L38.11 79.29L37.96 78.29L37.75 77.57L37.48 77L37.03 76.29L36.53 75.71L36 75.28L35 74.67L34 74.26ZM66.14 76.85L65.29 76.99L64.39 77.29L63.57 77.73L62.86 78.28L62.33 78.86L61.87 79.57L61.58 80.29L61.41 81.14L61.44 82L61.62 82.71L61.97 83.43L62.43 84.02L63 84.52L63.71 84.95L64.57 85.26L65.43 85.4L66.43 85.39L67.43 85.19L68.43 84.78L69.2 84.29L69.96 83.57L70.46 82.86L70.84 82L71.01 81.14L70.99 80.29L70.77 79.43L70.29 78.57L69.71 77.96L69 77.45L68.14 77.08L67.14 76.87ZM66.56 78.43L67.29 78.44L68 78.6L68.61 78.86L69.21 79.29L69.7 79.86L69.98 80.43L70.12 81L70.12 81.71L69.94 82.43L69.65 83L69.2 83.57L68.7 84L68 84.4L67.29 84.65L66.57 84.76L65.86 84.74L65.29 84.63L64.71 84.41L64.14 84.06L63.71 83.66L63.43 83.28L63.16 82.71L63.04 82.14L63.03 81.57L63.14 81L63.37 80.43L63.71 79.9L64.16 79.43L64.71 79.02L65.29 78.73L65.86 78.54ZM52.29 87.84L51.43 88.05L50.64 88.43L50 88.99L49.63 89.57L49.45 90.29L49.51 91L49.8 91.71L50.22 92.29L50.86 92.87L51.71 93.38L52.57 93.71L53.57 93.91L54.57 93.93L55.57 93.76L56.41 93.43L57.02 93L57.41 92.57L57.65 92.14L57.83 91.29L57.76 90.71L57.61 90.29L57.05 89.43L56.14 88.66L55.57 88.34L54.86 88.06L53.57 87.8ZM52.67 89L53.57 88.92L54.57 89.06L55.52 89.43L56.3 90L56.82 90.71L57 91.43L56.87 92.14L56.47 92.71L56 93.07L55.43 93.31L54.86 93.44L54.14 93.47L53.43 93.38L52.71 93.17L52.1 92.86L51.54 92.43L51.17 92L50.88 91.43L50.8 90.86L50.86 90.43L51.06 90L51.44 89.57L52 89.22ZM74.14 90.56L73.14 90.86L72.29 91.3L71.54 91.86L70.91 92.57L70.57 93.29L70.5 93.86L70.66 94.43L71.14 94.95L71.71 95.23L72.43 95.36L73.29 95.34L74.14 95.16L75 94.84L75.73 94.43L76.44 93.86L76.93 93.29L77.28 92.57L77.36 92L77.22 91.43L76.89 91L76.43 90.7L75.71 90.49L75 90.45ZM74.2 91.43L74.86 91.34L75.43 91.36L75.86 91.47L76.28 91.71L76.52 92L76.66 92.43L76.61 92.86L76.43 93.29L76.11 93.71L75.64 94.14L75 94.53L74.43 94.77L73.71 94.94L73.14 94.97L72.57 94.89L72.14 94.71L71.8 94.43L71.6 94L71.6 93.57L71.83 93L72.29 92.43L72.84 92L73.43 91.68ZM51.71 95.28L50.43 95.54L49.36 96L48.66 96.57L48.46 96.86L48.28 97.29L48.27 98L48.42 98.43L48.67 98.86L49.35 99.57L50.43 100.28L51.71 100.83L53.14 101.22L54.57 101.42L56 101.43L57.29 101.26L58.43 100.9L59.29 100.4L59.57 100.13L59.86 99.71L60.01 99.29L60.03 98.86L59.94 98.43L59.74 98L59.42 97.57L58.99 97.14L57.94 96.43L56.57 95.83L55 95.41L53.29 95.22ZM52.41 96.43L53.57 96.35L54.86 96.47L56 96.75L57.14 97.22L58 97.8L58.55 98.43L58.73 98.86L58.76 99.14L58.62 99.71L58.27 100.14L57.57 100.57L56.71 100.83L55.86 100.95L54.86 100.95L53.71 100.81L52.71 100.55L51.71 100.14L51 99.69L50.42 99.14L50.1 98.57L50.04 98L50.29 97.43L50.76 97L51.43 96.67Z" fill="currentColor"/>
+            </svg>
+            <h1 id="sealed-title">Recording</h1>
+            <p id="sealed-sub" class="sealed-sub">No tips or advice until the match ends. The review opens here the moment it does.</p>
+            <!-- The facts as ruled rows: how the game is read and what comes after. -->
+            <ul id="sealed-facts" class="sealed-facts">
+              <li><b>Game</b><span id="sealed-game">Read the way OBS reads it: the display only, never memory or files</span></li>
+              <li><b>Afterwards</b><span id="sealed-after">Checked against Riot's record once it is published, 90 seconds to four minutes after the end</span></li>
+            </ul>
+            <!-- Stop, as the live screen's (#live-stop): League's game and its
+                 wait carry no Stop in the bar either. Not when held: the
+                 recording has stopped. -->
+            <button id="quiet-stop" class="btn btn-rec active xl live-stop quiet-stop" type="button" hidden>
+              <span class="rec-ico" aria-hidden="true"></span><span>Stop</span>
+            </button>
+          </div>
+          <!-- THE LIVE STATUS (Progress v3, the owner's choice, a deliberate
+               reversal of 8.0's rule), ORBIT'S RECORDING SCREEN: mid a
+               Valorant match, when the recording began, the agent and the
+               map, the score, the round and the round tape the score has drawn
+               (each only while its switch is on: main's PUSH_LIVE, shell.js
+               paintLive), Stop, and the line that the review opens when the
+               match ends. Nothing else of the match: no HP, positions,
+               economy, enemy, advice, tip or review content, and nothing that
+               moves but its arrival and the facts themselves changing. -->
+          <div id="live" class="live-status" hidden>
+            <p class="live-head">
+              <span class="live-dot" aria-hidden="true"></span>
+              <b class="live-word">Recording</b>
+              <span id="live-since" class="live-since"></span>
+              <span id="live-mode" class="live-chip"></span>
+            </p>
+            <!-- THE WAITING STATE (9.1): Start lands here at once (the
+                 Recording view, shell-nav.js), before the match is seen. -->
+            <div id="live-wait" class="live-wait" hidden>
+              <p class="live-wait-title">Waiting for your match to start</p>
+              <p class="live-wait-sub">What you choose below shows here once you are in.</p>
+              <!-- With the live rating on (main's state, never a control here). -->
+              <!-- Recording off or at 480p, main keeps the rating off
+                   (state.live.liveRatingNeeds) and the line says so in
+                   Home's words (shell.js paintLive). -->
+              <p id="live-wait-lr" class="live-wait-lr" hidden><span class="live-wait-lr-dot" aria-hidden="true"></span><span id="live-wait-lr-text">Live rating on. It shows here once the match starts.</span></p>
+            </div>
+            <div id="live-main" class="live-main">
+              <p class="live-who-row"><span id="live-face" class="live-face" hidden></span><span id="live-who" class="live-who"></span></p>
+              <div class="live-score-block">
+                <div id="live-score" class="live-score" aria-label="Score">
+                  <b id="live-team"></b><span class="live-colon" aria-hidden="true">:</span><b id="live-enemy"></b>
+                </div>
+                <p class="live-sides" aria-hidden="true"><span>Your team</span><span>Them</span></p>
+              </div>
+            </div>
+            <!-- THE LIVE RATING (the owner's second exception, 2026-11-26,
+                 docs/claude/screen-silence.md "The live rating"): only with
+                 its Settings switch on, from main's PUSH_LIVE `rating` and
+                 nothing else: the number in the badge (shared/rating-badge.js,
+                 the review's replay's own, drawn here as Orbit glass), its last
+                 move with the engine's plain label, the line so far, marked
+                 "Live, provisional". Never advice, never anything of a review,
+                 never a control. It moves only when a fact arrives. -->
+            <!-- Not reading the kill feed (no row seen for rounds, the recorder's
+                 rows stopped, or the page stopped for its cost): this line in
+                 place of the number, never a number it cannot back. -->
+            <div id="live-rating-off" class="live-rating live-rating-off" hidden>
+              <span class="live-label" title="How much you moved your team's chance to win each round, out of 100. 60 is an even match.">Match rating</span>
+              <span id="lr-off-text" class="lr-off-text">Not reading the kill feed</span>
+              <span class="live-note">The rating is in your review once the match ends.</span>
+            </div>
+            <div id="live-rating" class="live-rating" hidden>
+              <div id="lr-badge" class="rt-r-badge lr-badge"><span id="lr-num" class="rt-r-num lr-num">60</span></div>
+              <div class="lr-side">
+                <div class="lr-head"><span class="live-label" title="How much you moved your team's chance to win each round, out of 100. 60 is an even match.">Match rating</span><span class="lr-prov">Live, provisional</span></div>
+                <div class="lr-move"><span id="lr-delta" class="rt-r-delta lr-delta"></span><span id="lr-label" class="lr-label"></span></div>
+                <span class="live-note lr-low">Usually lower than the confirmed rating. Assists are not counted live.</span>
+              </div>
+              <svg id="lr-line" class="lr-line" viewBox="0 0 200 48" preserveAspectRatio="none" aria-hidden="true">
+                <line id="lr-base" class="lr-base" x1="0" x2="200" y1="24" y2="24"></line>
+                <path id="lr-path" class="lr-path" d=""></path>
+              </svg>
+            </div>
+            <div id="live-tape-block" class="live-tape-block">
+              <p class="live-tape-head"><span id="live-round-block" class="live-round-block"><span class="live-label">Round</span> <b id="live-round"></b></span></p>
+              <div id="live-tape" class="live-tape" role="img"></div>
+            </div>
+            <button id="live-stop" class="btn btn-rec active xl live-stop" type="button">
+              <span class="rec-ico" aria-hidden="true"></span><span>Stop</span>
+            </button>
+            <p class="live-review"><b class="live-review-title">Your review</b> <span class="live-review-sub">opens when the match ends.</span></p>
+            <!-- What shows while recording, the player's own choice, the four
+                 switches Settings holds too: it only ever takes away. The live
+                 rating is never one of them: only Settings and Home's switch
+                 beside Start turn it on, each past its warning, never this
+                 screen. -->
+            <div class="live-choose">
+              <span class="live-note">Shown while recording</span>
+              <div id="live-chips" class="live-chips" role="group" aria-label="Shown while recording"></div>
+              <button id="live-choose" class="live-choose-btn" type="button" aria-expanded="false">Choose</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <script src="../shared/i18n-apply.js"></script>
+  <script src="../shared/sfx.js"></script>
+  <script src="../shared/game-logos.js"></script>
+  <script src="../shared/seg.js"></script>
+  <script src="../shared/motion.js"></script>
+  <script src="../shared/sky.js"></script>
+  <script src="../shared/rating-badge.js"></script>
+  <script src="shell.js"></script>
+</body>
+</html>

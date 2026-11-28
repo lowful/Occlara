@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none';" />
+  <title>Occlara Settings</title>
+  <!-- Before the body: a page of the main window never paints its old window chrome. -->
+  <script src="../shared/embed.js"></script>
+  <link rel="stylesheet" href="../shared/theme.css" />
+  <link rel="stylesheet" href="../shared/ui.css" />
+  <link rel="stylesheet" href="../shared/motion.css" />
+  <link rel="stylesheet" href="../shared/dropdown.css" />
+  <link rel="stylesheet" href="settings.css" />
+</head>
+<body>
+  <div class="sheet glass">
+    <header class="drag">
+      <div class="h-brand">
+        <img src="../../../assets/logo-mark.svg" alt="" width="18" height="18" />
+        <h2 data-i18n="settings.title">Settings</h2>
+      </div>
+      <!-- Which game is being coached. In the header rather than a section
+           halfway down the page, because it changes what most of the controls
+           below it mean. Hidden when only one game is available. -->
+      <div id="gamepick" class="gamepick no-drag" hidden></div>
+      <button id="close" class="icon-btn no-drag" title="Close"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg></button>
+      <!-- ORBIT: the page's grey sub line under its title. -->
+      <p class="page-sub">How Occlara records your matches, and what it shows you.</p>
+    </header>
+
+    <!-- THE TRAINING LOG (8.7): every setting is one ruled group, a heading,
+         one line that says what it changes, and its control on the same row.
+         The longer explanation each group used to open with is folded into a
+         details line under the row, word for word, so nothing a test or a
+         player relies on is gone. No group is a box: a hairline above each one
+         and the dark between them do the grouping. -->
+    <div class="body">
+      <!-- No paragraph about what Occlara is (8.7): the Recording screen says
+           it, and the first group owns this page. -->
+      <section class="group first">
+        <div class="row">
+          <div class="row-text">
+            <h3 data-i18n="settings.tipFrequency" id="capture-title">Capture speed</h3>
+            <p class="hint">Faster reads catch more of every fight. Auto keeps up by itself.</p>
+          </div>
+          <div class="seg ctl" id="capturespeed">
+            <button data-val="auto">Auto</button>
+            <button data-val="1000">1s</button>
+            <button data-val="2000">2s</button>
+            <button data-val="3000">3s</button>
+            <button data-val="5000">5s</button>
+          </div>
+        </div>
+        <details class="more">
+          <summary>How a round is read</summary>
+          <p class="hint" id="capture-hint">How often Occlara reads your screen in a live round. Menus, buy phases and the time spent dead are read less often. Faster reads catch more of every fight, so the review has more to go on. Auto starts at one read a second and keeps it while the AI keeps up, even when a reply takes a few seconds, and steps down on its own only if replies lag further or keep failing. The capture runs in its own process, outside the game.</p>
+        </details>
+        <p class="hint live-cadence" id="cadence-now" hidden></p>
+      </section>
+
+      <!-- The match recorded on this PC (8.3, src/main/services/recorder.js).
+           On or Off, the player's words for it; On is the stored 'auto' it
+           shipped as, the default, which turns itself off on a PC that cannot
+           afford it. The folded hint is written per game (settings.js
+           REC_HINT), since each game records, or does not, in its own way.
+           The status line says it is recording, or why it is not, with a way
+           to try again where it turned itself off. Under it, the clips kept
+           beside the reviews against their cap, and Clear clips. -->
+      <section class="group">
+        <div class="row">
+          <div class="row-text">
+            <h3>Record match video</h3>
+            <p class="hint">Recorded on this PC, so the review can show a clip of each moment. The video never leaves this PC.</p>
+          </div>
+          <div class="ctl ctl-pair">
+            <div class="seg" id="recording">
+              <button data-val="auto">On</button>
+              <button data-val="off">Off</button>
+            </div>
+            <div class="seg rec-res" id="recordingres">
+              <button data-val="480" title="The lightest: 15 frames a second, and the death moments are less sharp.">480p</button>
+              <button data-val="720">720p</button>
+              <button data-val="1080">1080p</button>
+            </div>
+          </div>
+        </div>
+        <details class="more">
+          <summary>What On and Off do</summary>
+          <p class="hint" id="rec-hint"></p>
+        </details>
+        <!-- TURNING RECORDING OFF ASKS FIRST (8.9, the owner's ask): what the
+             recording gives the review, and that the AI log is turned on with
+             it, since the look at each death then has only its frames. The
+             words are per game (settings.js REC_OFF_ASK). It slides open
+             (8.9.2): its one row grows from 0fr to 1fr round a clip, so the
+             panel and its border open together (settings.css). -->
+        <div class="rec-confirm" id="rec-confirm" role="alertdialog" aria-labelledby="rec-confirm-title" aria-describedby="rec-confirm-body" hidden>
+          <div class="rec-confirm-clip">
+            <div class="rec-confirm-box">
+              <p class="rec-confirm-title" id="rec-confirm-title">Turn off recording?</p>
+              <p class="hint rec-confirm-body" id="rec-confirm-body"></p>
+              <div class="rec-confirm-actions">
+                <button id="rec-off-keep" class="btn btn-primary sm" type="button">Keep recording</button>
+                <button id="rec-off-yes" class="btn btn-ghost sm rec-off-yes" type="button">Turn recording off</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="rec-note" id="rec-note" aria-live="polite" hidden></p>
+        <button id="rec-retry" class="btn btn-ghost sm rec-retry" type="button" hidden>Try again</button>
+        <div class="rec-clips">
+          <div class="row">
+            <div class="row-text">
+              <!-- A heading like the other groups' (8.7); what the clips
+                   take is the hint under it, not the heading. -->
+              <h3>Clips</h3>
+              <p class="hint rec-usage" id="clip-usage" aria-live="polite">Clips kept beside your reviews</p>
+              <p class="hint rec-cap-hint">Space the clips may take together. Past it, the oldest reviews lose their clips first and keep their frames and facts.</p>
+            </div>
+            <div class="ctl ctl-pair">
+              <div class="seg rec-cap" id="clipcap">
+                <button data-val="5">5 GB</button>
+                <button data-val="10">10 GB</button>
+                <button data-val="20">20 GB</button>
+                <button data-val="50">50 GB</button>
+              </div>
+              <button id="clip-clear" class="btn btn-ghost sm rec-clear" type="button" disabled>Clear clips</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="group">
+        <div class="row">
+          <div class="row-text">
+            <h3 data-i18n="settings.riotId">Riot ID</h3>
+            <p class="hint">Name#TAG of the account you play Valorant on. A full grade needs it.</p>
+          </div>
+        </div>
+        <div class="riot-row">
+          <input id="riotid" class="input riot-input" type="text" placeholder="PlayerName#TAG"
+                 maxlength="40" autocomplete="off" spellcheck="false" />
+          <button id="trk-connect" class="btn trk-btn" data-i18n="settings.connect">Connect</button>
+        </div>
+        <details class="more">
+          <summary>What Riot's record adds</summary>
+          <p class="hint">Riot's record of each match checks every death the screen read, adds who killed you and when, and counts trades and clutches.</p>
+        </details>
+        <p id="trk-status" class="trk-status" hidden></p>
+        <!-- The grading Connect starts (backfill.js), followed as main pushes
+             it, and the library it fills once it has graded something. -->
+        <p id="bf-status" class="trk-status" aria-live="polite" hidden></p>
+        <button id="bf-open" class="btn btn-link bf-open" type="button" hidden>Open Matches</button>
+      </section>
+
+      <section class="group">
+        <div class="row">
+          <div class="row-text">
+            <h3>Advanced coaching</h3>
+            <p class="hint">Deeper coaching that fits your rank: damage breakpoints, utility timings and reads across rounds, never advice meant for a rank above yours.</p>
+          </div>
+          <div class="seg ctl" id="advanced">
+            <button data-val="on">On</button>
+            <button data-val="off">Off</button>
+          </div>
+        </div>
+        <details class="more">
+          <summary>What stays in either way</summary>
+          <p class="hint">Fundamentals always stay in, and they take over when a match shows you dying on repeat.</p>
+        </details>
+      </section>
+
+      <section class="group">
+        <div class="row">
+          <div class="row-text">
+            <h3 data-i18n="settings.performance">Performance</h3>
+            <p class="hint">Smaller frames for an older PC or a slow connection. The reads get less reliable.</p>
+          </div>
+          <div class="seg ctl" id="capturequality">
+            <button data-val="standard">Quality</button>
+            <button data-val="performance">Performance</button>
+          </div>
+        </div>
+        <details class="more">
+          <summary>What is read at each size</summary>
+          <p class="hint" id="perf-hint">Screenshots are read at 720p so health, the round timer, the score and the location label are legible. Performance sends smaller frames for an older PC or a slow connection, and the reads get less reliable.</p>
+        </details>
+      </section>
+
+      <!-- MATCH STATUS WHILE RECORDING (Progress v3, the owner's choice): what
+           the Recording screen may show mid match, one switch each, all on by
+           default. Only what your own HUD already shows; nothing that tells you
+           what to do. Main leaves out what is off (index.js liveView). -->
+      <section class="group" id="live-group">
+        <div class="row">
+          <div class="row-text">
+            <h3>Match status while recording</h3>
+            <p class="hint">What the Recording screen shows while you play. Only what your own HUD already shows, and never a tip: your review stays locked until the match ends.</p>
+          </div>
+        </div>
+        <div class="row sub">
+          <div class="row-text">
+            <h4>Map</h4>
+            <p class="hint">The map you are playing on, with its art behind the card.</p>
+          </div>
+          <div class="seg ctl" id="livemap">
+            <button data-val="on">On</button>
+            <button data-val="off">Off</button>
+          </div>
+        </div>
+        <div class="row sub">
+          <div class="row-text">
+            <h4>Agent</h4>
+            <p class="hint">Your agent and its portrait, once it is read off your own HUD.</p>
+          </div>
+          <div class="seg ctl" id="liveagent">
+            <button data-val="on">On</button>
+            <button data-val="off">Off</button>
+          </div>
+        </div>
+        <div class="row sub">
+          <div class="row-text">
+            <h4>Score</h4>
+            <p class="hint">The score, and the round tape it draws as rounds are won and lost.</p>
+          </div>
+          <div class="seg ctl" id="livescore">
+            <button data-val="on">On</button>
+            <button data-val="off">Off</button>
+          </div>
+        </div>
+        <div class="row sub">
+          <div class="row-text">
+            <h4>Round</h4>
+            <p class="hint">The round being played.</p>
+          </div>
+          <div class="seg ctl" id="liveround">
+            <button data-val="on">On</button>
+            <button data-val="off">Off</button>
+          </div>
+        </div>
+        <!-- THE LIVE RATING (the owner's second exception, 2026-11-26,
+             docs/claude/screen-silence.md "The live rating"): OFF by default,
+             a plain warning beside it and a confirm before it turns on. Main
+             decides everything (index.js syncLiveRating, liveView); this page
+             only writes the two switches and shows the widget's address. -->
+        <div class="row sub" id="lr-row">
+          <div class="row-text">
+            <h4>Live rating</h4>
+            <p class="hint">Your match rating, out of 100, on the Recording screen while you play, moving as the kill feed shows your kills and deaths. Marked provisional: it usually reads lower than the confirmed rating in your review, and assists are not counted live.</p>
+            <p class="hint lr-warn" id="lr-warn">It shows a number about your play while you play. Riot does not approve apps that show real-time data that changes how you play. Occlara shows a number and what happened, never what to do. Your choice.</p>
+            <p class="hint lr-needs" id="lr-needs" hidden>Needs Record match video on, at 720p or 1080p: the kill feed is read from the recording five times a second there. At 480p or with recording off too few of your kills were found to show a number, so the live rating stays off.</p>
+          </div>
+          <div class="seg ctl" id="liverating">
+            <button data-val="on">On</button>
+            <button data-val="off">Off</button>
+          </div>
+        </div>
+        <div class="rec-confirm" id="lr-confirm" role="alertdialog" aria-labelledby="lr-confirm-title" aria-describedby="lr-confirm-body" hidden>
+          <div class="rec-confirm-clip">
+            <div class="rec-confirm-box">
+              <p class="rec-confirm-title" id="lr-confirm-title">Show your rating while you play?</p>
+              <p class="hint rec-confirm-body" id="lr-confirm-body">Riot does not approve apps that show real-time data that changes how you play. Occlara shows a number and what happened, never what to do. Turning it on is your choice.</p>
+              <div class="rec-confirm-actions">
+                <button id="lr-keep-off" class="btn btn-primary sm" type="button">Keep it off</button>
+                <button id="lr-turn-on" class="btn btn-ghost sm" type="button">Turn it on</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="row sub" id="lrs-row">
+          <div class="row-text">
+            <h4>Stream widget</h4>
+            <p class="hint" id="lrs-hint">The live rating as a browser source for OBS, so your viewers see it move. Served on this PC only, and only while this is on. Needs Live rating on.</p>
+          </div>
+          <div class="seg ctl" id="liveratingstream">
+            <button data-val="on">On</button>
+            <button data-val="off">Off</button>
+          </div>
+        </div>
+        <div class="lr-widget" id="lr-widget" hidden>
+          <div class="lr-line">
+            <div class="seg ctl lr-size" id="lr-size" aria-label="Widget size">
+              <button data-val="standard" class="active">Standard</button>
+              <button data-val="compact">Compact</button>
+            </div>
+            <code class="lr-url" id="lr-url"></code>
+            <button class="btn btn-ghost sm" id="lr-copy" type="button">Copy</button>
+          </div>
+          <p class="hint" id="lr-obs">In OBS, add a Browser source, paste this address and set the width to 520 and the height to 190.</p>
+          <p class="hint lr-err" id="lr-err" hidden></p>
+        </div>
+      </section>
+
+      <section class="group">
+        <div class="row">
+          <div class="row-text">
+            <h3>Sounds</h3>
+            <p class="hint">A short sound when recording starts and another when it stops, so you know it is on without looking away from the game. The flag key ticks when pressed.</p>
+          </div>
+          <div class="seg ctl" id="sounds">
+            <button data-val="on">On</button>
+            <button data-val="off">Off</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- THE ACCOUNT (8.7): who is signed in, the plan, the games left and
+           the account key, every line as main hands it (account-service.js
+           view, usage.js), the key copied by main. Signed in through the
+           browser it ends on Sign out; on a licence key alone it offers the
+           browser sign in, the key working on either way. -->
+      <section class="group account" id="acct" aria-labelledby="acct-title">
+        <div class="row"><div class="row-text"><h3 id="acct-title">Account</h3></div></div>
+        <div class="kvs">
+          <div class="kv" id="acct-email-row" hidden><span>Email</span><span id="acct-email" class="acct-val"></span></div>
+          <div class="kv" id="acct-tier-row" hidden><span>Plan</span><b id="acct-tier"></b></div>
+          <div class="kv" id="acct-games-row" hidden><span>Games</span><span id="acct-games" class="acct-val"></span></div>
+          <div class="kv" id="acct-key-row" hidden>
+            <span>Account key</span>
+            <span class="acct-key-wrap">
+              <span id="acct-key" class="acct-key"></span>
+              <button id="acct-copy" class="btn btn-ghost sm" type="button">Copy</button>
+            </span>
+          </div>
+        </div>
+        <p id="acct-out" class="hint acct-out" hidden>Sign in with your browser to see your games and invite friends. Your licence key keeps working.</p>
+        <p id="acct-wait" class="acct-wait" aria-live="polite" hidden>Continue in your browser. This page updates once you have signed in.</p>
+        <p id="acct-error" class="trk-status err" hidden></p>
+        <div class="acct-actions">
+          <button id="acct-signin" class="btn btn-primary sm" type="button" hidden>Sign in with your browser</button>
+          <button id="acct-cancel" class="btn btn-ghost sm" type="button" hidden>Cancel</button>
+          <button id="acct-manage" class="btn btn-ghost sm" type="button">Manage plan</button>
+          <button id="acct-upgrade" class="btn btn-ghost sm" type="button" hidden>Upgrade</button>
+          <button id="acct-invite" class="btn btn-ghost sm" type="button">Invite friends</button>
+          <button id="acct-signout" class="btn btn-ghost sm danger" type="button" hidden>Sign out</button>
+        </div>
+        <p id="acct-said" class="sr-only" aria-live="polite"></p>
+      </section>
+
+      <section class="group license" id="lic">
+        <div class="row"><div class="row-text"><h3>License</h3></div></div>
+        <div class="kvs">
+          <div class="kv"><span>Plan</span><b id="lic-plan">·</b></div>
+          <div class="kv"><span>Status</span><span id="lic-status" class="badge">·</span></div>
+          <div class="kv"><span>Expires</span><b id="lic-expiry">·</b></div>
+        </div>
+        <p id="lic-ended" class="lic-ended" hidden></p>
+      </section>
+
+      <!-- Language lives at the bottom, with the other set-once settings. It is
+           changed rarely, so it does not earn a spot above the controls players
+           actually tune between matches. -->
+      <section class="group">
+        <div class="row">
+          <div class="row-text">
+            <h3 data-i18n="common.language">Language</h3>
+            <p class="hint" data-i18n="common.languageHint">Coaching tips and the app appear in this language.</p>
+          </div>
+          <div class="ctl ctl-pair lang-ctl">
+            <div id="language" class="lang-select"></div>
+            <button id="lang-save" class="btn btn-ghost sm trk-btn" data-i18n="common.save" disabled>Save</button>
+          </div>
+        </div>
+        <p class="hint" id="language-note" hidden></p>
+        <p id="lang-status" class="trk-status" hidden></p>
+      </section>
+
+      <section class="group">
+        <div class="row"><div class="row-text"><h3>Hotkeys</h3></div></div>
+        <!-- The one key the player chooses (8.13). It is held only during a
+             Valorant match, and the game does not receive it. -->
+        <div class="row">
+          <div class="row-text">
+            <h3>Flag a death</h3>
+            <p class="hint">Press it after a death in a Valorant match. That death keeps its clip and gets a deeper look in the review. The key only works during a match.</p>
+          </div>
+          <div class="ctl" id="flagkey"></div>
+        </div>
+        <div class="kvs">
+          <div class="kv"><span>Open your last review</span><kbd>Ctrl+Shift+E</kbd></div>
+          <div class="kv"><span>Open Matches</span><kbd>Ctrl+Shift+H</kbd></div>
+          <div class="kv"><span>Hide or show Occlara</span><kbd>Ctrl+Shift+M</kbd></div>
+          <div class="kv"><span>Pause / resume</span><kbd>Ctrl+Shift+P</kbd></div>
+          <div class="kv"><span>Settings</span><kbd>Ctrl+Shift+S</kbd></div>
+        </div>
+      </section>
+
+      <!-- WHAT'S NEW AND THE COMMUNITY: two ruled rows, each one line and its
+           capsule. What's new is a page of the window (the changelog), the
+           Discord opens in the browser by main, exactly config.js
+           DISCORD_URL, never mid match. -->
+      <section class="group">
+        <div class="row">
+          <div class="row-text">
+            <h3>What's new in Occlara</h3>
+            <p class="hint">What changed in each version, newest first.</p>
+          </div>
+          <div class="ctl">
+            <button id="whatsnew-open" class="btn btn-ghost sm" type="button">See what's new</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="group">
+        <div class="row">
+          <div class="row-text">
+            <h3>Community</h3>
+            <p class="hint">Talk with other players and tell us what to build next.</p>
+          </div>
+          <div class="ctl">
+            <button id="discord-open" class="btn btn-ghost sm" type="button">Join the Discord</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ADVANCED. The frame log is the raw material of every review, and the
+           viewer for it is a debugging tool, so it lives down here rather than
+           in the sidebar. -->
+      <section class="group">
+        <div class="row">
+          <div class="row-text">
+            <h3>AI log</h3>
+            <p class="hint">Keeps the frames Occlara reads and what it parsed from each, for your last few sessions.</p>
+          </div>
+          <div class="ctl ctl-pair">
+            <div class="seg" id="ailog">
+              <button data-val="on">On</button>
+              <button data-val="off">Off</button>
+            </div>
+            <button id="open-ailog" class="btn btn-ghost sm trk-btn ailog-open">Open the AI log</button>
+          </div>
+        </div>
+        <!-- Locked on with recording on and off (8.9): the look at each
+             death finds its moments in these frames (index.js forensicsFor),
+             the clips are cut where they say, and with no video they are all
+             the look has. -->
+        <p class="hint ailog-lock" id="ailog-lock" hidden></p>
+        <details class="more">
+          <summary>Why the review needs it</summary>
+          <p class="hint">The review goes back to these to look at the moment before a death, so it is always on: without them the review would have no frames to show. Sealed while a match is in progress.</p>
+        </details>
+      </section>
+
+      <section class="wip">
+        <p class="wip-line">Occlara is a work in progress.</p>
+        <p class="wip-line">Found a bug or have feedback? Email
+          <span id="support-email" class="wip-mail" title="Click to copy">support@occlara.app</span>
+        </p>
+        <p class="wip-line ver">
+          <!-- The version opens What's new; the check for an update is its own word beside it. -->
+          <button id="version" class="ver-link" type="button" title="See what's new in this version">Version ...</button>
+          <span id="update-state" class="upd"></span>
+          <button id="update-check" class="ver-link quiet" type="button">Check for updates</button>
+        </p>
+        <!-- THE NOTICE THE GAMES' OWNER ASKS FOR (8.3.2), under the version.
+             Riot's is its own words, exactly as its policy gives them, so it
+             is never translated or reworded. -->
+        <p class="wip-line legal" id="legal-riot">Occlara isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>
+      </section>
+    </div>
+
+    <!-- Quiet capsules: the plan and the way out, no longer a bank of full
+         width buttons under every page. -->
+    <footer>
+      <div class="footer-actions">
+        <button id="purchase" class="btn btn-ghost sm" data-i18n="settings.manageSub">Manage subscription</button>
+        <button id="logout" class="btn btn-ghost sm danger" data-i18n="settings.logOut">Log out</button>
+      </div>
+      <button id="quit" class="btn btn-ghost sm">Quit</button>
+    </footer>
+  </div>
+
+  <script src="../shared/dropdown.js"></script>
+  <script src="../shared/seg.js"></script>
+  <script src="../shared/i18n-apply.js"></script>
+  <script src="../shared/motion.js"></script>
+  <script src="../shared/flag-key.js"></script>
+  <script src="settings.js"></script>
+</body>
+</html>

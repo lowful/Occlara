@@ -1,0 +1,386 @@
+/* palette: tokens only */
+/* Stats (8.7 redesign, THE TRAINING LOG). One ruled page: the rank is the
+   hero, the numbers under it sit in columns divided by the hairline, and every
+   list is rows separated by a rule. No card anywhere; the only framed things
+   are an agent's portrait and the skeleton while the tracker answers. Held to
+   the tokens by check:palette (the first line above). */
+
+html, body { width: 100%; height: 100%; background: transparent; overflow: hidden; }
+
+.sheet { margin: 10px; height: calc(100% - 20px); border-radius: 18px; display: flex; flex-direction: column; overflow: hidden; }
+
+header { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; border-bottom: 1px solid var(--line); flex: none; }
+.h-brand { display: flex; align-items: center; gap: 9px; }
+header h2 { font-size: 15px; font-weight: 600; }
+.h-actions { display: flex; align-items: center; gap: var(--space-2); }
+
+/* Groups 40px apart, 12px inside a group. */
+.body { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: var(--space-10); }
+.body::-webkit-scrollbar { width: 8px; }
+.body::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.10); border-radius: 4px; }
+
+section h3 { font-size: 15px; font-weight: 600; color: var(--text); margin-bottom: var(--space-3); letter-spacing: -0.005em; }
+.sec-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin-bottom: var(--space-3); }
+.sec-head h3 { margin-bottom: 0; }
+.sec-tools { display: flex; align-items: center; gap: var(--space-3); }
+.updated { font-size: 12px; color: var(--text-mute); font-variant-numeric: tabular-nums; }
+
+/* Competitive / Unrated: one capsule, one thumb (shared/seg.js, .seg-slide in
+   ui.css). Without the script the two buttons stand as they are. */
+.mode-seg { display: inline-flex; }
+
+/* ── Overview ────────────────────────────────────────────────────────────────
+   The rank first, the page's hero, on a line of its own; under it the four
+   category scores and the win rate as five columns divided by the hairline.
+   A tile is still .card for the scripts and tests that read it, but it is a
+   column, not a box. */
+.cards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); row-gap: var(--space-6); }
+.card { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding: 0 var(--space-5); border-left: 1px solid var(--line); animation: rowIn var(--t-slow) var(--ease-expo) both; }
+.card:nth-child(2) { padding-left: 0; border-left: 0; }
+.cards .card:nth-child(2) { animation-delay: 0ms; }
+.cards .card:nth-child(3) { animation-delay: 40ms; }
+.cards .card:nth-child(4) { animation-delay: 80ms; }
+.cards .card:nth-child(5) { animation-delay: 120ms; }
+.cards .card:nth-child(6) { animation-delay: 160ms; }
+.card .label { font-size: 12px; font-weight: 500; color: var(--text-mute); }
+.card .val-row { display: flex; align-items: baseline; gap: var(--space-2); }
+.card .value { font-family: var(--font); font-size: 36px; font-weight: 600; color: var(--text); line-height: var(--lh-display); letter-spacing: var(--track-display); font-variant-numeric: tabular-nums; }
+/* Not known yet: a quiet mark, never a number. */
+.card .value.none { color: var(--text-mute); }
+.card .arrow { font-size: 12px; font-weight: 500; }
+/* A tile's way (9.1): Home's marks, a round each, on its own tint. */
+.card .arrow.way { align-self: center; display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 22px; height: 22px; border-radius: var(--r-pill); background: var(--glass-q-h); }
+.card .arrow.way svg { width: 13px; height: 13px; }
+.card .arrow.way.up { background: rgba(var(--good-rgb), 0.12); }
+.card .arrow.way.down { background: rgba(var(--bad-rgb), 0.12); }
+.arrow.up   { color: var(--good); }
+.arrow.down { color: var(--bad); }
+.arrow.flat { color: var(--text-mute); }
+/* The rank line's RR from the last rated game (paintRankDelta in stats.js). */
+.arrow.rr { font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 15px; }
+.arrow.rr.gain { color: var(--good); }
+.arrow.rr.loss { color: var(--bad); }
+.arrow.rr.even { color: var(--text-mute); }
+
+/* The rank: the hero. The whole line opens its notes, so it is a row that
+   answers the pointer with the faint fill a list row has, and the keyboard. */
+.card.clickable {
+  grid-column: 1 / -1; order: -1;
+  padding: var(--space-3); margin: 0 calc(-1 * var(--space-3));
+  border-left: 0; border-radius: var(--r-control);
+  cursor: pointer;
+  transition: background var(--t-fast) var(--ease);
+}
+.card.clickable:hover { background: rgba(255,255,255,0.035); }
+.card.clickable:focus-visible { outline: 2px solid rgba(var(--cyan-rgb), 0.55); outline-offset: 2px; }
+.card.clickable .value { font-size: 44px; letter-spacing: -0.03em; line-height: 1.05; }
+.card.clickable .value.small { font-size: 44px; }
+.rank-chev { display: inline-block; font-size: 12px; color: var(--text-mute); transition: transform var(--t-med) var(--ease-expo); }
+.card.notes-open .rank-chev { transform: rotate(180deg); }
+/* The rank's quiet line under the tier (8.8.x, stats.js renderCards): peak,
+   RR, shields, this act, one dim line, never a second hero. */
+.rank-sub { font-size: 13px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+/* 9.1, the owner's item 10: the tier's own icon before it, fading in once
+   decoded, and the way to the next tier under it, the bar Home draws. */
+.card .val-row.with-icon { align-items: center; gap: var(--space-3); }
+.card .rank-icon {
+  flex: none; width: 56px; height: 56px; object-fit: contain;
+  opacity: 0; transform: scale(0.94); transition: opacity 360ms var(--ease-out), transform 520ms var(--spring-gentle);
+  -webkit-user-drag: none; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.55));
+}
+.card .rank-icon.ready { opacity: 1; transform: none; }
+.rank-progress { display: flex; flex-direction: column; gap: 6px; max-width: 520px; margin-top: var(--space-3); }
+.rank-progress .rank-bar { position: relative; height: 4px; border-radius: 4px; background: var(--todo-bar); overflow: hidden; }
+.rank-progress .rank-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--won-bar); }
+.rank-progress .rank-foot { display: flex; justify-content: space-between; gap: var(--space-3); font-family: var(--font-mono); font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.rank-progress.uncapped .rank-foot { justify-content: flex-start; gap: var(--space-2); }
+.rank-progress.uncapped .rank-foot span:first-child::after { content: ''; display: inline-block; width: 3px; height: 3px; margin: 0 0 2px var(--space-2); border-radius: 50%; background: var(--text-3); }
+/* The RR left out where the line under the tile already says it (9.1): no
+   empty place and no dot before nothing; the way to the next tier keeps the
+   right. */
+.rank-progress .rank-foot span:empty { display: none; }
+.rank-progress:not(.uncapped) .rank-foot span:last-child { margin-left: auto; }
+@media (prefers-reduced-motion: reduce) { .card .rank-icon { transition: none; transform: none; } }
+/* Opened and closed by height in place (#rank-reveal, .reveal in ui.css). */
+.rank-notes { padding: var(--space-3) 0 var(--space-2); }
+.rank-notes h4 { font-size: 15px; font-weight: 600; color: var(--text); margin-bottom: var(--space-2); }
+.rank-notes p  { font-size: 14px; line-height: 1.5; color: var(--text-dim); margin-bottom: var(--space-4); }
+.rank-notes .rn-label { font-size: 12px; font-weight: 500; color: var(--text-mute); margin-bottom: var(--space-1); }
+.rank-notes ul { margin: 0; padding: 0; list-style: none; }
+.rank-notes li { font-size: 14px; line-height: 1.5; color: var(--text-dim); padding: var(--space-2) 0; border-top: 1px solid var(--line); }
+
+/* ── Top agents: one row each, the portrait the one framed thing ───────────── */
+.agent-tiles { display: flex; flex-direction: column; }
+.agent-tile {
+  display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: var(--space-3);
+  padding: var(--space-2) 0; border-top: 1px solid var(--line); min-width: 0;
+  animation: rowIn var(--t-slow) var(--ease-expo) both;
+}
+.agent-icon { width: 32px; height: 32px; border-radius: var(--r-frame); flex: none; object-fit: cover; background: rgba(255,255,255,0.04); }
+.agent-icon.letter { display: grid; place-items: center; font-family: var(--font); font-size: 14px; font-weight: 600; color: var(--text-dim); }
+.agent-info { display: contents; }
+.agent-name { font-size: 14px; font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agent-chips { display: flex; gap: var(--space-6); align-items: baseline; }
+.agent-chip { font-family: var(--font-mono); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text-dim); }
+.agent-chip.good { color: var(--good); }
+.agent-chip.bad  { color: var(--bad); }
+.agent-chip.mid  { color: var(--text-dim); }
+.agent-chip.played { color: var(--text-mute); font-family: var(--font); }
+
+/* ── Lists (matches and graded matches share the row) ─────────────────────── */
+.list { display: flex; flex-direction: column; }
+.row {
+  padding: var(--space-3) var(--space-3); margin: 0 calc(-1 * var(--space-3));
+  border-top: 1px solid var(--line);
+  animation: rowIn var(--t-slow) var(--ease-expo) both;
+  transition: background var(--t-fast) var(--ease);
+}
+.list > .row:first-child { border-top-color: transparent; }
+.row.expandable:hover { background: rgba(255,255,255,0.035); }
+.row.expandable:focus-visible { outline: 2px solid rgba(var(--cyan-rgb), 0.55); outline-offset: -2px; border-radius: var(--r-control); }
+@keyframes rowIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+.row .top { display: flex; align-items: baseline; gap: var(--space-3); }
+.row .place { font-size: 14px; font-weight: 500; color: var(--text); }
+.row .sub   { font-size: 13px; color: var(--text-mute); }
+.row .spacer { margin-left: auto; }
+.kda { font-family: var(--font-mono); font-size: 13px; font-weight: 500; color: var(--text-dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* The result: its word says it, its colour agrees. */
+.res { font-size: 13px; font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.res.win  { color: var(--good); }
+.res.loss { color: var(--bad); }
+/* A graded match reads as a Matches row (9.1): the agent on the map a little
+   heavier, its result before the grade. */
+.row.session .place { font-weight: 600; }
+.session-res { font-size: 14px; font-weight: 600; color: var(--text-2); }
+.session-res.win { color: var(--good); }
+.session-res.loss { color: var(--bad); }
+
+/* Top score (the winning team's) in the ink, Team top score dim: the word says which. */
+.mvp { font-size: 12px; font-weight: 500; white-space: nowrap; }
+.mvp.match { color: var(--text); }
+.mvp.team  { color: var(--text-dim); }
+
+.rating { font-family: var(--font-mono); font-size: 13px; font-weight: 500; min-width: 28px; text-align: right; font-variant-numeric: tabular-nums; }
+.rating.great { color: var(--good); }
+.rating.good  { color: var(--text); }
+.rating.mid   { color: var(--warn); }
+.rating.low   { color: var(--bad); }
+
+/* ── Expandable rows (matches and graded matches share the pattern) ───────── */
+.expandable { cursor: pointer; }
+.expandable .chev { align-self: center; display: inline-flex; color: var(--text-mute); transition: transform var(--t-med) var(--ease-expo); }
+.expandable.open .chev { transform: rotate(90deg); }
+/* The drop down opens by height in place (dropDown in stats.js, .reveal in
+   ui.css). Closed, once the close is through, what is in it is out of reach of
+   the keyboard and a screen reader as well as out of sight. */
+.expandable .detail { padding-top: var(--space-4); cursor: default; }
+.expandable.open > .reveal { grid-template-rows: 1fr; }
+.expandable > .reveal > .reveal-clip { visibility: hidden; transition: visibility 0s linear var(--t-med); }
+.expandable.open > .reveal > .reveal-clip { visibility: visible; transition-delay: 0s; }
+
+/* An opened match's numbers: eight columns divided by the hairline, each a
+   number graded good, okay or bad by its colour. */
+.tiles { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); }
+.tile { display: flex; flex-direction: column; gap: var(--space-1); padding: 0 var(--space-3); border-left: 1px solid var(--line); min-width: 0; }
+.tile:first-child { padding-left: 0; border-left: 0; }
+.tile .t-label { display: block; font-size: 12px; font-weight: 500; color: var(--text-mute); white-space: nowrap; }
+.tile .t-val { font-family: var(--font); font-size: 24px; font-weight: 600; color: var(--text); line-height: var(--lh-display); letter-spacing: var(--track-display); font-variant-numeric: tabular-nums; }
+.tile .t-val.g { color: var(--good); }
+.tile .t-val.y { color: var(--warn); }
+.tile .t-val.r { color: var(--bad); }
+.detail .d-label { font-size: 12px; font-weight: 500; color: var(--text-mute); margin-bottom: var(--space-1); }
+.detail p { font-size: 14px; line-height: 1.5; color: var(--text); margin-bottom: var(--space-3); }
+
+/* A row repainted that was already on screen (a graded match after another
+   review was saved, a recent match after a Refresh): it does not slide in
+   again. */
+.row.settled { animation: none; }
+
+/* Your team for a match: each teammate by agent with their numbers, ordered
+   by combat score like the in-game scoreboard, the player's own row marked
+   "You" rather than removed. No teammate's name or tag (8.4.1, stats.js
+   matchRow). */
+.team-list { margin-top: var(--space-4); }
+.team-head { font-size: 12px; font-weight: 500; color: var(--text-mute); margin-bottom: var(--space-1); }
+.team-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--space-3);
+  align-items: baseline; padding: var(--space-2) 0; border-top: 1px solid var(--line);
+  font-size: 14px; color: var(--text-dim);
+}
+.team-row.me { color: var(--text); }
+.team-agent { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-row.me .team-agent { font-weight: 500; }
+.team-you { color: var(--text-mute); font-size: 12px; font-weight: 500; }
+.team-line { font-family: var(--font-mono); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--text-dim); white-space: pre; }
+.team-row.me .team-line { color: var(--text); }
+
+/* Rank journey graph inside the rank's notes. Tokens over one solid fill
+   (8.4.1), the line and its dot as Home draws the same journey (home.css
+   .rank-line). */
+.rank-graph { margin-bottom: var(--space-6); animation: rowIn var(--t-slow) var(--ease-expo) both; }
+.rank-graph svg { width: 100%; height: 96px; display: block; }
+.rank-graph .rg-plot { position: relative; border-bottom: 1px solid var(--line); }
+.rank-graph .rg-area { fill: rgba(var(--cyan-rgb),0.06); stroke: none; }
+.rank-graph .rg-line { fill: none; stroke: var(--text-dim); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.rank-graph .rg-dot { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--text); }
+.rg-loading { font-size: 13px; color: var(--text-mute); padding: var(--space-2) 0; }
+.rg-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: var(--space-2); }
+.rg-title { font-size: 12px; font-weight: 500; color: var(--text-mute); }
+.rg-net { font-family: var(--font); font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: var(--track-display); }
+.rg-net.up   { color: var(--good); }
+.rg-net.down { color: var(--bad); }
+.rg-foot { display: flex; justify-content: space-between; margin-top: var(--space-2); font-size: 12px; color: var(--text-mute); font-variant-numeric: tabular-nums; }
+
+/* A section with nothing in it says so in one line. */
+.empty { font-size: 14px; color: var(--text-mute); padding: var(--space-2) 0; }
+/* No Riot ID (8.7, stats.js renderCards): the rank row alone, its value the
+   one line and its button, no columns under it. */
+.val-row:has(> #cards-none) { flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+#cards-none { margin: 0; font-size: 14px; line-height: 1.5; color: var(--text-dim); }
+#nostats p.empty { color: var(--text-dim); line-height: 1.5; max-width: 60ch; }
+
+/* Loading skeleton for the overview: a soft shimmer while the live tracker
+   fetch is in flight, so a cold open reads as loading not frozen. The one
+   gradient the app allows, because here the gradient IS the animation. */
+.card.skeleton {
+  min-height: 56px; border-left: 0; border-radius: var(--r-frame);
+  background: linear-gradient(100deg, rgba(255,255,255,0.03) 30%, rgba(255,255,255,0.08) 50%, rgba(255,255,255,0.03) 70%);
+  background-size: 200% 100%;
+  animation: skeleton 1.2s ease-in-out infinite;
+  pointer-events: none;
+}
+/* Still while a match is recorded (9.1, the owner's item 9: preload/still.js puts html.rec-still on). */
+html.rec-still .card.skeleton { animation-play-state: paused; }
+.card.skeleton:first-child { grid-column: 1 / -1; }
+@keyframes skeleton { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+/* Less motion: every entrance is its end state at once, with no stagger to
+   wait through (theme.css collapses the durations, not the delays). The
+   grade's count is skipped in stats.js revealScore. */
+@media (prefers-reduced-motion: reduce) { .card.skeleton, .card, .row, .agent-tile, .rank-graph { animation: none; } }
+
+/* The window settles in rather than snapping on. */
+.sheet { animation: sheetIn 420ms var(--ease-expo) both; }
+
+/* Graded matches: the number and the letter beside it, coloured by the
+   grade's LETTER tone from shared/grade-view.js (good, mid, warn, bad), the
+   rule the review, the library and the panel use. The number counts up in
+   CSS as the review's does (@property, never JS arithmetic): the real number
+   is the text, and the count is drawn over it. */
+@property --n { syntax: '<integer>'; initial-value: 0; inherits: false; }
+.grade-chip {
+  position: relative;
+  font-family: var(--font); font-size: 20px; font-weight: 600; min-width: 28px; text-align: right;
+  line-height: var(--lh-display); letter-spacing: var(--track-display); font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+}
+.grade-chip.good { color: var(--good); }
+.grade-chip.mid  { color: var(--text); }
+.grade-chip.warn { color: var(--warn); }
+.grade-chip.bad  { color: var(--bad); }
+/* After the tones, so the text under the count is transparent whatever its tone. */
+.top > .grade-chip.counting { color: transparent; counter-reset: n var(--n); animation: gradeCount var(--t-slow) var(--ease-expo) both; }
+.grade-chip.counting::after { content: counter(n); position: absolute; top: 0; right: 0; color: var(--text-dim); }
+@keyframes gradeCount { from { --n: 0; } to { --n: var(--to); } }
+.grade-chip.counting.good::after { color: var(--good); }
+.grade-chip.counting.mid::after  { color: var(--text); }
+.grade-chip.counting.warn::after { color: var(--warn); }
+.grade-chip.counting.bad::after  { color: var(--bad); }
+.d-note { font-size: 13px; color: var(--text-mute); margin: 0; }
+.d-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-3); }
+
+/* PROGRESS V3: a section is a card on the ground, as Home's are. */
+.body { gap: var(--space-4); }
+#sec-overview, #sec-numbers, #sec-agents, #sec-maps, #sec-acts, #sec-matches, #sec-sessions, #nostats { padding: var(--space-5) var(--space-6); background: var(--s1); box-shadow: var(--rim); border-radius: var(--r-panel); border-top: 0; }
+
+/* ── Your numbers (stats.js renderNumbers) ───────────────────────────────────
+   The combat score the lead, K/D and damage beside it as columns divided by
+   the hairline, as the overview's are; the per round numbers a ruled list in
+   the same three columns, so each divider stands in the gap the list leaves; where the shots land one bar in the ink at three strengths,
+   so no part reads as good or bad by its colour. */
+.nums-lead { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: var(--space-6); }
+/* Set on the row's foot, so the lead's larger number and the two beside it
+   share one line for their labels. */
+.nl-item { position: relative; display: flex; flex-direction: column; justify-content: flex-end; gap: var(--space-1); min-width: 0; }
+/* The divider in the middle of the gap, where the list's columns part too. */
+.nl-item + .nl-item::before { content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--space-6) / -2); border-left: 1px solid var(--line); }
+.nl-val { font-family: var(--font); font-size: 28px; font-weight: 600; color: var(--text); line-height: var(--lh-display); letter-spacing: var(--track-display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nl-item.lead .nl-val { font-size: 40px; letter-spacing: -0.03em; line-height: 1.1; }
+.nl-val.none { color: var(--text-mute); }
+.nl-label { font-size: 12px; font-weight: 500; color: var(--text-mute); line-height: 1.35; }
+.nums-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: var(--space-6); margin-top: var(--space-5); }
+.nr-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--line); min-width: 0; }
+.nr-label { font-size: 13px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nr-val { font-family: var(--font-mono); font-size: 13px; font-weight: 500; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nr-val.none { color: var(--text-mute); }
+.shots { margin-top: var(--space-5); }
+.shots-head { font-size: 12px; font-weight: 500; color: var(--text-mute); margin-bottom: var(--space-2); }
+.shots-bar { display: flex; height: 8px; border-radius: var(--r-pill); overflow: hidden; background: var(--line); gap: 2px; }
+.shots-seg { display: block; height: 100%; min-width: 2px; }
+/* The split fills from the left, once per visit (stats.js): a clip, so the
+   three parts keep their widths and their ends while it opens. */
+.shots-bar.sh-fill { animation: sh-fill var(--dur-slow) var(--ease-out) both; animation-delay: var(--stagger); }
+@keyframes sh-fill { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+/* sh-*, never .body: that is the page's scroller (above), a flex column. */
+.shots-seg.sh-head, .shots-k.sh-head .sw { background: var(--text); }
+.shots-seg.sh-body, .shots-k.sh-body .sw { background: var(--text-mute); }
+.shots-seg.sh-legs, .shots-k.sh-legs .sw { background: var(--line-2); }
+.shots-key { display: flex; gap: var(--space-5); margin-top: var(--space-2); flex-wrap: wrap; }
+.shots-k { display: inline-flex; align-items: center; gap: var(--space-2); font-size: 12px; color: var(--text-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.shots-k .sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; }
+
+/* ── Maps and Acts (stats.js renderMaps, renderActs): a compact ledger, the
+   name and any word left, the numbers right aligned in mono, one hairline a row. */
+.ledger { display: flex; flex-direction: column; }
+/* A ledger's rows rise once per visit (stats.js, Motion.stagger: the shared
+   .m-stagger), never again on a refresh; the head stands still. */
+.lg-row { display: grid; grid-template-columns: minmax(0, 2fr) repeat(4, minmax(0, 1fr)); gap: var(--space-3); align-items: baseline; padding: var(--space-2) 0; border-top: 1px solid var(--line); }
+.lg-row.lg-head { border-top: 0; padding-top: 0; animation: none; }
+.lg-cell { font-family: var(--font-mono); font-size: 13px; font-weight: 500; color: var(--text); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lg-cell.name { font-family: var(--font); font-size: 14px; text-align: left; }
+/* A word (a rank) reads from the left, as the name does; numbers stay right. */
+.lg-cell.word { font-family: var(--font); font-size: 13px; text-align: left; }
+.lg-cell.none { color: var(--text-mute); }
+.lg-head .lg-cell { font-family: var(--font); font-size: 12px; font-weight: 500; color: var(--text-mute); }
+@media (prefers-reduced-motion: reduce) { .lg-row, .shots-bar.sh-fill { animation: none; } }
+/* The Stats window on its own is 560 wide: the per round list stacks rather
+   than cutting its labels short. */
+@media (max-width: 720px) { .nums-list { grid-template-columns: minmax(0, 1fr); } }
+
+/* A whole result counting up (8.9.2): drawn over its real number, which
+   stays the text, by counter() on @property --m-n, --dur-count on --ease-out,
+   ending on the number itself. Tabular, so the width holds still. */
+@property --m-n { syntax: '<integer>'; initial-value: 0; inherits: false; }
+.m-counting { position: relative; color: transparent !important; counter-reset: m-n var(--m-n); font-variant-numeric: tabular-nums;
+  animation: m-count var(--dur-count) var(--ease-out) both; }
+.m-counting::after { content: counter(m-n); position: absolute; top: 0; left: 0; color: var(--text); }
+@keyframes m-count { from { --m-n: 0; } to { --m-n: var(--to); } }
+@media (prefers-reduced-motion: reduce) { .m-counting { animation: none; color: inherit !important; } .m-counting::after { content: none; } }
+
+/* ── ORBIT (27 Nov 2026) ─────────────────────────────────────────────────
+   Each card's heading is its eyebrow: Geist Mono 500 12px, uppercase, in the
+   accent's lighter step (check:palette SIGNAL_ALLOWED). A heading that is a
+   message, not a label (#nostats-title), keeps the card title's size. */
+section h3:not(#nostats-title) { font-family: var(--font-mono); font-size: 12px; font-weight: 500; letter-spacing: var(--track-eyebrow); text-transform: uppercase; color: var(--accent-2); }
+#nostats-title { font-size: var(--t-title); font-weight: 700; letter-spacing: var(--track-title); }
+
+/* THE PAGE SCROLLS AS ONE (9.1, as Clips since the owner's item 12: "the
+   bar cuts off the top"). The title, the sub switch and the weekly report
+   used to stay put over a body that scrolled under them, so the rank and
+   the match rows were sliced by a hard edge part way down the page, and at 960 by
+   640 the bar and that head took about 200 of the 640 pixels. Now the sheet
+   scrolls, title and all, and a short fade at its top lets what passes under
+   the bar dissolve into the ground. Embedded only: nothing in stats.js
+   reads the scroller. */
+html.embedded .sheet { display: block; overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; }
+html.embedded .sheet::before {
+  content: ''; position: sticky; top: 0; z-index: 7; display: block;
+  height: 18px; margin-bottom: -18px; pointer-events: none;
+  background: var(--bg);
+  -webkit-mask-image: linear-gradient(to bottom, black, transparent);
+  mask-image: linear-gradient(to bottom, black, transparent);
+}
+html.embedded .sheet > .body { overflow: visible; }
+html.embedded .sheet::-webkit-scrollbar { width: 8px; }
+html.embedded .sheet::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.10); border-radius: 4px; }

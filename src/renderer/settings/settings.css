@@ -1,0 +1,344 @@
+/* palette: tokens only */
+/* Settings, THE TRAINING LOG (8.7). Every setting is one ruled group: a
+   heading, one line that says what it changes, and its control on the same
+   row, a capsule at the right. A hairline above each group and the dark
+   between them do the grouping; no group is a box, no box sits in a box. The
+   explanation a group used to open with is folded into a details line under
+   the row, every word kept. The only framed things left are the Riot ID
+   field and the keycaps. */
+
+html, body { width: 100%; height: 100%; background: transparent; overflow: hidden; }
+
+.sheet {
+  margin: 10px; height: calc(100% - 20px);
+  border-radius: 18px;
+  display: flex; flex-direction: column;
+  overflow: hidden;
+}
+
+/* position + z-index because the body below scrolls, and the picker's open list
+   must not be clipped by it. */
+header {
+  position: relative; z-index: 5;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);
+  padding: var(--space-4);
+  min-height: 66px;             /* room for the 34px picker plus its padding */
+  border-bottom: 1px solid var(--line);
+}
+/* Dropdown.create puts the .dd class on the MOUNT, so #gamepick IS the
+   dropdown and cannot also be a flex wrapper around one.
+
+   Centred on the HEADER, not on the leftover space, with NEGATIVE MARGINS
+   rather than translate(-50%, -50%): a transform makes an element the
+   containing block for any fixed-position descendant, and the dropdown list
+   is fixed so that a scrolling ancestor cannot clip it. */
+.gamepick {
+  position: absolute;
+  left: 50%;  margin-left: -86px;   /* half of 172 */
+  top: 50%;   margin-top: -17px;    /* half of the 34px control */
+  width: 172px;
+  height: 34px;
+}
+.gamepick .dd-btn {
+  height: 34px;
+  font-size: 13px;
+  padding: 0 var(--space-2) 0 var(--space-3);
+}
+.gamepick .dd-chev { width: var(--icon-sm); height: var(--icon-sm); }
+.h-brand { flex: none; display: flex; align-items: center; gap: var(--space-2); }
+header h2 { font-size: 15.5px; font-weight: 600; }
+
+/* The body is one column of groups. No gap of its own: each group carries
+   its rule and its space, so the space BETWEEN groups (52px) always beats the
+   space within one (8 to 12px). */
+/* position: relative (9.1): the scroller is the containing block of what it
+   holds, so the account's hidden live line (#acct-said, .sr-only, absolute)
+   stays inside it. Held by the sheet instead, it ran 975px past the sheet's
+   foot, and a scroll into view (a row brought to the top) scrolled the whole
+   sheet, title gone and an empty band under the foot. */
+.body {
+  position: relative;
+  flex: 1; overflow-y: auto;
+  padding: var(--space-2) var(--space-4) var(--space-10);
+  display: flex; flex-direction: column;
+}
+.body::-webkit-scrollbar { width: 8px; }
+.body::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.10); border-radius: 4px; }
+.body::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.16); }
+/* A scrolling flex column: no group shrinks to fit the window. */
+.body > * { flex: none; }
+
+/* The first group with no rule over it: it is the page's hero, the one thing
+   the page opens on. */
+.group {
+  display: flex; flex-direction: column; gap: var(--space-3);
+  padding: var(--space-5) 0 var(--space-8);
+  border-top: 1px solid var(--line);
+}
+.group.first { border-top: 0; padding-top: var(--space-2); }
+
+/* The control row: heading and its one line at the left, the capsule at the
+   right, centred on each other. */
+.row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-6); min-height: 40px; }
+/* The words keep at least 280px; narrower than that and the control drops
+   under them rather than squeezing them into a column. */
+.row-text { flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.ctl { flex: none; display: flex; align-items: center; gap: var(--space-2); }
+
+section h3 { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.3; margin: 0; }
+/* The flag key (8.13, shared/flag-key.js). */
+#flagkey { flex-direction: column; align-items: flex-end; gap: 4px; }
+.flag-key { display: inline-flex; align-items: center; gap: var(--space-2); }
+.flag-key-said { max-width: 260px; text-align: right; }
+.hint { font-size: 13px; color: var(--text-dim); line-height: 1.5; margin: 0; }
+
+/* The folded explanation: a quiet line with a chevron that turns as it opens,
+   the paragraph rising in under it. */
+.more { -webkit-app-region: no-drag; }
+.more summary {
+  list-style: none;
+  display: inline-flex; align-items: center; gap: var(--space-2);
+  padding: var(--space-1) 0;
+  font-size: 12px; font-weight: 500; color: var(--text-mute);
+  cursor: pointer;
+  transition: color var(--t-fast) var(--ease);
+}
+.more summary::-webkit-details-marker { display: none; }
+.more summary::before {
+  content: '';
+  width: 6px; height: 6px; margin: 0 2px 2px 1px;
+  border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform var(--t-fast) var(--ease);
+}
+.more[open] summary::before { transform: rotate(45deg); margin-bottom: 4px; }
+.more summary:hover { color: var(--text); }
+.more summary:focus-visible { outline: 2px solid rgba(var(--cyan-rgb), 0.55); outline-offset: 2px; border-radius: var(--r-frame); }
+.more > p { margin-top: var(--space-2); max-width: 72ch; }
+/* A group's explanation opened: a quick fade and a short rise (8.9.2, the
+   shared m-rise over --dur-base). */
+.more[open] > p { animation: m-rise var(--dur-base) var(--ease-out) both; }
+@media (prefers-reduced-motion: reduce) {
+  .more[open] > p { animation: none; }
+  .more summary::before { transition: none; }
+}
+
+/* The segmented capsule, drawn here as shared/seg.js draws it once it has
+   slid its thumb in (ui.css .seg-slide), so a page painted before the script
+   runs, or without it, looks the same; without the thumb the chosen button
+   carries the fill itself. */
+.seg {
+  display: inline-flex; padding: 3px;
+  border: 1px solid var(--line-2); border-radius: var(--r-btn);
+  background: rgba(0, 0, 0, 0.32);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+.seg > button {
+  height: 32px; padding: 0 16px; border: 0; border-radius: var(--r-btn);
+  background: transparent; color: var(--text-dim);
+  font: 500 13px var(--font); white-space: nowrap; cursor: pointer;
+}
+.seg > button:hover:not(:disabled) { color: var(--text); }
+.seg:not(.seg-slide) > button.active { background: var(--text); color: var(--bg); }
+
+/* The Riot ID: the one field on the page, in the control hairline, Connect
+   beside it. */
+.riot-row { display: flex; gap: var(--space-2); align-items: center; max-width: 520px; }
+.riot-input { flex: 1; min-width: 0; height: 40px; font-size: 13px; letter-spacing: 0.4px; text-align: left; }
+.trk-btn { flex: none; }
+.trk-btn.busy { opacity: 0.6; pointer-events: none; }
+/* Save sits beside the picker and is dead until the choice actually changes, so
+   the button itself says whether there is anything to apply. */
+.trk-btn:disabled { opacity: 0.4; pointer-events: none; }
+.lang-select { width: 220px; }
+.lang-select .dd-btn {
+  height: 32px; padding: 0 var(--space-3) 0 14px;
+  font-size: 13px; font-weight: 500;
+  border-radius: var(--r-btn); border-color: var(--line-2);
+  background: rgba(255, 255, 255, 0.055);
+  box-shadow: var(--hi), var(--drop);
+}
+.lang-select .dd-btn:hover { background: rgba(255, 255, 255, 0.095); }
+
+/* A status line is a line: a dot, then its words. Good news fills the dot in
+   --good, a failure rings it in --bad, so the state is a shape before it is a
+   colour. */
+.trk-status, .rec-note, .live-cadence {
+  display: flex; align-items: baseline; gap: var(--space-2);
+  margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-dim);
+}
+.trk-status::before, .rec-note::before, .live-cadence::before {
+  content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--text-mute); transform: translateY(-1px);
+}
+.trk-status.ok { color: var(--text); }
+.trk-status.ok::before { background: var(--good); }
+.trk-status.err { color: var(--bad); }
+.trk-status.err::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--bad); }
+/* Record match video: the size beside On and Off, and one status line under
+   both, recording now or why it is not. Recording now carries the good dot
+   beside its words, never the colour alone. */
+.rec-note.live { color: var(--text); }
+.rec-note.live::before { background: var(--good); }
+.live-cadence { color: var(--text); }
+.live-cadence::before { background: var(--good); }
+.rec-retry { align-self: flex-start; }
+/* Turning recording off asks first (8.9): a quiet panel under the row, the
+   way to keep recording the primary button. */
+/* It slides open (8.9.2): the panel is one grid row going from 0fr to 1fr
+   round a clip, fading in with it, over --dur-move on --ease-out, each time it
+   opens (unhidden restarts it). It closes at once: the choice is made. The
+   one layout animation in Settings, asked for by name, on a short panel the
+   player has just asked for. */
+.rec-confirm {
+  display: grid; grid-template-rows: 1fr; max-width: 72ch;
+  animation: rec-open var(--dur-move) var(--ease-out) both;
+}
+.rec-confirm[hidden] { display: none; }
+.rec-confirm-clip { min-height: 0; overflow: hidden; }
+.rec-confirm-box {
+  display: flex; flex-direction: column; gap: var(--space-2);
+  padding: var(--space-4);
+  border: 1px solid var(--line-2); border-radius: var(--r-frame);
+  background: var(--bg-2);
+}
+@keyframes rec-open { from { grid-template-rows: 0fr; opacity: 0; } to { grid-template-rows: 1fr; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .rec-confirm { animation: none; } }
+.rec-confirm-title { margin: 0; font: 600 14px var(--font); color: var(--text); }
+.rec-confirm-body { margin: 0; }
+.rec-confirm-actions { display: flex; gap: var(--space-2); margin-top: var(--space-1); }
+.rec-off-yes { color: var(--bad); }
+/* The AI log, locked on while the match is recorded. The chosen On keeps its
+   full ink, so it reads as chosen; only the side that cannot be chosen fades,
+   and the line under it (#ailog-lock) says why. Dimming the whole capsule
+   turned the chosen thumb a muddy grey. */
+.seg.locked > button { cursor: not-allowed; }
+.seg.locked > button:not(.active) { color: var(--text-mute); opacity: 0.6; }
+.ailog-lock { margin: 0; }
+/* The live rating (the owner's second exception): its warning in the plain
+   hint ink with a rule beside it, never the signal; the stream widget's row
+   locked like the AI log's while the rating is off; the address in Mono on
+   one line with its Copy. */
+.lr-warn { padding-left: var(--space-3); border-left: 2px solid var(--warn); color: var(--text); }
+.lr-widget { display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-3); }
+.lr-widget[hidden] { display: none; }
+.lr-line { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); }
+.lr-url {
+  flex: 1 1 260px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 8px 12px; border: 1px solid var(--line-2); border-radius: var(--r-control);
+  font-family: var(--font-mono); font-size: 12px; font-weight: 500; color: var(--text-dim); user-select: all;
+}
+.lr-err { color: var(--warn); }
+/* The clips kept beside the reviews: what they take, the cap, Clear clips,
+   under a hairline inside the recording group. */
+.rec-clips { margin-top: var(--space-2); padding-top: var(--space-4); border-top: 1px solid var(--line); }
+.rec-usage { margin: 0; }
+.rec-clear:disabled { opacity: 0.4; pointer-events: none; }
+/* Asked once, it says what the second press does, in the danger colour. */
+.rec-clear.armed { color: var(--bad); border-color: rgba(var(--bad-rgb), 0.35); background: rgba(var(--bad-rgb), 0.10); }
+
+/* Ruled rows: a label at the left, its value at the right, a hairline between
+   rows. The first row's rule sits under the group's heading. */
+.kvs { display: flex; flex-direction: column; }
+.kv {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-4);
+  min-height: 40px; padding: var(--space-2) 0;
+  font-size: 14px; color: var(--text-dim);
+  border-top: 1px solid var(--line);
+}
+.kv b { color: var(--text); font-weight: 500; text-transform: capitalize; }
+
+.lic-ended { margin: 0; font-size: 13px; line-height: 1.5; color: var(--bad); max-width: 72ch; }
+
+/* The licence's status: a word with a dot, active filled in --good, ended
+   ringed in --bad. */
+.badge { display: inline-flex; align-items: center; gap: var(--space-2); font-size: 14px; font-weight: 500; color: var(--text-dim); text-transform: capitalize; }
+.badge::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--text-mute); }
+.badge.active { color: var(--text); }
+.badge.active::before { background: var(--good); }
+.badge.expired, .badge.cancelled, .badge.payment_failed { color: var(--bad); }
+.badge.expired::before, .badge.cancelled::before, .badge.payment_failed::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--bad); }
+
+/* The colophon: the version, the way to say something, and the games'
+   owner's notice, in the quiet small type, under the last rule. */
+.wip { display: flex; flex-direction: column; gap: var(--space-1); padding-top: var(--space-6); border-top: 1px solid var(--line); }
+.wip-line { font-size: 12px; line-height: 1.5; color: var(--text-mute); margin: 0; }
+.wip-mail {
+  color: var(--text-dim); font-weight: 500; cursor: pointer; white-space: nowrap;
+  user-select: text; border-bottom: 1px solid var(--line-2);
+  transition: color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+.wip-mail:hover { color: var(--text); border-bottom-color: var(--text-dim); }
+.wip-mail.copied { color: var(--good); border-bottom-color: var(--good); }
+
+/* Running version + update state, and Check for updates beside them, so
+   after a release you can confirm on the spot rather than guessing. */
+.wip-line.ver { margin-top: var(--space-2); display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+/* The version opens What's new, Check for updates checks: two words that
+   read as text and underline under the pointer, a ring on the keyboard. */
+.ver-link {
+  padding: 0; border: 0; background: none; cursor: pointer;
+  font: 500 12px var(--font); line-height: 1.5; color: var(--text-dim);
+  text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px;
+  transition: color var(--t-fast) var(--ease), text-decoration-color var(--t-fast) var(--ease);
+}
+.ver-link.quiet { font-weight: 400; color: var(--text-mute); }
+.ver-link:hover { color: var(--text); text-decoration-color: var(--text-dim); }
+.ver-link:focus-visible { outline: 2px solid rgba(var(--cyan-rgb), 0.55); outline-offset: 2px; border-radius: var(--r-frame); }
+.upd { font-size: 12px; color: var(--text-mute); }
+.upd.ok  { color: var(--good); }
+.upd.new { color: var(--text); }
+
+/* The games' owner's notice under the version (8.3.2): Riot's in its own
+   words, in the muted small type, no bigger than the lines above it. */
+.wip-line.legal { font-size: 12px; line-height: 1.5; color: var(--text-mute); max-width: 80ch; }
+.wip-line.ver + .wip-line.legal { margin-top: var(--space-2); }
+
+/* The footer: quiet capsules, the plan and Log out at the left, Quit at the
+   right, under one rule. */
+footer {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--line);
+}
+.footer-actions { display: flex; gap: var(--space-2); }
+
+/* As a page of the main window (8.1) the sidebar picks the game, so the
+   header's own picker would be a second control for the same setting. */
+html.embedded #gamepick { display: none !important; }
+
+/* The Account section (8.7): ruled rows like the licence's, main's lines, the
+   account key in the mono face beside its Copy, and the actions under them
+   in one wrapping row of small capsules. */
+.account .acct-val { color: var(--text); font-weight: 500; text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account .kv > span:first-child { flex: none; }
+.acct-key-wrap { display: inline-flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.acct-key { font: 500 13px var(--font-mono); color: var(--text); letter-spacing: 0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: text; }
+.acct-out, .acct-wait { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-dim); max-width: 72ch; }
+.acct-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.acct-actions [hidden] { display: none; }
+
+/* Match status while recording (Progress v3): its four switches as rows under
+   the group's heading, each a name, one line and its capsule. */
+.row.sub { padding-top: var(--space-3); }
+.row.sub h4 { font-size: 14px; font-weight: 500; line-height: 1.3; color: var(--text); }
+
+/* PROGRESS V3: a group is a card on the ground, as Home's are. */
+.body { gap: var(--space-4); }
+.group, .group.first { padding: var(--space-5) var(--space-6); background: var(--s1); box-shadow: var(--rim); border-radius: var(--r-panel); border-top: 0; }
+.wip { padding: var(--space-5) var(--space-6); background: var(--s1); box-shadow: var(--rim); border-radius: var(--r-panel); border-top: 0; }
+
+/* NOTHING SLICED UNDER THE TITLE (9.1). As a page of the window the title
+   stays put and the cards scroll under it, and its edge cut each card's
+   corners flat as it passed: the look the owner turned down on Clips and the
+   review. The cards now dissolve over the body's first 18px instead, a fade
+   that at rest covers only the body's own padding (the 10px it gains, the
+   title's foot gives back, so nothing moves). This edge is Settings' own,
+   so ui.css's shared one (edge-soft) is off here. */
+html.embedded .sheet > header { padding-bottom: 22px; }
+html.embedded .sheet > .body {
+  padding-top: 18px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, black 18px);
+  mask-image: linear-gradient(to bottom, transparent, black 18px);
+  animation: none;
+}

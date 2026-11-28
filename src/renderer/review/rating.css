@@ -1,0 +1,216 @@
+/* palette: tokens only */
+/* THE MATCH RATING (docs/claude/rating.md, rating-view.js): a block of the
+   review, a heading then rows parted by the hairline, no card. The number in
+   Geist 600 in its tier's colour, the way football ratings colour theirs
+   (under 6 --bad, 6 to 6.9 --warn, 7 to 7.9 --good, 8 to 8.9 --tier-4, 9 and
+   up --tier-5; never the signal), with the number always the text. The line
+   in the ink over a soft area, 6.0 dashed, the half dashed, a tick a round,
+   a swing's dot in its outcome's colour (a gain above the line, a loss
+   below). The replay over the page in the Verdict's own panel. Motion is
+   opacity, transform, shadow and clip; the count is CSS (@property --rt over
+   counter()); reduced motion takes every duration to nothing (theme.css). */
+
+.rt[hidden], .rt [hidden] { display: none !important; }
+
+/* The tier (.t-poor to .t-excellent, --rt-tier), the badge, its count and
+   its move are one shared component: shared/rating-badge.css. */
+
+.rt-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-6); flex-wrap: wrap; }
+.rt-big { display: flex; align-items: baseline; gap: var(--space-2); }
+.rt-value {
+  font-family: var(--font); font-size: 64px; font-weight: 600; line-height: 0.85;
+  letter-spacing: -0.05em; color: var(--rt-tier, var(--text)); font-variant-numeric: tabular-nums;
+}
+.rt-out { font-family: var(--font-mono); font-size: 12px; font-weight: 500; color: var(--text-mute); }
+.rt-side { display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap; }
+.rt-place { margin: 0; font-size: 14px; font-weight: 500; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.rt-note { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-mute); max-width: 72ch; }
+
+/* The line: an SVG stretched to the column, its strokes one width whatever
+   the stretch, the dots and the cursor HTML over it so they stay round. */
+.rt-line { display: flex; flex-direction: column; gap: 6px; }
+.rt-plot { position: relative; height: 112px; outline: none; border-radius: var(--r-control); }
+.rt-plot:focus-visible { box-shadow: 0 0 0 2px var(--line-2); }
+.rt-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.rt-base { stroke: var(--line-2); stroke-width: 1; stroke-dasharray: 3 4; vector-effect: non-scaling-stroke; }
+.rt-halfline { stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 5; vector-effect: non-scaling-stroke; }
+.rt-area { fill: rgba(255,255,255,0.05); stroke: none; }
+.rt-path { fill: none; stroke: var(--text); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.rt-mark {
+  position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%;
+  background: var(--text-mute); box-shadow: 0 0 0 2px var(--bg); pointer-events: none;
+}
+.rt-mark.up { background: var(--good); transform: translateY(-8px); }
+.rt-mark.down { background: var(--bad); transform: translateY(8px); }
+.rt-cursor { position: absolute; top: 0; bottom: 0; width: 1px; margin-left: -0.5px; background: var(--line-2); pointer-events: none; }
+.rt-now {
+  position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; pointer-events: none;
+  background: var(--text); box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--rt-tier, var(--line-2));
+}
+.rt-ticks { position: relative; height: 6px; }
+.rt-tick { position: absolute; top: 0; width: 2px; height: 6px; margin-left: -1px; border-radius: 1px; background: var(--line-2); }
+.rt-tick.won { background: var(--text-dim); }
+.rt-axis { position: relative; display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 11px; font-weight: 500; color: var(--text-mute); }
+.rt-axis-half { position: absolute; top: 0; transform: translateX(-50%); }
+
+/* A round read off the line, one line under it. */
+.rt-read { margin: 0; min-height: 20px; display: flex; align-items: baseline; gap: var(--space-3); flex-wrap: wrap; font-size: 13px; color: var(--text-dim); }
+.rt-read-n { font-weight: 600; color: var(--text); }
+.rt-read-score, .rt-read-d { font-family: var(--font-mono); font-weight: 500; font-variant-numeric: tabular-nums; }
+.rt-read-d.up { color: var(--good); }
+.rt-read-d.down { color: var(--bad); }
+.rt-read-label { color: var(--text); }
+.rt-read-hint { color: var(--text-mute); }
+
+/* The three biggest round gains and losses, side by side, each its round. */
+.rt-swings { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--space-6); }
+.rt-col { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.rt-col-label { font-size: 12px; font-weight: 500; color: var(--text-mute); }
+.rt-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.rt-row { border-bottom: 1px solid var(--line); }
+.rt-row-btn {
+  all: unset; box-sizing: border-box; cursor: pointer;
+  display: flex; align-items: baseline; gap: var(--space-3); width: 100%; padding: var(--space-2) var(--space-1);
+  transition: background var(--t-fast) var(--ease);
+}
+.rt-row-btn:hover { background: rgba(255,255,255,0.035); }
+.rt-row-btn:focus-visible { outline: 2px solid var(--line-2); outline-offset: -2px; }
+.rt-round { flex: none; width: 32px; font-family: var(--font-mono); font-size: 12px; font-weight: 500; color: var(--text-mute); }
+.rt-label { flex: 1; min-width: 0; font-size: 14px; line-height: 1.4; color: var(--text); }
+.rt-delta { flex: none; font-family: var(--font-mono); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.rt-delta.up { color: var(--good); }
+.rt-delta.down { color: var(--bad); }
+
+/* The lobby, closed until asked for: agents and numbers only. */
+.rt-lobby-wrap > summary { cursor: pointer; font-size: 13px; font-weight: 500; color: var(--text-dim); }
+.rt-lobby { list-style: none; margin: var(--space-2) 0 0; padding: 0; counter-reset: lob; border-top: 1px solid var(--line); }
+.rt-lob { counter-increment: lob; display: flex; align-items: baseline; gap: var(--space-3); padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--text-dim); }
+.rt-lob::before { content: counter(lob); width: 20px; font-family: var(--font-mono); font-size: 12px; font-weight: 500; color: var(--text-mute); }
+.rt-lob-agent { flex: 1; min-width: 0; color: var(--text); }
+.rt-lob.me .rt-lob-agent { font-weight: 600; }
+.rt-lob-side { color: var(--text-mute); font-size: 12px; }
+.rt-lob-val { width: 36px; text-align: right; font-family: var(--font-mono); font-weight: 500; color: var(--rt-tier, var(--text)); font-variant-numeric: tabular-nums; }
+
+/* ── The replay, a broadcast graphic ─────────────────────────────────────── */
+.rt-replay {
+  position: fixed; inset: 0; z-index: 40;
+  display: flex; align-items: center; justify-content: center; padding: var(--space-6);
+  background: var(--scrim);
+  animation: rtFade var(--t-med) var(--ease-out) both;
+}
+.rt-replay[hidden] { display: none; }
+.rt-stage {
+  width: min(980px, 100%); max-height: 100%; overflow-x: hidden; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-5);
+  padding: var(--space-8); border-radius: var(--r-panel); background: var(--s1); box-shadow: var(--rim);
+  border: 1px solid var(--line);
+  animation: rtRise var(--t-slow) var(--ease-expo) both;
+}
+.rt-r-top { display: flex; align-items: baseline; gap: var(--space-4); }
+.rt-r-title { font-size: 13px; font-weight: 600; color: var(--text); flex: 1; }
+.rt-r-round { font-family: var(--font-mono); font-size: 13px; font-weight: 500; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.rt-r-score {
+  display: inline-block; font-family: var(--font-mono); font-size: 15px; font-weight: 500; color: var(--text);
+  padding: 2px 10px; border-radius: var(--r-pill); background: var(--s3); font-variant-numeric: tabular-nums;
+}
+.rt-r-score.tick { animation: rtTick var(--t-med) var(--ease-spring) both; }
+.rt-replay.done .rt-r-round { color: var(--text); font-weight: 500; }
+
+/* 9.1: the body is two columns, the badge, the event's words and the feed at
+   the left, the moment at the right (16:9, the clip or the frame kept of it,
+   else the map, dimmed, and a plain line). One column in a narrow window. */
+.rt-r-body { display: grid; grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr); gap: var(--space-6); align-items: start; }
+.rt-r-left { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.rt-r-mid { display: flex; align-items: center; gap: var(--space-5); min-height: 0; }
+.rt-r-badge { min-width: 176px; }
+
+.rt-replay.done .rt-r-badge { animation: rtStamp var(--t-slow) var(--ease-spring) both; }
+
+/* The moment: a framed 16:9 picture. The clip and the frame fade in over the
+   map, a clip that is seeking held out until it shows its frame. */
+.rt-r-media {
+  position: relative; margin: 0; aspect-ratio: 16 / 9; overflow: hidden;
+  border-radius: var(--r-tile, 16px); background: var(--bg); border: 1px solid var(--line);
+  box-shadow: 0 20px 50px -28px rgba(0, 0, 0, 0.9);
+}
+.rt-r-art, .rt-r-art img, .rt-r-video, .rt-r-frame { position: absolute; inset: 0; width: 100%; height: 100%; }
+.rt-r-art img { object-fit: cover; opacity: 0.22; filter: saturate(0.6); }
+.rt-r-video, .rt-r-frame { display: block; object-fit: cover; background: var(--bg); opacity: 0; transition: opacity 280ms var(--ease-out); }
+.rt-r-media.has-clip .rt-r-video:not(.loading), .rt-r-media.has-frame .rt-r-frame { opacity: 1; }
+.rt-r-cap {
+  position: absolute; left: 12px; bottom: 12px; max-width: calc(100% - 24px);
+  padding: 5px 10px; border-radius: 8px; background: rgba(0, 0, 0, 0.55);
+  font-size: 12px; font-weight: 600; line-height: 1.3; color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.rt-r-cap:empty { display: none; }
+/* None kept: the line in the middle of the map, quiet. */
+.rt-r-media:not(.has-clip):not(.has-frame) .rt-r-cap {
+  left: 50%; bottom: auto; top: 50%; transform: translate(-50%, -50%);
+  background: transparent; color: var(--text-2); font-weight: 500; font-size: 13px; text-align: center;
+}
+
+/* The running feed: the newest on top, the older quieter. */
+.rt-r-feed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 96px; }
+.rt-f { display: flex; align-items: baseline; gap: var(--space-2); font-size: 13px; color: var(--text-dim); min-width: 0; }
+.rt-f:first-child { color: var(--text); animation: rtRise var(--t-med) var(--ease-out) both; }
+.rt-f:nth-child(3) { opacity: 0.7; }
+.rt-f:nth-child(4) { opacity: 0.45; }
+.rt-f-n { flex: none; width: 28px; font-family: var(--font-mono); font-size: 11px; font-weight: 500; color: var(--text-mute); }
+.rt-f-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rt-f-d { flex: none; font-family: var(--font-mono); font-size: 12px; font-weight: 500; }
+.rt-f-d.up { color: var(--good); }
+.rt-f-d.down { color: var(--bad); }
+
+.rt-r-label { margin: 0; min-height: 1.3em; font-size: 24px; font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; color: var(--text); }
+.rt-r-label.in { animation: rtRise var(--t-med) var(--ease-out) both; }
+.rt-replay.done .rt-r-label { font-size: 28px; }
+.rt-r-line .rt-plot { height: 140px; }
+.rt-r-line .rt-mark { opacity: 0; transition: opacity var(--t-med) var(--ease-out); }
+.rt-r-line .rt-mark.on { opacity: 1; }
+.rt-r-line .rt-now.ping { animation: rtPing var(--t-slow) var(--ease-out) both; }
+/* A round on the replay's line goes to it. */
+.rt-r-line .rt-plot.seek { cursor: pointer; }
+
+/* 9.1, THE PLAYER'S CONTROLS: the previous event, play and pause (the one
+   that matters most, larger and in the white glass), the next event, the
+   keys in a quiet line; Full time, Watch again and Close at the right. */
+.rt-r-acts { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+.rt-r-transport { display: flex; align-items: center; gap: 8px; }
+.rt-r-tbtn { width: 40px; height: 40px; color: var(--text); }
+.rt-r-tbtn:disabled { opacity: 0.3; }
+.rt-r-play { width: 48px; height: 48px; background: var(--glass); border-color: var(--line-2); }
+.rt-r-play:where(:not(:disabled)):hover { background: var(--glass-h); }
+.rt-r-play svg { transition: transform 260ms var(--spring-gentle), opacity 140ms var(--ease-out); }
+.rt-replay:not(.paused) .rt-ic-play, .rt-replay.paused .rt-ic-pause { display: none; }
+.rt-r-keys { margin-left: 6px; font-size: 12px; color: var(--text-mute); white-space: nowrap; }
+.rt-r-end { display: flex; align-items: center; gap: var(--space-2); }
+
+/* A narrow window: one column, the moment under the words. */
+@media (max-width: 760px) {
+  .rt-stage { padding: var(--space-5); gap: var(--space-4); }
+  .rt-r-body { grid-template-columns: minmax(0, 1fr); }
+  .rt-r-badge { min-width: 140px; }
+  .rt-r-num { font-size: 72px; }
+  .rt-r-label { font-size: 19px; }
+  .rt-r-feed { min-height: 0; }
+  .rt-r-line .rt-plot { height: 96px; }
+  .rt-r-keys { display: none; }
+}
+
+/* A short window (the main window's least is 640 high): the stage tighter,
+   the badge smaller, the feed three rows. */
+@media (max-height: 760px) {
+  .rt-stage { padding: var(--space-6); gap: var(--space-3); }
+  .rt-r-num { font-size: 76px; }
+  .rt-r-badge { padding: var(--space-3) var(--space-5); }
+  .rt-r-label { font-size: 20px; }
+  .rt-r-feed { min-height: 0; }
+  .rt-r-feed .rt-f:nth-child(4) { display: none; }
+  .rt-r-line .rt-plot { height: 88px; }
+}
+
+@keyframes rtFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes rtRise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes rtTick { from { transform: scale(1.18); } to { transform: none; } }
+@keyframes rtStamp { from { transform: scale(1.08); } to { transform: none; } }
+@keyframes rtPing { from { transform: scale(1.8); } to { transform: none; } }
