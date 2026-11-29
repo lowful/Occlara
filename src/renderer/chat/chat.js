@@ -197,10 +197,14 @@ async function openRound(msgEl, links, round) {
 /** A round's clip under the reply, in the review's own clip player: played, never before a click. */
 function showRoundClip(msgEl, clip) {
   if (!clip || typeof clip.url !== 'string' || !CLIP_URL.test(clip.url) || !Number.isInteger(clip.round)) return;
+  // The reply's own capsule of that round counts too (clipCard): still a
+  // capsule, it opens as its click would, so one clip has one player.
   const had = msgEl.querySelector(`.chat-clip[data-round="${clip.round}"]`);
   if (had) {
+    const capsule = had.querySelector('.chat-clip-open');
     const v = had.querySelector('video');
-    if (v && typeof v.play === 'function') { const p = v.play(); if (p && typeof p.catch === 'function') p.catch(() => {}); }
+    if (!v && capsule) capsule.click();
+    else if (v && typeof v.play === 'function') { const p = v.play(); if (p && typeof p.catch === 'function') p.catch(() => {}); }
     if (typeof had.scrollIntoView === 'function') had.scrollIntoView({ block: 'nearest' });
     return;
   }
@@ -470,6 +474,8 @@ function paintWithClips(el, text, clips, links) {
 function clipCard(c) {
   const box = document.createElement('div');
   box.className = 'chat-clip';
+  // Its round, so a round link to it opens this one (showRoundClip), never a second player.
+  box.dataset.round = String(c.round);
   const open = document.createElement('button');
   open.type = 'button';
   open.className = 'chat-clip-open';

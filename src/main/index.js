@@ -1043,7 +1043,7 @@ const backfill = new Backfill({
     // going on is never upgraded (activeIds). Saved by now, so a clip that will
     // not go is no failed save.
     if (review.lateLinked) {
-      try { reviewStore.keepClips(review.id, reviewClips.namedClips(review)); } catch (e) { console.log('[clips] keepClips:', e.message); }
+      keepOnly(review.id, reviewClips.namedClips(review));
     }
     // A recording upgraded with Riot's record while its window is open
     // repaints there, rather than staying on the version Riot just corrected.
@@ -1738,7 +1738,7 @@ async function flagsOnly(job, rounds, snap, stale) {
   if (stale()) return false;
   noteFlagClips(job, targets, cut);
   const names = deathFlags.clipNames(job.flags);
-  try { reviewStore.keepClips(job.id, names); } catch (e) { console.log('[clips] keepClips:', e.message); }
+  keepOnly(job.id, names);
   if (names.length) applyClipCap();
   return true;
 }
@@ -2249,9 +2249,7 @@ function dropHighlightClips(job, lit) {
   const going = new Set([...lit.values()].map((h) => h.name));
   job.highlights = new Map();
   job.highlightsCut = new Map();
-  try {
-    reviewStore.keepClips(job.id, reviewStore.clipsOf(job.id).map((c) => c.name).filter((n) => !going.has(n)));
-  } catch (e) { console.log('[clips] keepClips:', e.message); }
+  keepOnly(job.id, reviewStore.clipsOf(job.id).map((c) => c.name).filter((n) => !going.has(n)));
 }
 
 /*
@@ -2304,7 +2302,7 @@ function keepLookClips(job, looked, cut, lit) {
   for (const h of job.highlights.values()) names.push(h.name);
   // A flagged death's clip stays whatever the look said of it (8.13).
   if (!off) names.push(...deathFlags.clipNames(job.flags));
-  try { reviewStore.keepClips(job.id, names); } catch (e) { console.log('[clips] keepClips:', e.message); }
+  keepOnly(job.id, names);
   if (names.length) applyClipCap();
 }
 
@@ -2315,15 +2313,114 @@ function keepLookClips(job, looked, cut, lit) {
  * (review-store.js capClips).
  */
 let clipCapSeen = clips.capGB(store.get('clipCapGB'));
+let capRetry = null;
+// The clips the cap's last pass meant to delete that would not go yet, [{ id, names }]
+// (review-store.js capClips out.held): the only ones its retry lets go of.
+let capHeld = [];
 function applyClipCap() {
+  // At once, as ever; a clip that would not go is tried again (freeClips),
+  // one round of tries at a time, each the cap worked out afresh. Only those
+  // clips are let go of (clipPosters.release), never every poster being made.
+  if (capOnce() && !capRetry) {
+    capRetry = freeClips(() => capHeld, () => !capOnce())
+      .catch((e) => console.warn('[clips] the cap could not be applied:', e.message))
+      .finally(() => { capRetry = null; });
+  }
+}
+/** The cap applied once; returns how many clips it meant to delete that would not go yet. */
+function capOnce() {
   let ids = [];
+  const out = {};
   // Flagged clips of a review whose next version is not saved yet (8.13).
   const flaggedNow = new Map([...reviewJobs.values()].map((j) => [j.id, deathFlags.clipNames(j.flags)]));
-  try { ids = reviewStore.capClips(clips.capGB(store.get('clipCapGB')) * clips.GB, flaggedNow); } catch (e) {
+  try { ids = reviewStore.capClips(clips.capGB(store.get('clipCapGB')) * clips.GB, flaggedNow, out); } catch (e) {
     console.warn('[clips] the cap could not be applied:', e.message);
-    return;
+    capHeld = [];
+    return 0;
   }
+  capHeld = Array.isArray(out.held) ? out.held : [];
   if (ids.length) clipsCleared(ids, 'space');
+  return out.left || 0;
+}
+
+/*
+ * LETTING GO OF A CLIP BEFORE IT IS DELETED (9.2.1). On Windows a clip a
+ * program has open will not delete (EPERM), and that program can be ours:
+ * the poster maker's ffmpeg reads a fresh clip for a fraction of a second
+ * (clip-posters.js). check:clips caught Clear clips landing just then: the
+ * delete was swallowed, the clip stayed on disk and its review said it was
+ * cleared. A delete that does not take is now never counted as one that did
+ * (review-store.js removeClipFile, dropClips), and every delete of clips
+ * goes through here: our own ffmpeg on those clips is stopped and waited for
+ * (clipPosters.release), and what still will not go (a scanner holding it)
+ * is tried again, a little later each time, for about four seconds. A review
+ * is told its clip went only once it has. `attempt` deletes, and says
+ * whether everything it meant to delete is gone. `which` names the clips
+ * about to be deleted, [{ id, names }] or one such, or a function giving
+ * them afresh before each try, so only their posters are let go of: a
+ * poster of any other clip is made on as before (null would be every clip,
+ * and no caller here passes it).
+ */
+const FREE_RETRY_MS = [100, 250, 500, 1000, 2000];
+async function freeClips(which, attempt) {
+  for (let i = 0; ; i += 1) {
+    await clipPosters.release(typeof which === 'function' ? which() : which);
+    if (attempt()) return true;
+    if (i >= FREE_RETRY_MS.length) return false;
+    await new Promise((r) => setTimeout(r, FREE_RETRY_MS[i]));
+  }
+}
+
+/**
+ * A review's clips are the ones named (review-store.js keepClips), at once as
+ * before; any other that would not go yet is tried again (freeClips), only
+ * while it is the same file, since a newer look may cut one of that name, and
+ * only while no later keepOnly for that review (keepLookClips, flagsOnly, the
+ * late link, dropHighlightClips) names it: the retry reads the review's keep
+ * set as it is now (keepNow) before each delete, never the one it began with.
+ */
+// id -> { keep: Set of the names the latest keepOnly for it named, runs: its retries going }.
+const keepNow = new Map();
+function keepOnly(id, names) {
+  const keep = new Set(names || []);
+  // Every retry still going for this review keeps what this call names, from now.
+  if (keepNow.has(id)) keepNow.get(id).keep = keep;
+  try { reviewStore.keepClips(id, names); } catch (e) { console.log('[clips] keepClips:', e.message); return; }
+  const stampOf = (name) => {
+    try { const st = fs.statSync(reviewStore.clipFile(id, name)); return `${st.size}:${st.mtimeMs}:${st.ino}`; } catch { return null; }
+  };
+  const was = new Map(reviewStore.clipsOf(id).filter((c) => !keep.has(c.name)).map((c) => [c.name, stampOf(c.name)]));
+  if (!was.size) return;
+  const now = keepNow.get(id) || { keep, runs: 0 };
+  now.runs += 1;
+  keepNow.set(id, now);
+  const going = () => [...was.keys()].filter((name) => !now.keep.has(name));
+  freeClips(() => ({ id, names: going() }), () => {
+    for (const [name, stamp] of was) {
+      if (now.keep.has(name) || stampOf(name) !== stamp || reviewStore.removeClipFile(id, name)) was.delete(name);
+    }
+    return !was.size;
+  }).then((all) => { if (!all) console.warn(`[clips] ${id}: ${was.size} clip${was.size === 1 ? '' : 's'} no look keeps could not be deleted`); })
+    .catch((e) => console.log('[clips] keepClips:', e.message))
+    .finally(() => { now.runs -= 1; if (!now.runs && keepNow.get(id) === now) keepNow.delete(id); });
+}
+
+/**
+ * Clear clips' own work (controller.clearClips, once it is let through):
+ * every clip goes through freeClips, letting go before each try of exactly
+ * the clips still on disk (clipPosters.release by review and name, never
+ * every poster), each review told as its clips go. Resolves true once no
+ * clip is left.
+ */
+async function clearEveryClip() {
+  const onDisk = () => reviewStore.clipUsage().byReview.map((r) => ({ id: r.id, names: reviewStore.clipsOf(r.id).map((c) => c.name) }));
+  const all = await freeClips(onDisk, () => {
+    const ids = reviewStore.clearClips('cleared');
+    if (ids.length) clipsCleared(ids, 'cleared');
+    return reviewStore.clipUsage().clips === 0;
+  });
+  if (!all) console.warn(`[clips] Clear clips: ${reviewStore.clipUsage().clips} clip(s) could not be deleted yet`);
+  return all;
 }
 
 /**
@@ -3633,12 +3730,14 @@ const controller = {
    * Clear clips, in Settings: every clip goes, every review keeps its frames
    * and facts and says so. Refused mid match or sealed (9.1), as deleting a
    * match or one clip is: Settings paints nothing of the answer and asks
-   * again for the usage.
+   * again for the usage. Our own ffmpeg on a clip is stopped first, and a
+   * clip that will not go yet is tried again (freeClips, 9.2.1); each review
+   * is told as its clips go, and one still on disk at the end is counted in
+   * the usage Settings paints, with Clear clips on to press again.
    */
-  clearClips() {
+  async clearClips() {
     if (importBusy()) return { ok: false, error: 'match' };
-    const ids = reviewStore.clearClips('cleared');
-    if (ids.length) clipsCleared(ids, 'cleared');
+    await clearEveryClip();
     return this.clipsUsage();
   },
   /**
@@ -3737,16 +3836,23 @@ const controller = {
    * deleted it (review.clipsDeleted), so Clips' row reads "Clip deleted" and
    * the review "You deleted its clip.", never "Clip gone". The review keeps
    * its frames, facts and grade; an open review page on it repaints without
-   * the clip, from the review as it is saved now.
+   * the clip, from the review as it is saved now. Our own ffmpeg on it is
+   * stopped first and a delete that does not take is tried again (freeClips,
+   * 9.2.1); one still held at the end answers 'held', never 'gone'.
    */
-  deleteClip(id, name) {
+  async deleteClip(id, name) {
     if (importBusy()) return { ok: false, error: 'match' };
     if (typeof id !== 'string' || typeof name !== 'string' || !reviewStore.clipFile(id, name)) return { ok: false, error: 'bad' };
     const e = reviewStore.get(id);
     if (!e) return { ok: false, error: 'gone' };
     if (workForId(id)) return { ok: false, error: 'working' };
-    const bytes = reviewStore.removeClip(id, name);
-    if (!bytes) return { ok: false, error: 'gone' };
+    if (!reviewStore.hasClip(id, name)) return { ok: false, error: 'gone' };
+    let bytes = 0;
+    const went = await freeClips({ id, names: [name] }, () => {
+      bytes = reviewStore.removeClip(id, name);
+      return bytes > 0 || !reviewStore.hasClip(id, name);
+    });
+    if (!bytes) return { ok: false, error: went ? 'gone' : 'held' };
     if (lastReviewShown && lastReviewShown.id === id) showReview(withFrames((reviewStore.get(id) || e).review));
     registry.broadcast(C.PUSH_REVIEWS, { id, game: e.game, clip: name, removed: true });
     console.log(`[clips] deleted by the player: ${id} ${name}`);

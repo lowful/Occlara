@@ -133,6 +133,15 @@ html.ambient-off .sky-twinkle, html.rec-still .sky-twinkle { animation-play-stat
    moves into place and the arrow slides in as before. */
 .h-actions .btn.h-big:has(> .btn-arrow) > .btn-label { transform: translateX(14px); }
 .h-actions .btn.h-big:where(:not(:disabled)):is(:hover, :focus-visible) > .btn-label { transform: none; }
+/* Reduced motion (the review of the 9.2 fixes, as shell.css does for the
+   bar's Start): the 14px above outranks ui.css's reset, so the label jumped
+   left under the pointer. Here the arrow is not drawn at all, so the label is
+   the button's one child: no arrow's 16px, no 12px gap, nothing to split, and
+   transform none is centred at rest and under the pointer alike. */
+@media (prefers-reduced-motion: reduce) {
+  .h-actions .btn.h-big > .btn-arrow { display: none; }
+  .h-actions .btn.h-big:has(> .btn-arrow) > .btn-label, .h-actions .btn.h-big:where(:not(:disabled)):is(:hover, :focus-visible) > .btn-label { transform: none; }
+}
 /* Start's word sits on the ring's centre line: Onest's figures ride a hair
    high against a 16px circle. */
 .h-start-word { position: relative; top: -0.5px; }

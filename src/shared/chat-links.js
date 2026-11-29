@@ -72,6 +72,12 @@
   // of 9.2): "In round 3, 4 enemies pushed B", "In round 9, 3 kills came",
   // "Round 8 and 2 teammates died", "in the round 2 enemies pushed".
   const COUNT_AFTER = /^\s*(?:enem(?:y|ies)|kills?|deaths?|teammates?|mates?|players?|people|opponents?|attackers?|defenders?|headshots?|hits?|shots?|bullets?|assists?|duels?|fights?|frags?|picks?|others|guys|of\s+(?:them|us|you|your|their|my|our))\b/i;
+  // The count noun in the singular. After a round's own number it is the
+  // round's ("Your round 5 death came from A Main", "the round 8 fight", the
+  // review of the 9.2 fixes); in a list it counts one alone ("and 1 teammate").
+  const COUNT_ONE = /^\s*(?:enemy|kill|death|teammate|mate|player|opponent|attacker|defender|headshot|hit|shot|bullet|assist|duel|fight|frag|pick)\b/i;
+  // A count of `n` after it: a plural count noun, or a singular one after 1.
+  const countAfter = (rest, n) => COUNT_AFTER.test(rest) && (!COUNT_ONE.test(rest) || n === 1);
   // "round" as a plain noun before its number ("the round 2 enemies", "your
   // first round 2 kills"), where a count may follow; "In round 13 kills came
   // easy" names round 13.
@@ -94,17 +100,34 @@
       const head = m.index + m[1].length + m[2].length;
       const firstEnd = head + m[3].length;
       const first = Number(m[3]);
-      // "round 13" with the word: one link. A time, a standing or a count after it is no round.
-      const counted = COUNT_AFTER.test(t.slice(firstEnd)) && ROUND_AS_NOUN.test(t.slice(Math.max(0, m.index - 12), m.index));
-      if (has.has(first) && !counted && !NOT_A_ROUND_AFTER.test(t.slice(firstEnd))) links.push({ from: m.index, to: firstEnd, round: first });
+      const plural = /s$/i.test(m[1]);
+      const asNoun = ROUND_AS_NOUN.test(t.slice(Math.max(0, m.index - 12), m.index));
+      // "round 13" with the word: one link. A time, a standing or a count after it is no round,
+      // and nor is a score after "the round" ("the round 4 to 7 was lost").
+      const counted = asNoun && COUNT_AFTER.test(t.slice(firstEnd)) && !COUNT_ONE.test(t.slice(firstEnd));
+      const scored = !plural && asNoun && /^\s*to\s+\d{1,2}\b/i.test(t.slice(firstEnd));
+      if (has.has(first) && !counted && !scored && !NOT_A_ROUND_AFTER.test(t.slice(firstEnd))) links.push({ from: m.index, to: firstEnd, round: first });
       // The list after it: each number its own link, the joins plain, a count ("and 2 teammates") none.
+      // After "round" only "and" or "or" joins a round: "In round 5, 2 died", "In round 12, 4 to 7
+      // behind" are a count and a score (the review of the 9.2 fixes). After "rounds" a bare comma
+      // once "and", "or" or "to" has closed the list is the clause's end: "In rounds 8 and 9, 3
+      // enemies pushed B" names two.
+      let closed = false;
       for (const x of String(m[4] || '').matchAll(new RegExp(LIST_NUMBER))) {
+        const comma = x[1].includes(',');
+        const bare = /^\s*,\s*$/.test(x[1]);
+        if (!plural && (comma || /^\s*(?:to|through)\s/i.test(x[1]))) break;
+        if (bare && closed) break;
         const from = firstEnd + x.index + x[1].length;
         const n = Number(x[2]);
         const rest = t.slice(from + x[2].length);
+        const count = countAfter(rest, n);
+        // ", 3 enemies" after a list is a count, the list ended.
+        if (bare && count) break;
         // After "rounds" a count word is the rounds' own ("Rounds 8 and 9 deaths came early"); after "round" it is a count.
-        const listCount = COUNT_AFTER.test(rest) && (counted || !/s$/i.test(m[1]));
+        const listCount = count && (counted || !plural);
         if (has.has(n) && !NOT_A_ROUND_AFTER.test(rest) && !listCount) links.push({ from, to: from + x[2].length, round: n });
+        if (!bare) closed = true;
       }
     }
     for (const m of t.matchAll(new RegExp(R_LABEL))) {
@@ -137,8 +160,13 @@
   // there a lineup I should learn for Bind?" and "any pattern in it?" (the
   // match) were made questions about the last linked round. "There" points
   // back only after a verb of the round ("die", "happen", "do", "play") or
-  // alone at the question's end ("why there?").
-  const POINTS_BACK = /\b(?:that|this|the\s+same)\s+(?:round|fight|duel|death|kill|moment|play|spot|angle|one)\b|\b(?:die|died|dying|happen|happened|happens|happening|do|did|done|doing|go|went|play|played|playing|fight|fought|peek|peeked|stand|stood|push|pushed|hold|held|lose|lost|win|won|rotate|rotated|get|got|killed|caught|wrong)(?:\s+(?:over|in|out|back|up|differently|better|instead|wrong|right))?\s+there\b|^\s*(?:why|what\s+about|how\s+about|and)\s+there\s*[?!.]*\s*$|\b(?:that'?s|that\s+is|thats)\s+(?:exactly\s+|basically\s+|literally\s+)?what\s+i\b|\bi\s+(?:already\s+)?did\s+(?:that|this|it)\b|\bwhat\s+i\s+did\b|\bthen\s+what\b/i;
+  // alone at the question's end ("why there?"). "That one" and "this one" point
+  // back only at the question's end ("what about that one?"): "Is this one of
+  // my best matches?" and "What is this one called in the playbook?" are
+  // general, and so are "get there" and "go there" ("How do I get there faster
+  // as Jett on Bind?"), while "went there", "got there" and "did I go there"
+  // tell of the round (the review of the 9.2 fixes).
+  const POINTS_BACK = /\b(?:that|this|the\s+same)\s+(?:round|fight|duel|death|kill|moment|play|spot|angle)\b|\b(?:that|this|the\s+same)\s+one\s*[?!.]*\s*$|\b(?:die|died|dying|happen|happened|happens|happening|do|did|done|doing|went|gone|play|played|playing|fight|fought|peek|peeked|stand|stood|push|pushed|hold|held|lose|lost|win|won|rotate|rotated|got|killed|caught|wrong)(?:\s+(?:over|in|out|back|up|differently|better|instead|wrong|right))?\s+there\b|\bdid\s+i\s+(?:go|get)\s+(?:over\s+|in\s+|out\s+|back\s+|up\s+)?there\b|^\s*(?:why|what\s+about|how\s+about|and)\s+there\s*[?!.]*\s*$|\b(?:that'?s|that\s+is|thats)\s+(?:exactly\s+|basically\s+|literally\s+)?what\s+i\b|\bi\s+(?:already\s+)?did\s+(?:that|this|it)\b|\bwhat\s+i\s+did\b|\bthen\s+what\b/i;
   // A question about one moment that names none ("what should I have done?",
   // "why did I die?"): the round the player just clicked, and only that one.
   const ASKS_A_MOMENT = /^\s*(?:so\s+|and\s+|ok\s+|okay\s+)?(?:what\s+(?:should|could|would)\s+i\s+(?:have\s+)?(?:done|do)(?:\s+(?:differently|better|instead))?|what\s+(?:happened|went\s+wrong)|why\s+did\s+i\s+(?:die|lose(?:\s+(?:it|the\s+fight|the\s+duel))?)|how\s+did\s+i\s+die|who\s+killed\s+me|was\s+(?:it|that)\s+my\s+fault|could\s+i\s+have\s+(?:won|survived|traded)(?:\s+it)?)\s*[?!.]*\s*$/i;
@@ -180,5 +208,5 @@
     return null;
   }
 
-  return { ALPHABET, CHAT_ID, REPLY_ID, ROUND_RUN, R_LABEL, NOT_A_ROUND_AFTER, COUNT_AFTER, ROUND_AS_NOUN, POINTS_BACK, ASKS_A_MOMENT, isChatId, isReplyId, newChatId, roundSegments, roundsIn, focusOf };
+  return { ALPHABET, CHAT_ID, REPLY_ID, ROUND_RUN, R_LABEL, NOT_A_ROUND_AFTER, COUNT_AFTER, COUNT_ONE, ROUND_AS_NOUN, POINTS_BACK, ASKS_A_MOMENT, isChatId, isReplyId, newChatId, roundSegments, roundsIn, focusOf };
 });

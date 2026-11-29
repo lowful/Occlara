@@ -463,11 +463,28 @@ class ReviewStore {
     return bytes.length;
   }
 
-  /** A clip deleted, and its poster with it. */
+  /**
+   * A clip deleted, and its poster with it. True once the clip is off the
+   * disk, false while it is still there (9.2.1): on Windows a program reading
+   * it refuses the delete (EPERM), and swallowed, that left a clip on disk
+   * whose review was told it was cleared. A clip that stays keeps its poster,
+   * and every caller counts it as still there (index.js freeClips lets go of
+   * it and tries again).
+   */
   removeClipFile(id, clip) {
-    try { fs.rmSync(path.join(this.root, id, clip), { force: true }); } catch {}
+    const file = path.join(this.root, id, clip);
+    try { fs.rmSync(file, { force: true }); } catch (e) {
+      if (fs.existsSync(file)) {
+        console.warn(`[clips] ${id} ${clip} could not be deleted yet: ${e && (e.code || e.message)}`);
+        return false;
+      }
+    }
+    if (fs.existsSync(file)) return false;
     const poster = this.posterFile(id, clip);
-    if (poster) { try { fs.rmSync(poster, { force: true }); } catch {} }
+    if (poster) {
+      try { fs.rmSync(poster, { force: true }); } catch (e) { console.warn(`[clips] ${id} ${clip}'s poster could not be deleted: ${e && (e.code || e.message)}`); }
+    }
+    return true;
   }
 
   /**
@@ -482,8 +499,7 @@ class ReviewStore {
     if (!file) return 0;
     let bytes = 0;
     try { const st = fs.statSync(file); if (!st.isFile()) return 0; bytes = st.size; } catch { return 0; }
-    this.removeClipFile(id, name);
-    if (this.hasClip(id, name)) return 0;
+    if (!this.removeClipFile(id, name) || this.hasClip(id, name)) return 0;
     this.markClipDeleted(id, name);
     return bytes;
   }
@@ -531,14 +547,14 @@ class ReviewStore {
   /**
    * A review's clips are the last look's: any other clip in its folder (one an
    * earlier look cut, of a round this one did not choose) goes. Returns how
-   * many went.
+   * many went; one that would not go yet is not counted (removeClipFile).
    */
   keepClips(id, names) {
     const keep = new Set(names || []);
     let gone = 0;
     for (const c of this.clipsOf(id)) {
       if (keep.has(c.name)) continue;
-      this.removeClipFile(id, c.name); gone += 1;
+      if (this.removeClipFile(id, c.name)) gone += 1;
     }
     return gone;
   }
@@ -586,8 +602,20 @@ class ReviewStore {
    * A DEATH THE PLAYER FLAGGED KEEPS ITS CLIP (8.13): the cap passes over it,
    * and only Clear clips or deleting the review takes it. Returns the ids
    * cleared, oldest first.
+   *
+   * A CLIP THAT WOULD NOT GO YET (removeClipFile, 9.2.1) is not freed, so the
+   * cap counts only the bytes that actually went, and STOPS at it: it never
+   * takes a newer review's clips for an older one's that is held, or the
+   * held clip, once let go, would be deleted as well and a review lost its
+   * clips for space that was never short. The review it is in, if any of its
+   * clips did go, is told (clipsCleared, among the ids returned): a clip
+   * still on disk plays as ever (present() asks the disk), and the ones that
+   * went say they were cleared for space, never a review silently stripped.
+   * `out`, when given: `out.left`, how many would not go, and `out.held`,
+   * [{ id, names }], which, for index.js to let go of and try again.
    */
-  capClips(capBytes, flaggedNow) {
+  capClips(capBytes, flaggedNow, out) {
+    if (out) { out.left = 0; out.held = []; }
     const cap = Number(capBytes);
     if (!Number.isFinite(cap) || cap < 0) return [];
     const u = this.clipUsage();
@@ -606,35 +634,58 @@ class ReviewStore {
       const spare = spareOf(r);
       const going = this.clipsOf(r.id).filter((c) => !spare.has(c.name));
       if (!going.length) continue;
-      this.dropClips(r, 'space', spare);
-      total -= going.reduce((n, c) => n + c.bytes, 0);
-      cleared.push(r.id);
+      const left = this.dropClips(r, 'space', spare);
+      const stays = new Set(left.map((c) => c.name));
+      const went = going.filter((c) => !stays.has(c.name));
+      total -= went.reduce((n, c) => n + c.bytes, 0);
+      if (!left.length || (r.owned && went.length)) cleared.push(r.id);
+      if (left.length) {
+        if (out) { out.left += left.length; out.held.push({ id: r.id, names: left.map((c) => c.name) }); }
+        break;
+      }
     }
     return cleared;
   }
 
-  /** Every clip, gone (Clear clips in Settings), each review told so. Returns the ids cleared. */
+  /**
+   * Every clip, gone (Clear clips in Settings), each review told so. Returns
+   * the ids cleared: every review any clip of which went. One a clip of which
+   * would not go yet is told for the ones that did (that clip, on disk,
+   * plays as ever) and is left out only when none went; clipUsage still
+   * counts what stayed, for index.js to try again.
+   */
   clearClips(reason) {
     const why = reason === 'space' ? 'space' : 'cleared';
     const cleared = [];
     for (const r of this.clipUsage().byReview) {
-      this.dropClips(r, why);
-      cleared.push(r.id);
+      const before = this.clipsOf(r.id).length;
+      if (this.dropClips(r, why).length < before) cleared.push(r.id);
     }
     return cleared;
   }
 
-  /** One review's clips deleted, and the review told why; a folder no review owns, deleted whole. */
+  /**
+   * One review's clips deleted, and the review told why; a folder no review
+   * owns, deleted whole. Returns the clips still on disk that were to go
+   * ([{ name, bytes }]). The review is told once any of them went, so one
+   * that lost some never reads as if nothing happened; a clip still there
+   * plays as ever (9.2.1). None went, it is not told.
+   */
   dropClips(r, why, spare) {
     if (!r.owned) {
-      try { fs.rmSync(path.join(this.root, r.id), { recursive: true, force: true }); } catch {}
-      return;
+      try { fs.rmSync(path.join(this.root, r.id), { recursive: true, force: true }); } catch (e) {
+        console.warn(`[clips] ${r.id}, a folder no review owns, could not be deleted yet: ${e && (e.code || e.message)}`);
+      }
+      return this.clipsOf(r.id);
     }
+    let went = 0;
     for (const c of this.clipsOf(r.id)) {
       if (spare && spare.has(c.name)) continue;
-      this.removeClipFile(r.id, c.name);
+      if (this.removeClipFile(r.id, c.name)) went += 1;
     }
-    this.markClipsCleared(r.id, why);
+    const left = this.clipsOf(r.id).filter((c) => !(spare && spare.has(c.name)));
+    if (went || !left.length) this.markClipsCleared(r.id, why);
+    return left;
   }
 
   /**

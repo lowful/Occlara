@@ -882,6 +882,7 @@ const FAILED = {
   working: 'Its review is still being finished. Try again in a moment.',
   gone: 'That clip is already gone from this PC.',
   bad: 'That clip could not be found.',
+  held: 'Another program has that clip open. Try again in a moment.',
 };
 
 async function revealClip(m, x) {

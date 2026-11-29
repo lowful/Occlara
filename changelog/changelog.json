@@ -1,5 +1,41 @@
 [
   {
+    "version": "9.2.1",
+    "date": "2026-11-29",
+    "title": "Fixes for clips, round links and reports",
+    "summary": "Clear clips removes every clip, round links point at the right round, and reported chats hide every name.",
+    "items": [
+      {
+        "kind": "fixed",
+        "text": "Clear clips right after a match could leave that match's clip behind. It now waits for the clip to be free and removes it, and Settings shows any clip still in use."
+      },
+      {
+        "kind": "fixed",
+        "text": "Deleting one clip, or the clip limit making room, no longer counts a clip as gone while it is still on disk, and never removes a newer match's clips in its place."
+      },
+      {
+        "kind": "fixed",
+        "text": "Ask Coach no longer turns a score or a count after a round into links to other rounds, and \"your round 5 death\" now links round 5."
+      },
+      {
+        "kind": "fixed",
+        "text": "After you click a round, a general question is no longer tied to that round. Questions about the moment itself, like \"why did I die?\", still are."
+      },
+      {
+        "kind": "fixed",
+        "text": "Clicking a round whose clip is already shown in the reply opens that clip instead of a second copy."
+      },
+      {
+        "kind": "fixed",
+        "text": "Reporting a chat now hides a Riot ID in full when its name has spaces."
+      },
+      {
+        "kind": "fixed",
+        "text": "With reduced motion on, the big Start button on Home stays centred."
+      }
+    ]
+  },
+  {
     "version": "9.2.0",
     "date": "2026-11-29",
     "title": "A coach that knows the round, and links you can click",

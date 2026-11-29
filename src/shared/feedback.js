@@ -71,6 +71,15 @@ function replaceAllInsensitive(text, needle, by) {
   return out + text.slice(i);
 }
 
+const REGEX_CHARS = /[.*+?^${}()|[\]\\]/g;
+/** The player's own Riot ID with any spacing around its "#" and between its name's words, or null. */
+function ownIdShape(name, tag) {
+  const words = String(name).trim().split(/\s+/).filter(Boolean).map((w) => w.replace(REGEX_CHARS, '\\$&'));
+  const tg = String(tag).trim().replace(REGEX_CHARS, '\\$&');
+  if (!words.length || !tg) return null;
+  return new RegExp(`(?<![\\p{L}\\p{N}_.])${words.join('\\s+')}\\s*#\\s*${tg}(?![\\p{L}\\p{N}])`, 'giu');
+}
+
 function scrubText(text, { riotId, email } = {}) {
   let t = typeof text === 'string' ? text : '';
   const id = typeof riotId === 'string' ? riotId.trim() : '';
@@ -79,6 +88,10 @@ function scrubText(text, { riotId, email } = {}) {
     // The ID as stored, and as typed with a space before the tag.
     t = replaceAllInsensitive(t, id, 'my Riot ID');
     if (name && tag) t = replaceAllInsensitive(t, `${name.trim()} #${tag.trim()}`, 'my Riot ID');
+    // And typed any other way around the "#" or between the name's words
+    // ("Big Tuna # EUW1" for "Big Tuna#EUW1"), exactly that name and tag.
+    const own = ownIdShape(name || '', tag || '');
+    if (own) t = t.replace(own, 'my Riot ID');
   }
   if (typeof email === 'string' && email.includes('@')) t = replaceAllInsensitive(t, email.trim(), 'my email');
   t = t.replace(KEY_SHAPE, 'my licence key');
@@ -116,10 +129,48 @@ function chatReportText(what, words) {
  * round and stays one.
  */
 const ROUND_HASH = /\bround\s*#\s*(\d{1,2})\b/gi;
-const RIOT_ID_SHAPE = /(?<![\p{L}\p{N}_.])[\p{L}\p{N}_.]{2,16} ?# ?[\p{L}\p{N}]{2,5}(?![\p{L}\p{N}])/gu;
+/*
+ * A RIOT ID WITH SPACES IN ITS NAME (the review of the 9.2 fixes): a Riot
+ * name is 3 to 16 characters and may hold spaces, and the shape alone read
+ * only the word before the tag, so "my teammate Big Bob#NA1" reached the
+ * inbox as "my teammate Big a player". The word before the tag is read in any
+ * script, then the scrub walks back over the words before it that are part of
+ * the name, as the server does (coach.js scrubAsked): a capitalised word, up
+ * to Riot's 16 characters, never one a sentence says before a name ("ask Big
+ * Bob#NA1" and "Ask Big Bob#NA1" keep "ask", "why did I lose to" stays). The
+ * player's own ID is scrubbed first, exactly, by scrubText; the server then
+ * scrubs every word the match's name set knows (feedback.js scrubChatNames).
+ */
+const RIOT_ID_SHAPE = /(?<![\p{L}\p{N}_.])([\p{L}\p{N}_.]{1,16})[ \t]?#[ \t]?[\p{L}\p{N}]{2,5}(?![\p{L}\p{N}])/gu;
+const NAME_WORD_BEFORE = /(?:^|\s)([\p{L}\p{N}_.]+) $/u;
+const SENTENCE_WORDS = new Set(('i me my mine we us our you your he him his she her they them their it its a an the and or but so then if '
+  + 'to of in on at by for from with vs versus against ask tell why what when where who whom how which did does do was were is are be '
+  + 'been can could should would will not no yes ok okay hey also just even like after before than killed kill lost lose beat beats '
+  + 'teammate teammates enemy enemies duo friend player this that these those every each').split(' '));
+function scrubIdShapes(s) {
+  let out = '';
+  let last = 0;
+  for (const m of s.matchAll(new RegExp(RIOT_ID_SHAPE))) {
+    let start = m.index;
+    let len = m[1].length;
+    for (;;) {
+      const w = NAME_WORD_BEFORE.exec(s.slice(last, start));
+      if (!w) break;
+      const word = w[1];
+      if (len + 1 + word.length > 16 || !/^\p{Lu}/u.test(word) || SENTENCE_WORDS.has(word.toLowerCase())) break;
+      len += 1 + word.length;
+      start -= word.length + 1;
+    }
+    // One letter before a tag is no name ("a #12"): left as it is.
+    if (len < 2) continue;
+    out += s.slice(last, start) + 'a player';
+    last = m.index + m[0].length;
+  }
+  return out + s.slice(last);
+}
 function scrubChat(text, who) {
   const t = scrubText(typeof text === 'string' ? text : '', who || {});
-  return t.replace(ROUND_HASH, 'round $1').replace(RIOT_ID_SHAPE, 'a player');
+  return scrubIdShapes(t.replace(ROUND_HASH, 'round $1'));
 }
 
 /** The last review as the page names it, from a library row, or null. */
