@@ -34,6 +34,8 @@
  */
 
 const chatContext = require('../../shared/chat-context');
+// The chat and reply IDs, the round links and the round in focus (Nov 2026).
+const Links = require('../../shared/chat-links');
 // The coach's words as the player reads them: Practice, never practise (9.1).
 const { practiceSpelling } = require('../../shared/plain-text');
 const patternsOf = require('../../shared/patterns');
@@ -392,11 +394,29 @@ class AskCoach {
     // one of four keys, never a tier or a Riot ID, and nothing when unknown.
     const band = game === 'valorant' && typeof d.rankBand === 'function' ? safe(() => d.rankBand()) : null;
     if (band) context.rankBand = band;
+    /*
+     * THE ROUND IN FOCUS (Nov 2026, the round links, chat-links.js focusOf): a
+     * question that names no round, asked right after the player clicked one,
+     * or a follow up that points back ("that's what I did", "that round"),
+     * is about that round, and the server is told it as the asked round, so
+     * its full record (the kill feed in order, the plant, the look) is in the
+     * prompt and the gates hold the answer to it. A question that names its
+     * own round, or a general one, is sent as before.
+     */
+    const rounds = entry && entry.game === 'valorant' ? roundsOfReview(entry.review) : [];
+    const focus = rounds.length && !pick.moved && context.ask && typeof context.ask === 'object' && !context.ask.round && !(context.ask.rounds || []).length
+      ? Links.focusOf(send, rounds, Number.isInteger(o.focus) ? o.focus : null) : null;
+    if (focus) context.ask = { ...context.ask, round: focus.round, rounds: [focus.round], focus: focus.how };
+    // THE CHAT AND ITS REPLIES (chat-trace.js on the server): the page's chat
+    // ID and the reply IDs this thread holds, so a reply is traced with its
+    // conversation. Checked here: anything else is not sent.
+    const chat = Links.isChatId(o.chatId)
+      ? { id: o.chatId, replies: [...new Set((Array.isArray(o.replies) ? o.replies : []).filter(Links.isReplyId))].slice(-24) } : null;
     // Asked again here: the fill and the tracker took time, and a match may have begun.
     if (d.matchInProgress()) return { ok: false, kind: 'mid-match', error: MID_MATCH };
     let res;
     try {
-      res = await d.api.post('/api/coach/chat', { messages: send, context }, key, CHAT_TIMEOUT_MS);
+      res = await d.api.post('/api/coach/chat', { messages: send, context, ...(chat ? { chat } : {}) }, key, CHAT_TIMEOUT_MS);
     } catch (e) {
       this.log('[chat] failed:', e && e.message);
       return { ok: false, kind: 'error', error: 'Could not reach the coach server.' };
@@ -406,7 +426,12 @@ class AskCoach {
     if (res && res.ok && typeof data.reply === 'string' && data.reply) {
       const clips = data.honest ? [] : clipsFor(data.clips, have, data.reply);
       return { ok: true, reply: practiceSpelling(data.reply), honest: !!data.honest, match, moved: !!pick.moved, from: from ? chatContext.labelOf(from) : null,
-        ...(clips.length ? { clips } : {}) };
+        ...(clips.length ? { clips } : {}),
+        // The reply's ID from the server, for the page's Report control and the next question.
+        ...(Links.isReplyId(data.replyId) ? { replyId: data.replyId } : {}),
+        // The match's rounds, for the page's round links, and those with a clip on this PC.
+        ...(rounds.length && !data.honest ? { reviewId: entry.id, rounds, clipRounds: have.map((c) => c.round) } : {}),
+        ...(focus ? { focus: focus.round } : {}) };
     }
     // NO GAMES LEFT (8.7.3, the server's chatLocked): the page says it as a
     // line of its own with the way to the Profile page, never as an error.
@@ -419,6 +444,36 @@ class AskCoach {
     }
     this.log(`[chat] status=${res && res.status} ${(data && (data.error || data.message)) || 'no reply'}`);
     return { ok: false, kind: 'error', error: d.failureText(res && res.status, data) };
+  }
+
+  /*
+   * A ROUND LINK CLICKED (Nov 2026, CHAT_ROUND): the round's own clip when
+   * this review keeps one on the PC, for the page to play in the clip player,
+   * else the review opened at that round's row (deps.openReview). Only a
+   * round this Valorant review has, never mid match and never of a held match.
+   */
+  round(reviewId, n) {
+    const d = this.d;
+    if (d.matchInProgress()) return { ok: false, error: 'match' };
+    const entry = typeof reviewId === 'string' && reviewId ? d.reviews.get(reviewId) : null;
+    if (!entry || entry.game !== 'valorant' || !Number.isInteger(n)) return { ok: false, error: 'round' };
+    if (!roundsOfReview(entry.review).includes(n)) return { ok: false, error: 'round' };
+    if (this.isHeld(entry.id)) return { ok: false, error: 'held' };
+    const clip = this.clipsOf(entry).find((c) => c.round === n);
+    if (clip) {
+      return { ok: true, clip: { round: n, url: clip.url, death: typeof clip.death === 'number' && Number.isFinite(clip.death) ? clip.death : null, frames: clip.frames || null } };
+    }
+    if (typeof d.openReview !== 'function') return { ok: false, error: 'round' };
+    d.openReview(entry.id, n);
+    return { ok: true, opened: true };
+  }
+
+  /** A reported chat's match, as the report names it (feedback-service.js chatMatch): never a name. */
+  reportMatch(reviewId) {
+    const row = this.row(reviewId);
+    if (!row) return null;
+    const l = chatContext.labelOf(row);
+    return { reviewId: row.id, map: l.map || null, agent: l.agent || null, mode: l.mode || null, result: l.result || null, score: l.score || null, day: l.day || null };
   }
 
   /**
@@ -462,6 +517,12 @@ function safe(fn) {
   try { return fn(); } catch { return null; }
 }
 
+/** The round numbers a Valorant review's cards hold, in order. */
+function roundsOfReview(review) {
+  const cards = review && Array.isArray(review.rounds) ? review.rounds : [];
+  return [...new Set(cards.map((c) => c && c.n).filter((n) => Number.isInteger(n) && n >= 1 && n <= 40))].sort((a, b) => a - b);
+}
+
 /*
  * THE CLIPS A REPLY ATTACHED, PLAYED FROM THIS PC ALONE. The server answers
  * { round, para } and nothing else (chat-clips.js place); each is played only
@@ -492,4 +553,4 @@ function clipsFor(asked, have, reply) {
   return out;
 }
 
-module.exports = { AskCoach, clipsFor, CLIP_URL, MID_MATCH, HELD_FRAME, FILL_GAP_MS, FILL_WAIT_MS, CHAT_TIMEOUT_MS };
+module.exports = { AskCoach, clipsFor, roundsOfReview, CLIP_URL, MID_MATCH, HELD_FRAME, FILL_GAP_MS, FILL_WAIT_MS, CHAT_TIMEOUT_MS };

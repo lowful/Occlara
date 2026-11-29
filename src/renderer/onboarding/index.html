@@ -20,7 +20,7 @@
       <div class="hero">
         <img class="mark" src="../../../assets/logo-mark.svg" alt="" width="28" height="28" />
         <h1>You're in.</h1>
-        <p class="sub">Five quick things, then you're playing.</p>
+        <p class="sub">Six quick things, then you're playing.</p>
       </div>
       <!-- Language first, before anything else is read, so the rest of the tour
            and every review arrive in the player's own language. One row with
@@ -135,11 +135,43 @@
       </div>
     </section>
 
-    <!-- ── 5. Grade your last matches ─────────────────────────────────── -->
+    <!-- ── 5. Live rating while you play ──────────────────────────────── -->
+    <!-- THE LIVE RATING'S ONE QUESTION (the owner, 28 Nov 2026,
+         docs/claude/screen-silence.md "The live rating"): asked once, here,
+         Off the default choice, with no warning and no confirm, because it
+         shows a number and what happened, never advice. The step shown is
+         the answer as it stands and a pick answers again; main sets the
+         switch and marks the question answered (LIVE_RATING_ANSWER,
+         services/live-rating-ask.js), so Home never asks it again. Two ruled
+         rows, each a radio, as How Occlara watches draws them. #ob-lr-what
+         is Home's question's words (#h-lra-what), word for word. -->
+    <section class="page" data-page="4" id="ob-live" hidden>
+      <div class="hero">
+        <h1>Live rating while you play</h1>
+        <p class="sub">Off unless you pick it. You can change it in Settings.</p>
+      </div>
+      <p class="lead" id="ob-lr-what">In Valorant, the Recording screen can show your match rating out of 100 as it moves, and what happened, like an opening kill. Never advice.</p>
+      <div class="ob-opts" role="radiogroup" aria-label="Live rating while you play">
+        <div class="ob-opt">
+          <button type="button" class="ob-opt-main" id="ob-lr-off" role="radio" aria-checked="true">
+            <span class="ob-opt-title">Off</span>
+            <span class="ob-opt-text">Your match rating waits for your review.</span>
+          </button>
+        </div>
+        <div class="ob-opt">
+          <button type="button" class="ob-opt-main" id="ob-lr-on" role="radio" aria-checked="false">
+            <span class="ob-opt-title">Show it while I play</span>
+            <span class="ob-opt-text">Marked provisional, since it usually reads lower than the confirmed rating. It needs Record gameplay at 720p or 1080p.</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 6. Grade your last matches ─────────────────────────────────── -->
     <!-- Connect tests the Riot ID and main starts grading the account's recent
          matches from Riot's record (backfill.js). The rows below follow it as
          it works, and it carries on after the tour closes. -->
-    <section class="page" data-page="4" hidden>
+    <section class="page" data-page="5" hidden>
       <div class="hero">
         <h1>Grade your last matches</h1>
         <p class="sub">Connect your Riot ID and Occlara grades your recent matches from Riot's record.</p>

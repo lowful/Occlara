@@ -12,22 +12,27 @@ html, body { width: 100%; height: 100%; background: var(--bg); overflow: hidden;
 .app { position: relative; display: flex; flex-direction: column; height: 100%; isolation: isolate; }
 
 /* ── The sky ────────────────────────────────────────────────────────────────
-   Behind everything (shared/sky.js draws it once). Only the bar's strip of it
-   is ever seen outside a match, and only on Home, where Home's own sky
-   carries on under the bar with no seam; mid match the whole of it is behind
-   the Recording screen, the moon resting low. It never moves mid match. */
+   Behind everything (shared/sky.js). Only the bar's strip of it is ever seen
+   outside a match, and only on Home, where Home's own sky carries on under
+   the bar with no seam; mid match the whole of it is behind the Recording
+   screen, the moon resting low. It never moves mid match. The moon is the
+   site's (9.2): --moon-view names which of its views this host shows, Home's
+   limb here, the site's rising disc behind the Recording screen. */
 .sky { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; opacity: 0; transition: opacity 420ms var(--ease-out); }
 .app.home-page .sky, .app.is-sealed .sky, .app.rec-view .sky { opacity: 1; }
 .sky-stars { position: absolute; inset: 0; width: 100%; height: 100%; }
 .sky-moon {
+  --moon-view: limb;
   position: absolute; left: 42.5%; top: 0; width: 130%; aspect-ratio: 1;
   transform: translateY(-71.5%);
 }
 .sky-moon-img { display: block; width: 100%; height: 100%; opacity: 0; transition: opacity 1.2s var(--ease-out); -webkit-user-drag: none; }
 .sky-moon-img.ready { opacity: 1; }
-/* Mid match, or held: the moon rests low behind the Recording screen, its
-   lit limb turned up, quiet. Put there at once: nothing here travels. */
-.app.is-sealed .sky-moon, .app.rec-view .sky-moon { transform: translate(-44%, calc(100vh - 9.5%)) rotate(135deg); opacity: 0.38; }
+/* Mid match, or held: the moon rests low behind the Recording screen, the
+   top of the disc rising at the window's foot, lit from the upper left as
+   the site's closing section has it (its rise view: the shader lights it, so
+   no CSS turn), quiet. Put there at once: nothing here travels. */
+.app.is-sealed .sky-moon, .app.rec-view .sky-moon { --moon-view: rise; transform: translate(-44%, calc(100vh - 9.5%)); opacity: 0.38; }
 
 /* ── The bar ────────────────────────────────────────────────────────────── */
 .bar {
@@ -232,11 +237,24 @@ html.rec-still .upd.unsure .upd-arc, html.ambient-off .upd.unsure .upd-arc { ani
 .rec { position: relative; display: flex; align-items: center; transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out), visibility 0s linear 0s; }
 .rec[hidden] { display: none; }
 .rec-controls { display: flex; align-items: center; gap: var(--space-2); }
-.toggle { height: 36px; padding: 0 14px 0 12px; border-radius: var(--r-control); gap: 9px; white-space: nowrap; }
+.toggle { height: 36px; padding: 0 14px; border-radius: var(--r-control); gap: 9px; white-space: nowrap; }
+/* Centred at rest: the hidden arrow and its gap take 25px on the right, so
+   the icon and word sit half of that, 12.5px, right of where they end. */
+.toggle:has(> .btn-arrow) > .btn-label { transform: translateX(12.5px); }
+.toggle:where(:not(:disabled)):is(:hover, :focus-visible) > .btn-label, .toggle.ended > .btn-label { transform: none; }
+/* Reduced motion: nothing moves (ui.css), but the 12.5px above outranks its
+   reset, so the label jumped left under the pointer. Here the arrow is not
+   drawn at all, so the toggle's one child is the label: no arrow's 16px, no
+   9px gap, nothing to split, and transform none is centred at rest and under
+   the pointer alike. */
+@media (prefers-reduced-motion: reduce) {
+  .toggle > .btn-arrow { display: none; }
+  .toggle:has(> .btn-arrow) > .btn-label, .toggle:where(:not(:disabled)):is(:hover, :focus-visible) > .btn-label { transform: none; }
+}
 .bar .btn-rec:not(.active):not(.ended) { background: var(--btn-bar); }
 .bar .btn-rec:hover:not(:disabled):not(.active) { background: var(--btn-bar-h); }
 .toggle.ended { font-size: 13px; line-height: 1.2; letter-spacing: 0; font-weight: 600; }
-.toggle .t-ico { display: inline-block; }
+.toggle .t-ico { display: inline-grid; }
 .toggle.ended .t-ico, .toggle.ended + #pause, .toggle.ended .btn-arrow { display: none; }
 .toggle:disabled { opacity: 0.5; cursor: default; }
 .toggle.ended:disabled { opacity: 1; filter: none; background: transparent; border: 1px solid var(--line-2); color: var(--text-dim); -webkit-backdrop-filter: none; backdrop-filter: none; }
@@ -317,6 +335,34 @@ html.rec-still .upd.unsure .upd-arc, html.ambient-off .upd.unsure .upd-arc { ani
 .win-btn:active { background: var(--glass-q-h); }
 .win-btn:focus-visible { outline: 2px solid var(--accent-2); outline-offset: -2px; }
 .win-btn.close:hover { background: var(--close); color: var(--text); }
+/* ON HOME THE MOON'S LIT SURFACE IS BEHIND THEM (9.2, the site's moon, lit
+   from the upper left where 9.1's was lit from behind and dark here), so they
+   stand on the bar's own glass as the rest of its right group does (THE
+   BAR'S OWN GLASS above): one 36px pill behind the three, in the ink, each
+   one's hover and press drawn inside it, the pill ending 6px short of the
+   window's edge as the bar's other pills stand apart, the three marks moved
+   3px left so they sit evenly in it. Every button keeps the bar's full
+   height and width to be pressed, the close in the window's corner. */
+.app.home-page:not(.is-sealed):not(.rec-view) .win-controls { position: relative; isolation: isolate; }
+.app.home-page:not(.is-sealed):not(.rec-view) .win-controls::before {
+  content: ''; position: absolute; inset: 10px 6px 10px 0; z-index: -1; pointer-events: none;
+  border: 1px solid var(--line); border-radius: 14px;
+  background: var(--glass-fill-2);
+  -webkit-backdrop-filter: blur(var(--glass-blur)); backdrop-filter: blur(var(--glass-blur));
+}
+.app.home-page:not(.is-sealed):not(.rec-view) .win-btn { position: relative; color: var(--text); }
+.app.home-page:not(.is-sealed):not(.rec-view) .win-btn > svg { transform: translateX(-3px); }
+.app.home-page:not(.is-sealed):not(.rec-view) .win-btn:hover,
+.app.home-page:not(.is-sealed):not(.rec-view) .win-btn:active { background: transparent; }
+.app.home-page:not(.is-sealed):not(.rec-view) .win-btn::after {
+  content: ''; position: absolute; inset: 11px 0; z-index: -1; pointer-events: none;
+  transition: background-color var(--dur-hover-out) var(--ease-out);
+}
+.app.home-page:not(.is-sealed):not(.rec-view) .win-btn:first-child::after { left: 1px; border-radius: 13px 0 0 13px; }
+.app.home-page:not(.is-sealed):not(.rec-view) .win-btn:last-child::after { right: 7px; border-radius: 0 13px 13px 0; }
+.app.home-page:not(.is-sealed):not(.rec-view) .win-btn:hover::after { background: var(--glass-q); transition-duration: 0s; }
+.app.home-page:not(.is-sealed):not(.rec-view) .win-btn:active::after { background: var(--glass-q-h); }
+.app.home-page:not(.is-sealed):not(.rec-view) .win-btn.close:hover::after { background: var(--close); }
 
 /* ── Under the bar: the menu's layout and the page host ─────────────────── */
 .main { position: relative; z-index: 1; flex: 1 1 auto; min-height: 0; display: flex; }

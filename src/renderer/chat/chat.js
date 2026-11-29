@@ -52,6 +52,26 @@ const EN = {
   'chat.clipOpen': 'Watch round {n}',
   'chat.clipLabel': 'Your death in round {n}',
   'chat.clipFailed': 'This clip could not be played.',
+  'chat.roundPlay': 'Play your clip of round {n}',
+  'chat.roundOpen': 'Open round {n} in the review',
+  'chat.roundClip': 'Round {n}',
+  'chat.report': 'Report this answer',
+  'chat.reportTitle': 'What was wrong?',
+  'chat.reportFacts': 'A fact was wrong',
+  'chat.reportRound': 'Wrong round or match',
+  'chat.reportAdvice': 'The advice did not fit',
+  'chat.reportOther': 'Something else',
+  'chat.reportMore': 'Anything to add (optional)',
+  'chat.reportSend': 'Send report',
+  'chat.reportCancel': 'Cancel',
+  'chat.reportNote': 'Sends Occlara this chat, its ID, the match and what the coach was given for it. Never your Riot ID or another player\'s name.',
+  'chat.reportSent': 'Thanks. This chat is reported, and it will be read.',
+  'chat.reportId': 'Report {id}',
+  'chat.chatId': 'Chat {id}',
+  'chat.copy': 'Copy',
+  'chat.copyChat': 'Copy chat ID',
+  'chat.copyReport': 'Copy report ID',
+  'chat.copied': 'Copied',
 };
 let tr = (key) => EN[key] || key;
 const t = (key) => {
@@ -64,6 +84,31 @@ let state = { game: null, list: [], chosen: { id: null, how: null }, current: nu
 let history = [];   // { role: 'user' | 'assistant', content }, since the last divider
 let busy = false;
 let picker = null;
+
+/*
+ * THE CONVERSATION'S IDS (Nov 2026, shared/chat-links.js, feedback.md "A
+ * reported chat"). A chat ID is made here when a conversation's first
+ * question goes, and a new one after each divider the player makes by moving
+ * the chip; the server gives each reply its own ID. Both go with every
+ * question, so the server can tie a reply to its conversation, and with a
+ * report, so the owner can see what the model was given. The chat ID shows
+ * under the composer with a copy button. Nothing of it reaches the screen mid
+ * match: the page is sealed then.
+ */
+const Links = window.OcclaraChatLinks || null;
+const freshThread = () => ({ chatId: null, replyIds: [], shown: [] });
+let thread = freshThread();
+// The round link the player last clicked, sent with the next question about
+// that match as the round in focus (ask-coach.js, chat-links.js focusOf).
+let clicked = null;
+
+function newChatId() {
+  if (!Links) return null;
+  try { return Links.newChatId((n) => window.crypto.getRandomValues(new Uint8Array(n))); } catch { return null; }
+}
+
+/** The match the chip is on, or null for general questions. */
+const chipReview = () => (state.chosen.how === 'none' ? null : state.chosen.id || null);
 
 // ── Naming a match ─────────────────────────────────────────────────────────
 
@@ -95,13 +140,293 @@ function addMsg(role, text, opts = {}) {
   introEl.hidden = true;
   const el = document.createElement('div');
   el.className = `msg ${role === 'user' ? 'user' : 'coach'}${opts.error ? ' error' : ''}`;
-  const clips = role === 'user' || opts.error ? [] : clipsOf(opts.clips);
-  // A reply's paragraphs are kept: the bubble is pre-line (chat.css).
-  if (!clips.length) el.textContent = text;
-  else paintWithClips(el, text, clips);
+  const coach = role !== 'user' && !opts.error;
+  const clips = coach ? clipsOf(opts.clips) : [];
+  const links = coach ? linksOf(opts.meta) : null;
+  // A reply's paragraphs are kept: the bubble is pre-line (chat.css), its
+  // round links set inline between runs of text, so the text is unchanged.
+  if (!clips.length) paintText(el, text, links);
+  else paintWithClips(el, text, clips, links);
+  if (coach && opts.meta && opts.meta.reportable) el.append(actionsFor(el, opts.meta));
   place(el, opts.before);
   scrollDown();
   return el;
+}
+
+/*
+ * THE ROUND LINKS (Nov 2026, the player: "make the clips links ... so the user
+ * can click the round to see what the coach is talking about"). In a reply
+ * about a match, every "round 13", "rounds 4 and 7" and "R5" of a round the
+ * match has is a link (shared/chat-links.js roundSegments): clicked, it plays
+ * that round's clip when this PC keeps one, in the review's own clip player
+ * under the reply, else main opens the match's review at that round's row
+ * (CHAT_ROUND). "13 kills" never links. Main decides, never mid match.
+ */
+function linksOf(meta) {
+  if (!Links || !meta || typeof meta.reviewId !== 'string' || !meta.reviewId || !Array.isArray(meta.rounds) || !meta.rounds.length) return null;
+  return { reviewId: meta.reviewId, rounds: meta.rounds.filter((n) => Number.isInteger(n)), clips: new Set((meta.clipRounds || []).filter((n) => Number.isInteger(n))) };
+}
+
+/** Text and its round links into an element, every run set as text; `host` the reply a clip goes under. */
+function paintText(el, text, links, host) {
+  const segs = links ? Links.roundSegments(String(text || ''), links.rounds) : null;
+  if (!segs || !segs.some((s) => s.round)) { el.textContent = text; return; }
+  for (const s of segs) el.append(s.round ? roundLink(host || el, s, links) : document.createTextNode(s.text));
+}
+
+function roundLink(msgEl, seg, links) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'round-link';
+  b.dataset.round = String(seg.round);
+  b.textContent = seg.text;
+  const what = say(links.clips.has(seg.round) ? 'chat.roundPlay' : 'chat.roundOpen', { n: seg.round });
+  b.title = what;
+  b.setAttribute('aria-label', `${seg.text}, ${what}`);
+  b.addEventListener('click', () => openRound(msgEl, links, seg.round));
+  return b;
+}
+
+async function openRound(msgEl, links, round) {
+  clicked = { reviewId: links.reviewId, round };
+  let res = null;
+  try { res = await window.occlara.openRound(links.reviewId, round); } catch { res = null; }
+  if (res && res.ok && res.clip) showRoundClip(msgEl, res.clip);
+}
+
+/** A round's clip under the reply, in the review's own clip player: played, never before a click. */
+function showRoundClip(msgEl, clip) {
+  if (!clip || typeof clip.url !== 'string' || !CLIP_URL.test(clip.url) || !Number.isInteger(clip.round)) return;
+  const had = msgEl.querySelector(`.chat-clip[data-round="${clip.round}"]`);
+  if (had) {
+    const v = had.querySelector('video');
+    if (v && typeof v.play === 'function') { const p = v.play(); if (p && typeof p.catch === 'function') p.catch(() => {}); }
+    if (typeof had.scrollIntoView === 'function') had.scrollIntoView({ block: 'nearest' });
+    return;
+  }
+  if (!window.ClipPlayer || typeof window.ClipPlayer.create !== 'function') return;
+  const box = document.createElement('div');
+  box.className = 'chat-clip';
+  box.dataset.round = String(clip.round);
+  const cap = document.createElement('p');
+  cap.className = 'chat-clip-cap';
+  cap.textContent = say('chat.clipLabel', { n: clip.round });
+  const p = window.ClipPlayer.create({ url: clip.url, death: typeof clip.death === 'number' ? clip.death : null, frames: clip.frames || null, label: cap.textContent });
+  box.append(cap, p.el);
+  const actions = msgEl.querySelector('.msg-actions');
+  if (actions) msgEl.insertBefore(box, actions); else msgEl.append(box);
+  const played = p.video && typeof p.video.play === 'function' ? p.video.play() : null;
+  if (played && typeof played.catch === 'function') played.catch(() => { cap.textContent = t('chat.clipFailed'); cap.classList.add('bad'); });
+}
+
+// ── Report this answer ─────────────────────────────────────────────────────
+
+const ICON_FLAG = 'M6 20.5V4.5M6 4.5h10.5l-2.2 4 2.2 4H6';
+const ICON_COPY = ['M9 9h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H11a2 2 0 0 1-2-2z', 'M5 15H4a1 1 0 0 1-1-1V5a2 2 0 0 1 2-2h9a1 1 0 0 1 1 1v1'];
+
+function icon(paths, size) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', String(size || 16));
+  svg.setAttribute('height', String(size || 16));
+  svg.setAttribute('aria-hidden', 'true');
+  for (const d of [].concat(paths)) {
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+/*
+ * A QUIET REPORT CONTROL ON EACH COACH REPLY (Nov 2026, feedback.md "A
+ * reported chat"): the flag of Report a problem, seen on hover or focus, a
+ * button the keyboard reaches. It opens a short sheet under the reply, "What
+ * was wrong?" and optional words, and sends the chat ID, the reply IDs, this
+ * conversation as shown and the match through Report a problem's path
+ * (CHAT_REPORT). The player gets a short report ID to paste in Discord.
+ */
+function actionsFor(msgEl, meta) {
+  const row = document.createElement('div');
+  row.className = 'msg-actions';
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'msg-act';
+  b.title = t('chat.report');
+  b.setAttribute('aria-label', t('chat.report'));
+  b.append(icon(ICON_FLAG, 15));
+  b.addEventListener('click', () => openReport(msgEl, meta, b));
+  row.append(b);
+  return row;
+}
+
+const WHAT = [['facts', 'chat.reportFacts'], ['round', 'chat.reportRound'], ['advice', 'chat.reportAdvice'], ['other', 'chat.reportOther']];
+
+// The sheet open under each reply, so a second press goes back to it.
+const REPORTS = new WeakMap();
+
+function openReport(msgEl, meta, opener) {
+  const had = REPORTS.get(msgEl);
+  if (had && had.parentNode) {
+    const first = had.querySelector('.chat-report-choice') || had.querySelector('.chat-report-copy');
+    if (first) first.focus();
+    return;
+  }
+  const sheet = document.createElement('div');
+  sheet.className = 'chat-report';
+  sheet.setAttribute('role', 'group');
+  sheet.setAttribute('aria-label', t('chat.reportTitle'));
+  const title = document.createElement('p');
+  title.className = 'chat-report-title';
+  title.textContent = t('chat.reportTitle');
+  const choices = document.createElement('div');
+  choices.className = 'chat-report-choices';
+  choices.setAttribute('role', 'radiogroup');
+  choices.setAttribute('aria-label', t('chat.reportTitle'));
+  let chosen = null;
+  const buttons = WHAT.map(([id, key]) => {
+    const c = document.createElement('button');
+    c.type = 'button';
+    c.className = 'chat-report-choice';
+    c.dataset.what = id;
+    c.setAttribute('role', 'radio');
+    c.setAttribute('aria-checked', 'false');
+    c.textContent = t(key);
+    c.addEventListener('click', () => pick(id));
+    choices.append(c);
+    return c;
+  });
+  const more = document.createElement('textarea');
+  more.className = 'chat-report-more';
+  more.rows = 2;
+  more.maxLength = 1000;
+  more.placeholder = t('chat.reportMore');
+  more.setAttribute('aria-label', t('chat.reportMore'));
+  const note = document.createElement('p');
+  note.className = 'chat-report-note';
+  note.textContent = t('chat.reportNote');
+  const row = document.createElement('div');
+  row.className = 'chat-report-row';
+  const sendB = document.createElement('button');
+  sendB.type = 'button';
+  sendB.className = 'btn btn-primary sm chat-report-send';
+  sendB.textContent = t('chat.reportSend');
+  sendB.disabled = true;
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.className = 'btn btn-link sm chat-report-cancel';
+  cancel.textContent = t('chat.reportCancel');
+  const said = document.createElement('p');
+  said.className = 'chat-report-said';
+  said.setAttribute('aria-live', 'polite');
+  row.append(sendB, cancel);
+  sheet.append(title, choices, more, note, row, said);
+
+  function pick(id) {
+    chosen = id;
+    for (const c of buttons) c.setAttribute('aria-checked', c.dataset.what === id ? 'true' : 'false');
+    sendB.disabled = false;
+  }
+  function close() {
+    sheet.remove();
+    REPORTS.delete(msgEl);
+    if (opener && typeof opener.focus === 'function') opener.focus();
+  }
+  cancel.addEventListener('click', close);
+  sheet.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); close(); return; }
+    const at = buttons.indexOf(document.activeElement);
+    if (at >= 0 && (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowUp')) {
+      e.preventDefault();
+      const to = buttons[(at + (e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : buttons.length - 1)) % buttons.length];
+      to.focus();
+      pick(to.dataset.what);
+    }
+  });
+  sendB.addEventListener('click', async () => {
+    if (!chosen || sendB.disabled) return;
+    sendB.disabled = true;
+    said.textContent = '';
+    const own = meta.thread || thread;
+    let res = null;
+    try {
+      res = await window.occlara.report({
+        what: chosen, text: more.value, chatId: own.chatId, replyIds: own.replyIds.slice(),
+        reported: meta.replyId || null, conversation: own.shown.slice(), reviewId: meta.reviewId || null,
+      });
+    } catch { res = null; }
+    if (res && res.ok) {
+      sent(sheet, res);
+      if (opener) { opener.disabled = true; opener.classList.add('reported'); }
+    } else {
+      said.textContent = (res && res.said) || t('chat.failed');
+      sendB.disabled = false;
+    }
+  });
+  msgEl.after(sheet);
+  REPORTS.set(msgEl, sheet);
+  scrollDown();
+  buttons[0].focus();
+}
+
+/** The sheet once sent: the thanks, and the short report ID with its copy button. */
+function sent(sheet, res) {
+  const short = typeof res.short === 'string' && /^[0-9a-f]{8}$/.test(res.short) ? res.short : null;
+  const line = document.createElement('p');
+  line.className = 'chat-report-done';
+  line.textContent = (res && res.said) || t('chat.reportSent');
+  sheet.replaceChildren(line);
+  sheet.classList.add('done');
+  if (short) {
+    const idRow = document.createElement('div');
+    idRow.className = 'chat-report-idrow';
+    const id = document.createElement('span');
+    id.className = 'chat-report-id';
+    id.textContent = say('chat.reportId', { id: short });
+    idRow.append(id, copyButton(short, 'chat.copyReport', 'chat-report-copy'));
+    sheet.append(idRow);
+    const c = sheet.querySelector('.chat-report-copy');
+    if (c) c.focus();
+  }
+}
+
+/** A quiet copy button: main writes the ID to the clipboard (CHAT_COPY), and it says Copied for a moment. */
+function copyButton(text, labelKey, cls) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = `id-copy ${cls || ''}`.trim();
+  b.title = t(labelKey);
+  b.setAttribute('aria-label', t(labelKey));
+  b.append(icon(ICON_COPY, 13));
+  const done = document.createElement('span');
+  done.className = 'id-copied';
+  done.setAttribute('aria-live', 'polite');
+  b.addEventListener('click', async () => {
+    let r = null;
+    try { r = await window.occlara.copy(text); } catch { r = null; }
+    if (r && r.ok) {
+      done.textContent = t('chat.copied');
+      setTimeout(() => { done.textContent = ''; }, 1600);
+    }
+  });
+  const wrap = document.createElement('span');
+  wrap.className = 'id-copy-wrap';
+  wrap.append(b, done);
+  return wrap;
+}
+
+/** The chat ID under the composer, with its copy button, once the conversation has one. */
+function paintFoot() {
+  const foot = $('chat-foot');
+  if (!foot) return;
+  const id = thread.chatId;
+  foot.hidden = !id;
+  foot.replaceChildren();
+  if (!id) return;
+  const label = document.createElement('span');
+  label.className = 'chat-foot-id';
+  label.textContent = say('chat.chatId', { id });
+  foot.append(label, copyButton(id, 'chat.copyChat', 'chat-foot-copy'));
 }
 
 /*
@@ -129,13 +454,13 @@ function clipsOf(list) {
 }
 
 /** A reply's paragraphs, each its own text, with the clips under theirs. */
-function paintWithClips(el, text, clips) {
+function paintWithClips(el, text, clips, links) {
   el.classList.add('with-clips');
   const paras = String(text || '').split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
   paras.forEach((para, i) => {
     const p = document.createElement('p');
     p.className = 'msg-para';
-    p.textContent = para;
+    paintText(p, para, links, el);
     el.append(p);
     for (const c of clips) if (c.para === i) el.append(clipCard(c));
   });
@@ -215,6 +540,10 @@ function showTyping() {
 /** A new thread under a divider: the match named, the starters again. */
 function newThread(row, before) {
   history = [];
+  // A new conversation: its own chat ID once its first question goes.
+  thread = freshThread();
+  clicked = null;
+  paintFoot();
   const line = document.createElement('div');
   line.className = 'chat-divider';
   line.setAttribute('role', 'separator');
@@ -314,33 +643,53 @@ async function send(text) {
   // the new match's divider and in its thread (the verifier's probe, 15 Oct):
   // it goes where the typing dots stood, into the thread that asked it.
   let own = history;
+  // And its IDs with it: the conversation's chat ID, made with its first question.
+  let ownThread = thread;
+  if (!ownThread.chatId) { ownThread.chatId = newChatId(); paintFoot(); }
+  ownThread.shown.push({ role: 'user', text: q });
+  // The round link clicked since the last question, when it is of this match.
+  const focus = clicked && clicked.reviewId === chipReview() ? clicked.round : null;
+  clicked = null;
   const typing = showTyping();
   let res = null;
   try {
-    res = await window.occlara.sendChat(history.slice(-12), { reviewId: state.chosen.how === 'none' ? 'none' : state.chosen.id });
+    res = await window.occlara.sendChat(history.slice(-12), { reviewId: state.chosen.how === 'none' ? 'none' : state.chosen.id,
+      ...(ownThread.chatId ? { chatId: ownThread.chatId, replies: ownThread.replyIds.slice(-24) } : {}), ...(focus ? { focus } : {}) });
   } catch { res = null; }
   const at = { before: typing };
   try {
     if (res && res.ok && res.reply) {
       // The question named another match: the chip moved with it, and the
-      // thread starts again above the question.
+      // thread starts again above the question, the same conversation.
       if (res.moved && res.match) {
         await loadMatches();
         newThread(res.match, bubble);
         history = [{ role: 'user', content: q }];
         own = history;
+        thread.chatId = ownThread.chatId;
+        thread.shown.push({ role: 'user', text: q });
+        ownThread = thread;
+        paintFoot();
       }
       const reply = res.honest ? t('chat.honest') : res.reply;
-      addMsg('assistant', reply, { ...at, clips: res.honest ? null : res.clips });
+      const replyId = Links && Links.isReplyId(res.replyId) ? res.replyId : null;
+      addMsg('assistant', reply, { ...at, clips: res.honest ? null : res.clips,
+        meta: { reportable: true, replyId, thread: ownThread,
+          reviewId: typeof res.reviewId === 'string' ? res.reviewId : (res.match && res.match.id) || null,
+          rounds: res.honest ? null : res.rounds, clipRounds: res.clipRounds } });
       own.push({ role: 'assistant', content: reply });
+      ownThread.shown.push({ role: 'coach', text: reply, ...(replyId ? { replyId } : {}) });
+      if (replyId) ownThread.replyIds.push(replyId);
     } else if (res && res.ok && res.which) {
       const reply = say('chat.which', { count: res.which.count, map: res.which.map });
       addMsg('assistant', reply, at);
       own.push({ role: 'assistant', content: reply });
+      ownThread.shown.push({ role: 'coach', text: reply });
     } else if (res && res.ok && res.none) {
       const reply = say('chat.noneOnMap', { map: res.none.map });
       addMsg('assistant', reply, at);
       own.push({ role: 'assistant', content: reply });
+      ownThread.shown.push({ role: 'coach', text: reply });
     } else {
       own.pop();
       const kind = res && res.kind;

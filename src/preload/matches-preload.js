@@ -45,7 +45,6 @@ contextBridge.exposeInMainWorld('occlara', {
   // Each rated row's RR chip, by row id (8.7.9, REVIEWS_RR): {} for League.
   getRR:        (game) => ipcRenderer.invoke(C.REVIEWS_RR, game || null),
   getBreakdown: (game, opts) => ipcRenderer.invoke(C.BREAKDOWN_GET, game || null, opts || {}),
-  startBackfill: () => ipcRenderer.invoke(C.BACKFILL_START),
   getBackfill:  () => ipcRenderer.invoke(C.BACKFILL_STATUS),
   onBackfill:   (cb) => subscribe(C.PUSH_BACKFILL, cb),
   // Importing a recording (8.12): main picks and holds the file.
@@ -54,7 +53,6 @@ contextBridge.exposeInMainWorld('occlara', {
   startImport:  (matchId) => ipcRenderer.invoke(C.IMPORT_START, typeof matchId === 'string' ? matchId : null),
   cancelImport: () => ipcRenderer.invoke(C.IMPORT_CANCEL),
   closeImport:  () => ipcRenderer.invoke(C.IMPORT_CLOSE),
-  deleteImport: (id) => ipcRenderer.invoke(C.IMPORT_DELETE, typeof id === 'string' ? id : null),
   // DELETE A WHOLE MATCH (9.1, the owner's item 18): after the page's own confirm. { ok, id } | { ok: false, error: 'match' | 'bad' | 'gone' | 'working' }.
   deleteMatch:  (id) => ipcRenderer.invoke(C.MATCH_DELETE, typeof id === 'string' ? id : null),
   importAction: (what, id) => ipcRenderer.invoke(C.IMPORT_ACTION, what, typeof id === 'string' ? id : null),

@@ -600,6 +600,37 @@ function momentRow(m, x) {
   return row;
 }
 
+/*
+ * A MATCH OFF SCREEN IS NEITHER LAID OUT NOR PAINTED (9.2, measured by
+ * scripts/measure-smooth.js): forty four matches are some 1200 frames, and
+ * the page drew every one of them on each frame of a scroll (80 frames in
+ * 2.6 s on a 240 Hz screen, 74 of them over 16.7 ms) and laid them all out
+ * on its first visit (a 179 ms frame). moments.css gives each .mo-match
+ * content-visibility: auto; until a match has been on screen once, its
+ * height is this estimate, from the first match as laid out (its head, and
+ * a line of frames with their words), so the scrollbar is close from the
+ * start; once drawn, the browser keeps its real height (the `auto`).
+ */
+function sizeMatches(host) {
+  const secs = [...host.children].filter((s) => s.classList.contains('mo-match'));
+  const grid = secs.length ? secs[0].querySelector('.mo-rows') : null;
+  if (!grid || !grid.firstElementChild) return;
+  const g = getComputedStyle(grid);
+  const cols = Math.max(1, g.gridTemplateColumns.split(' ').filter(Boolean).length);
+  const gap = parseFloat(g.rowGap) || 0;
+  const gridH = grid.getBoundingClientRect().height;
+  const lines0 = Math.ceil(grid.childElementCount / cols);
+  if (!(gridH > 0) || !lines0) return;
+  const line = (gridH - gap * (lines0 - 1)) / lines0;
+  const head = Math.max(0, grid.getBoundingClientRect().top - secs[0].querySelector('.mo-mhead').getBoundingClientRect().top);
+  for (const s of secs) {
+    const n = Math.ceil(((s.querySelector('.mo-rows') || {}).childElementCount || 0) / cols);
+    s.style.containIntrinsicBlockSize = `auto ${Math.round(head + n * line + gap * Math.max(0, n - 1))}px`;
+  }
+}
+let sizing = 0;
+window.addEventListener('resize', () => { clearTimeout(sizing); sizing = setTimeout(() => sizeMatches($('mo-list')), 200); });
+
 /**
  * @param rise  the rows rise once as the list first appears for this game,
  *              40ms apart and capped at the sixth; a repaint draws them as
@@ -624,6 +655,7 @@ function paintList(rise) {
     sec.append(list);
     host.append(sec);
   }
+  sizeMatches(host);
   const none = $('mo-none');
   none.hidden = rows.length > 0;
   if (!rows.length) {

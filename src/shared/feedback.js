@@ -86,6 +86,42 @@ function scrubText(text, { riotId, email } = {}) {
   return t;
 }
 
+/*
+ * A REPORTED ASK COACH CHAT (Nov 2026, feedback.md "A reported chat"). The
+ * Report control on a coach reply asks one thing, what was wrong, and takes
+ * optional words, then sends the chat ID, the reply IDs, the conversation as
+ * shown and the match through this report path. The server keeps the same
+ * four choices (server/services/feedback.js CHAT_WHAT), held equal by
+ * test:chattrace.
+ */
+const CHAT_WHAT = ['facts', 'round', 'advice', 'other'];
+const CHAT_WHAT_LABEL = { facts: 'A fact was wrong', round: 'Wrong round or match', advice: 'The advice did not fit', other: 'Something else' };
+const CHAT_WORDS_MAX = 1000;
+const CHAT_SAID = {
+  sent: 'Thanks. This chat is reported, and it will be read.',
+  what: 'Choose what was wrong.',
+  long: `That is more than ${CHAT_WORDS_MAX} characters. Shorten it a little.`,
+};
+
+/** The report's words: what was wrong, then the player's own, never under TEXT_MIN. */
+function chatReportText(what, words) {
+  const w = typeof words === 'string' ? words.trim() : '';
+  return `Ask Coach report: ${CHAT_WHAT_LABEL[what] || 'Something else'}.${w ? `\n\n${w}` : ''}`.slice(0, TEXT_MAX);
+}
+
+/*
+ * A CHAT'S MESSAGES SCRUBBED AS A REPORT'S WORDS ARE (scrubText), and any
+ * Riot ID's shape the player typed ("Big Bob#NA1") made "a player", as the
+ * server makes it before the model (coach.js scrubAsked). "round #12" is a
+ * round and stays one.
+ */
+const ROUND_HASH = /\bround\s*#\s*(\d{1,2})\b/gi;
+const RIOT_ID_SHAPE = /(?<![\p{L}\p{N}_.])[\p{L}\p{N}_.]{2,16} ?# ?[\p{L}\p{N}]{2,5}(?![\p{L}\p{N}])/gu;
+function scrubChat(text, who) {
+  const t = scrubText(typeof text === 'string' ? text : '', who || {});
+  return t.replace(ROUND_HASH, 'round $1').replace(RIOT_ID_SHAPE, 'a player');
+}
+
 /** The last review as the page names it, from a library row, or null. */
 function reviewLine(row) {
   if (!row || !row.id) return null;
@@ -106,4 +142,5 @@ module.exports = {
   KINDS, KIND_LABEL, TEXT_MIN, TEXT_MAX, MAX_IMAGES, FILE_MAX_BYTES, FILE_TYPES, LONG_SIDE, SEND_MAX_BYTES,
   JPEG_QUALITY, JPEG_QUALITY_SMALLER, PREVIEW_HEIGHT, SAID, WHAT_IS_SENT, NEVER_SENT,
   scrubText, reviewLine, errorOfStatus, replaceAllInsensitive,
+  CHAT_WHAT, CHAT_WHAT_LABEL, CHAT_WORDS_MAX, CHAT_SAID, ROUND_HASH, RIOT_ID_SHAPE, chatReportText, scrubChat,
 };

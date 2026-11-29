@@ -33,9 +33,9 @@
     </defs>
   </svg>
   <div class="sheet glass">
-    <!-- THE SKY (Orbit): the stars and the moon's lit limb behind the hero,
-         drawn once (shared/sky.js, kept in localStorage) and put up only
-         once the page is on screen, so never mid match. It slides up with
+    <!-- THE SKY (Orbit): the stars and the whole moon behind the hero, the
+         site's moon (shared/sky.js, 9.2), put up only once the page is on
+         screen, so never mid match. It slides up with
          the page as it scrolls, slower than the page: only its inner layer
          moves (9.1), under a frame that stays put and holds the soft top
          edge, so the moon fades out under the head, never cut by it.
@@ -478,6 +478,8 @@
   </div>
 
   <script src="../shared/i18n-apply.js"></script>
+  <!-- The read's rounds as links to their rows (Nov 2026). -->
+  <script src="../../shared/chat-links.js"></script>
   <!-- The share sheet's two segmented capsules (8.7 redesign), one thumb each. -->
   <script src="../shared/seg.js"></script>
   <script src="../shared/grade-view.js"></script>
@@ -491,7 +493,8 @@
   <script src="clip-time.js"></script>
   <script src="clip-player.js"></script>
   <script src="../shared/motion.js"></script>
-  <!-- The sky behind the hero (Orbit): the stars and the moon, drawn once. -->
+  <!-- The sky behind the hero (Orbit): the stars and the moon, the site's (9.2), its craters first. -->
+  <script src="../shared/moon-sky-data.js"></script>
   <script src="../shared/sky.js"></script>
   <!-- The match rating's block and its replay (docs/claude/rating.md). -->
   <script src="../shared/rating-badge.js"></script>

@@ -2,6 +2,7 @@
 
 const crypto = require('crypto');
 const F = require('../../shared/feedback');
+const Links = require('../../shared/chat-links');
 
 /**
  * REPORT A PROBLEM, main's half (docs/claude/feedback.md). The page asks
@@ -38,6 +39,7 @@ const F = require('../../shared/feedback');
  * @param deps.email()      the account's email, only to take it out of the words
  * @param deps.gameLabel()  the game's name as the page shows it
  * @param deps.signedIn()   whether a report would carry any auth at all (may be async)
+ * @param deps.chatMatch(reviewId)  a reported chat's match: { reviewId, map, agent, mode, result, score, day } or null
  */
 const ROUTE = '/api/feedback';
 const SEND_MS = 30000;
@@ -154,7 +156,70 @@ function createFeedback(deps) {
     return said(false, error);
   }
 
-  return { info, prepare, drop, send, _held: held };
+  /*
+   * A REPORTED ASK COACH CHAT (feedback.md, "A reported chat"): the Report
+   * control on a coach reply. { what, text, chatId, replyIds, reported,
+   * conversation: [{ role, text, replyId? }], reviewId }. The same path as a
+   * report: refused mid match or sealed, the player's account's own auth, the
+   * words and every message scrubbed (the stored Riot ID, the email, a key,
+   * any email, a Riot ID's shape), the match named by its map, agent, result,
+   * score and day (deps.chatMatch), never a player's name. Kind 'coaching'.
+   */
+  async function sendChat(report) {
+    if (busy()) return said(false, 'match');
+    const r = report && typeof report === 'object' ? report : {};
+    if (!F.CHAT_WHAT.includes(r.what)) return chatSaid('what');
+    const words = typeof r.text === 'string' ? r.text.trim() : '';
+    if (words.length > F.CHAT_WORDS_MAX) return chatSaid('long');
+    if (!Links.isChatId(r.chatId)) return said(false, 'invalid');
+    const who = { riotId: safe(d.riotId), email: safe(d.email) };
+    const replyIds = [...new Set((Array.isArray(r.replyIds) ? r.replyIds : []).filter(Links.isReplyId))].slice(-24);
+    const conversation = (Array.isArray(r.conversation) ? r.conversation : []).slice(-30).map((m) => ({
+      role: m && m.role === 'coach' ? 'coach' : 'user',
+      text: F.scrubChat(String((m && m.text) || ''), who).slice(0, 4000),
+      ...(m && Links.isReplyId(m.replyId) ? { replyId: m.replyId } : {}),
+    })).filter((m) => m.text.trim());
+    // The newest messages first, under the server's 40,000 characters a conversation.
+    let room = 36000;
+    for (let i = conversation.length - 1; i >= 0; i--) {
+      room -= conversation[i].text.length;
+      if (room < 0) { conversation.splice(0, i + 1); break; }
+    }
+    let match = null;
+    if (typeof r.reviewId === 'string' && r.reviewId) {
+      try { match = d.chatMatch ? d.chatMatch(r.reviewId) : null; } catch { match = null; }
+    }
+    const body = {
+      kind: 'coaching',
+      text: F.chatReportText(r.what, F.scrubChat(words, who)),
+      version: d.version,
+      os: safe(d.osLine) || null,
+      game: safe(d.game) || null,
+      reviewId: match && match.reviewId ? String(match.reviewId) : null,
+      images: [],
+      chat: { chatId: r.chatId, replyIds, what: r.what, reported: Links.isReplyId(r.reported) ? r.reported : null, conversation, match },
+    };
+    if (busy()) return said(false, 'match');
+    let res;
+    try {
+      res = await d.api.post(ROUTE, body, d.auth, SEND_MS);
+    } catch {
+      return said(false, 'unreachable');
+    }
+    if (res && res.ok && res.data && typeof res.data.id === 'string') {
+      log(`[feedback] an Ask Coach chat reported (${r.what}, ${replyIds.length} repl${replyIds.length === 1 ? 'y' : 'ies'})`);
+      return { ok: true, id: res.data.id, short: res.data.id.slice(0, 8), said: F.CHAT_SAID.sent };
+    }
+    const error = F.errorOfStatus(res && res.status);
+    log(`[feedback] an Ask Coach report refused (${res ? res.status : 'no answer'})`);
+    return said(false, error);
+  }
+
+  return { info, prepare, drop, send, sendChat, _held: held };
+}
+
+function chatSaid(error) {
+  return { ok: false, error, said: F.CHAT_SAID[error] || F.SAID.invalid };
 }
 
 function said(ok, error) {

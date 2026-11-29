@@ -1,5 +1,53 @@
 [
   {
+    "version": "9.2.0",
+    "date": "2026-11-29",
+    "title": "A coach that knows the round, and links you can click",
+    "summary": "Ask Coach understands what led up to each death, every round it names is a link, and the app runs smoother.",
+    "items": [
+      {
+        "kind": "improved",
+        "text": "Ask Coach now knows the situation of each fight: how many were alive on each side, the spike, where your nearest teammate was, whether you were traded and what happened in the 30 seconds before you died."
+      },
+      {
+        "kind": "new",
+        "text": "Every round Ask Coach names is a link: click it to play that round's clip or open it in the review, and ask about it right away."
+      },
+      {
+        "kind": "new",
+        "text": "Each Ask Coach chat has its own ID you can copy, and Report on a reply sends us that chat so we can see exactly what went wrong and fix it."
+      },
+      {
+        "kind": "improved",
+        "text": "Ask Coach no longer repeats back what you said you did as if it saw it, and keeps facts from the match record."
+      },
+      {
+        "kind": "improved",
+        "text": "Reviews are sharper: fewer empty or repeated lines, and Further explain sticks to what happened to you in that death."
+      },
+      {
+        "kind": "improved",
+        "text": "The live rating is asked about once, during setup or on Home, with Off the default. The warning and the switch beside Start are gone, and it stays in Settings."
+      },
+      {
+        "kind": "improved",
+        "text": "The moon is the same as on the website and sharper on high resolution screens."
+      },
+      {
+        "kind": "improved",
+        "text": "Smoother: Clips scrolls without stutter, and the window and Home open faster."
+      },
+      {
+        "kind": "fixed",
+        "text": "The Start button and its record dot are centred."
+      },
+      {
+        "kind": "fixed",
+        "text": "Security fixes across the app and our server, and invite rewards now count only once your friend plays a recorded game."
+      }
+    ]
+  },
+  {
     "version": "9.1.0",
     "date": "2026-11-28",
     "title": "One score, a live rating and calmer pages",

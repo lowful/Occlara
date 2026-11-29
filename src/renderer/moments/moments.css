@@ -268,7 +268,15 @@ body > .dd-list .dd-opt { height: 34px; border-radius: 8px; }
    its time under it. */
 #mo-log { padding: 0; background: transparent; box-shadow: none; border: 0; border-radius: 0; }
 .mo-list { display: flex; flex-direction: column; gap: 36px; }
-.mo-match { display: flex; flex-direction: column; }
+/* A match off screen is neither laid out nor painted (9.2, moments.js
+   sizeMatches: its height until it is first drawn, then its own). What it
+   implies, paint containment, clips at its padding box, so 8px of padding
+   given back by the margin keeps a row's keyboard ring, 4px outside its
+   words, whole at the grid's edges, the layout as it was. */
+.mo-match {
+  display: flex; flex-direction: column; padding: 8px; margin: -8px;
+  content-visibility: auto; contain-intrinsic-block-size: auto 600px;
+}
 .mo-mhead { display: flex; align-items: baseline; gap: var(--space-3); padding: var(--space-3) 0 0; }
 .mo-res { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; flex: none; font-variant-numeric: tabular-nums; }
 .mo-res.win { color: var(--good); }

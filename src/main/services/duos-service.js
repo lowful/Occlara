@@ -59,6 +59,15 @@ const NAME_LIKE = /^[A-Za-z0-9_]{1,20}$/;
 const REF = /^[0-9a-f]{16}$/;
 const MIME = 'video/x-matroska';
 const EBML = [0x1a, 0x45, 0xdf, 0xa3];
+/*
+ * A SIGNED URL IS HTTPS (9.2). A clip goes up as a picture of the player's
+ * screen and comes down to be parsed by Chromium's media stack, so neither
+ * ever travels in the clear, where anyone on the network could read it or
+ * swap in a file of their own: an http (or any other) URL the server hands
+ * back is refused, never fetched (test:duosretry).
+ */
+const SIGNED_URL = /^https:\/\/[^\s/?#@]+\/\S*$/;
+const signedUrl = (u) => typeof u === 'string' && u.length <= 4096 && SIGNED_URL.test(u);
 const MAX_TRIES = 5;
 const QUEUE_MAX = 40;
 
@@ -398,7 +407,7 @@ function createDuos(deps = {}) {
         : r.status === 404 ? 'This clip is not shared any more: it expired, or the duo ended.' : S.SAID.failed };
     }
     const url = r.data && typeof r.data.url === 'string' ? r.data.url : null;
-    if (!url || !/^https?:\/\//.test(url)) return { ok: false, line: S.SAID.failed };
+    if (!signedUrl(url)) return { ok: false, line: S.SAID.failed };
     const tmp = path.join(cacheDir, `${ref}-${crypto.randomBytes(4).toString('hex')}.part`);
     try {
       await fsp.mkdir(cacheDir, { recursive: true });
@@ -544,6 +553,7 @@ function createDuos(deps = {}) {
 
   /** One PUT of one file to its signed URL, aborted the moment a match starts. */
   async function putFile(url, file, name, ref) {
+    if (!signedUrl(url)) throw new Error('the upload address is not https');
     const buf = await fsp.readFile(file);
     if (buf.length > DUO.CLIP_MAX_BYTES) { const e = new Error('too big'); e.tooBig = true; throw e; }
     const ctrl = new AbortController();

@@ -50,7 +50,6 @@ html { font-synthesis-weight: none; }
      two drawn as a ring (a box-shadow), for what has no border of its own. */
   --line:   #CBD0EB1A;
   --line-2: #CBD0EB2B;
-  --grid:   #CBD0EB0C;
   --rim:    0 0 0 1px #CBD0EB1A;
   --rim-2:  0 0 0 1px #CBD0EB2B;
   --scrim:      rgba(6, 5, 16, 0.88);

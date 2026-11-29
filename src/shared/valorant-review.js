@@ -764,6 +764,8 @@ function recordOnCard(r, agent) {
   if (r.plantBy && typeof r.plantBy === 'object') out.plantBy = { ...r.plantBy };
   if (typeof r.defuseMs === 'number') out.defuseSec = Math.round(r.defuseMs / 100) / 10;
   if (r.defuseBy && typeof r.defuseBy === 'object') out.defuseBy = { ...r.defuseBy };
+  // How the round ended, Riot's word (the context audit), only where the record named it.
+  if (typeof r.end === 'string' && r.end) out.end = r.end;
   return out;
 }
 
@@ -1631,6 +1633,16 @@ function chainsSent(rounds, half) {
   };
 }
 
+/** A round's kill feed as the review body sends it: seconds, sides, agents, guns and places, as valorant-verify.js kept them; null for none. */
+function feedSentOf(feed) {
+  if (!Array.isArray(feed) || !feed.length || feed.some((k) => !k || typeof k.ms !== 'number' || !Number.isFinite(k.ms))) return null;
+  return feed.slice(0, 24).map((k) => {
+    const e = { s: Math.round(k.ms / 100) / 10, by: k.by || null, on: k.on || null };
+    for (const key of ['ka', 'va', 'w', 'at', 'fr', 'me', 'mn']) if (typeof k[key] === 'string' && k[key]) e[key] = k[key];
+    return e;
+  });
+}
+
 function requestBody({ rounds, context, endedBy, tips, notes, riot, recurring }) {
   const ctx = context || {};
   const team = typeof ctx.teamScore === 'number' ? ctx.teamScore : null;
@@ -1706,6 +1718,16 @@ function requestBody({ rounds, context, endedBy, tips, notes, riot, recurring })
         // kills fell apart from the death (Sunset 4 to 13 round 7 gave the
         // first kill the death's A Alley) and the kill place gate reads them.
         ...(Array.isArray(r.killSpots) && r.killSpots.length ? { killPlaces: r.killSpots.slice(0, 5) } : {}),
+        // THE ROUND IN ORDER AND HOW IT ENDED (the context audit, Nov 2026):
+        // Riot's kill feed in seconds, by side and agent with each end's
+        // callout where the server placed it, never a name; the plant's site,
+        // the defuse's second and Riot's end of the round. The server counts
+        // the round's situation from them for the line (match-review.js
+        // situationOfRound) and its gates. A round without them is sent as before.
+        ...(feedSentOf(r.feed) ? { feed: feedSentOf(r.feed) } : {}),
+        ...(r.plantSite ? { plantSite: r.plantSite } : {}),
+        ...(typeof r.defuseMs === 'number' && Number.isFinite(r.defuseMs) ? { defuseSec: Math.round(r.defuseMs / 100) / 10 } : {}),
+        ...(typeof r.end === 'string' && r.end ? { end: r.end } : {}),
       } : {}),
       // The coach's look at the death, so the summary and the round lines
       // agree with the cause the review counts.

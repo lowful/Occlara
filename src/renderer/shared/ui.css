@@ -126,20 +126,22 @@
 /* THE RECORD ICON, beside Start's word (inside the button): a 14px ring of
    1.5px in white at 70% holding a 6px dot in white. Under the pointer the
    dot takes the accent's tint and grows to 7px over 160ms. Recording, the
-   same icon in Stop is the stop glyph: the dot squares off. */
+   same icon in Stop is the stop glyph: the dot squares off. The dot is
+   centred by the grid, never by pixel offsets, so it stays centred on a
+   button that lands between device pixels. */
 .rec-ico {
-  position: relative; flex: none; display: inline-block;
+  position: relative; flex: none; display: inline-grid; place-items: center;
   width: 14px; height: 14px; border-radius: 50%;
   box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.7);
 }
 .rec-ico::after {
-  content: ''; position: absolute; left: 4px; top: 4px; width: 6px; height: 6px;
+  content: ''; width: 6px; height: 6px;
   border-radius: 50%; background: var(--on-accent);
   transition: transform 160ms var(--ease-out), background-color 160ms var(--ease-out), border-radius 220ms var(--ease-out);
 }
 .btn-rec:hover:not(:disabled):not(.active) .rec-ico::after { background: var(--accent-tint); transform: scale(1.1667); }
 .btn-rec.active .rec-ico { box-shadow: none; }
-.btn-rec.active .rec-ico::after { left: 2px; top: 2px; width: 10px; height: 10px; border-radius: 2.5px; }
+.btn-rec.active .rec-ico::after { width: 10px; height: 10px; border-radius: 2.5px; }
 
 /* The icon button: 36px round in the quiet glass. A press squishes it to
    .86 in 90ms and the gentle spring lets it back. */
@@ -166,9 +168,8 @@
 
 /* The eye that opens one match's AI log (shared/log-eye.js). */
 .log-eye { flex: none; }
-.log-eye:not(.labelled) { width: 30px; height: 30px; }
+.icon-btn.log-eye { width: 30px; height: 30px; }
 .log-eye:disabled { opacity: 0.4; cursor: default; }
-.log-eye.labelled { display: inline-flex; align-items: center; gap: var(--space-2); }
 
 /* ── The card (bento) ───────────────────────────────────────────────────────
    --card, radius 24, a 1px --line, 28px in. A card holds an eyebrow, a title
@@ -198,15 +199,8 @@
   color: var(--accent-2);
 }
 .o-title { margin-top: 10px; font-size: var(--t-title); font-weight: 700; letter-spacing: var(--track-title); line-height: 1.18; text-wrap: pretty; }
-/* The display line: Onest 700 40px (36 under 1100 wide) on -0.035em. Its
-   grey sub line under it. */
+/* The display line: Onest 700 40px (36 under 1100 wide) on -0.035em. */
 .o-display { font-size: var(--t-display); font-weight: 700; letter-spacing: var(--track-display); line-height: var(--lh-display); text-wrap: pretty; }
-.o-sub { color: var(--text-2); font-weight: 600; }
-.o-small { font-size: 13px; color: var(--text-2); }
-/* A link that reads as words with an arrow, at a card's foot. */
-.o-link { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; }
-.o-link svg { width: 16px; height: 16px; transition: transform 160ms var(--ease-out); }
-.o-card.is-link:hover .o-link svg, .o-link:hover svg { transform: translateX(3px); }
 
 /* ── Inputs ──────────────────────────────────────────────────────────────── */
 .input {
@@ -327,24 +321,6 @@ kbd.is-pressed, .kbd.is-pressed { transform: translateY(1px); border-color: var(
   letter-spacing: var(--track-label); text-transform: uppercase; color: var(--text-mute);
 }
 
-/* ── The column grid ─────────────────────────────────────────────────────── */
-.colgrid {
-  position: absolute;
-  top: 0; bottom: 0;
-  left: max(var(--space-8), calc((100% - 1040px) / 2));
-  right: max(var(--space-8), calc((100% - 1040px) / 2));
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  pointer-events: none;
-  z-index: 0;
-}
-.colgrid > i { border-left: 1px solid var(--grid); }
-.colgrid > i:last-child { border-right: 1px solid var(--grid); }
-
-/* ── The live dot: one of the accent's places ───────────────────────────── */
-.sig-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--signal); box-shadow: 0 0 0 4px rgba(var(--accent-rgb), 0.18); }
-.sig-dot.off { background: var(--text-mute); box-shadow: none; }
-
 /* ── The segmented control ───────────────────────────────────────────────────
    One track on the card's fill and its hairline, 4px in, radius 12; one
    thumb, the raised fill with the stronger hairline, radius 8, that slides
@@ -429,21 +405,6 @@ kbd.is-pressed, .kbd.is-pressed { transform: translateY(1px); border-color: var(
 @media (prefers-reduced-motion: no-preference) {
   .btn:focus-visible, .icon-btn:focus-visible, .seg button:focus-visible,
   input:focus-visible, select:focus-visible { animation: focusIn var(--dur-fast) var(--ease-out); }
-}
-
-/* A LINK THAT READS AS TEXT: <a class="u-link">. Its underline draws in from
-   the left and leaves to the right, a 1px rule moved by scaleX. */
-.u-link { position: relative; color: var(--text-dim); text-decoration: none; cursor: pointer; transition: color var(--t-fast) var(--ease); }
-.u-link::after {
-  content: ''; position: absolute; left: 0; right: 0; bottom: -2px; height: 1px;
-  background: currentColor; transform: scaleX(0); transform-origin: 100% 50%;
-  transition: transform var(--dur-base) var(--ease-out);
-  pointer-events: none;
-}
-.u-link:hover, .u-link:focus-visible { color: var(--text); }
-.u-link:focus-visible::after { transform: none; transform-origin: 0 50%; }
-@media (hover: hover) and (pointer: fine) {
-  .u-link:hover::after { transform: none; transform-origin: 0 50%; }
 }
 
 /* The keyboard's ring: the accent's lighter step, one of its places. */
@@ -610,3 +571,18 @@ html.page-armed[data-page-dir="back"] { --page-from: 8px; }
 .subnav .seg-slide > button { height: 30px; padding: 0 14px; }
 /* Beside the page's title, the rest of its head pushed to the right. */
 html.embedded .sheet > header .subnav { margin-left: var(--space-5); margin-right: auto; }
+
+/* A round named in the coach's words, a link to it (Nov 2026,
+   shared/chat-links.js): Ask Coach's replies, where it plays the round's
+   clip or opens the review at its row, and the review's own read, where it
+   goes to the row. The words as written, an underline of the hairline's
+   weight, the keyboard's ring. */
+.round-link {
+  display: inline; padding: 0; margin: 0; border: 0; background: none; cursor: pointer;
+  font: inherit; line-height: inherit; letter-spacing: inherit; color: inherit; white-space: inherit;
+  text-decoration: underline; text-decoration-color: var(--text-mute); text-decoration-thickness: 1px; text-underline-offset: 3px;
+  border-radius: 3px;
+  transition: text-decoration-color var(--t-fast) var(--ease);
+}
+.round-link:hover { text-decoration-color: currentColor; }
+.round-link:focus-visible { outline: 2px solid rgba(var(--cyan-rgb), 0.55); outline-offset: 2px; }

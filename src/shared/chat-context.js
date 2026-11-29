@@ -303,6 +303,8 @@ function feedOf(feed) {
     ka: typeof k.ka === 'string' ? k.ka : null,
     va: typeof k.va === 'string' ? k.va : null,
     w: typeof k.w === 'string' ? k.w : null,
+    // Where each end stood, as the link kept it (the context audit): callouts and a word only, no key where none.
+    ...['at', 'fr', 'me', 'mn'].reduce((o, key) => (typeof k[key] === 'string' && k[key] ? { ...o, [key]: k[key] } : o), {}),
   }));
 }
 
@@ -438,6 +440,8 @@ function cardOf(c, review, pistols) {
       ...(r.mate === 'close' || r.mate === 'far' ? { mate: r.mate } : {}),
       ...(Array.isArray(r.casts) && r.casts.length ? { casts: r.casts.filter((x) => x && fin(x.n)).map((x) => ({ name: x.name || null, key: x.key || null, n: x.n })) } : {}),
       ...(r.afk === true || r.inSpawn === true ? { afk: true } : {}),
+      // How the round ended, Riot's word (the context audit), only where the card has it.
+      ...(typeof r.end === 'string' && r.end ? { end: r.end } : {}),
     } : null,
     derived: derivedOf(c),
     screen: spot || ult || digits.length ? { spot, ult: ult ? 'ready' : null, lookDigits: digits } : null,
@@ -688,7 +692,9 @@ function applyRoundRecord(review, record, now) {
     // The shape a review linked by 8.5.0 keeps from its link, by the same
     // function (valorant-verify.js killFeedOf): sides, and agents and guns the
     // game data knows, so a name a server sent in their place is kept as none.
-    if (Array.isArray(rr.feed)) riot.feed = killFeedOf(rr.feed);
+    // Since the context audit, each end's callout of the review's own map where the server placed it.
+    if (Array.isArray(rr.feed)) riot.feed = killFeedOf(rr.feed, (review.game && review.game.map) || null);
+    if (['elimination', 'detonated', 'defused', 'time', 'surrender'].includes(rr.end)) riot.end = rr.end;
     if (fin(rr.plantMs)) riot.plantSec = Math.round(rr.plantMs / 100) / 10;
     if (/^[ABC]$/.test(String(rr.plantSite || ''))) riot.plantSite = rr.plantSite;
     // A round Riot says the player sat out (8.8): a review saved before

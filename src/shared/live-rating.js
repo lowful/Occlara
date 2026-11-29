@@ -49,8 +49,6 @@ const HOLD_SEEN = 8;             // or this many sightings (1.6 s at five frames
 const MINE_SEEN = 2;             // the player's kill: the yellow seen on this many frames
 const END_HOLD_MS = 2500;        // the score moved: the round's last rows still count this long
 const OPEN_WAIT_MS = 25000;      // the ledger moved and nothing closed the round: closed unknown after this
-const TOL_LEN = 0.01;            // a block's length may wobble this much (a share of H)
-const TOL_RGB = 75;              // and the portrait's colour this much (the three summed)
 const ALLY_DOWN_MS = 1500;       // after a teammate's death row, no yellow kill is the player's this long
 const SIDE_CAP = 5;              // deaths a side can have in a round (a revive's second death is dropped)
 const BLIND_ROUNDS = 2;          // rounds closed with no kill feed row seen: not reading the feed
@@ -86,14 +84,6 @@ const int = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
 function clockLeft(c) {
   const m = typeof c === 'string' ? /^(\d):([0-5]\d)$/.exec(c.trim()) : null;
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
-}
-
-/** The same kill feed row in two frames: the same sides, the victim's block and portrait alike. */
-function sameRow(a, b) {
-  if (!a || !b || a.killer !== b.killer || a.victim !== b.victim) return false;
-  if (!a.sig || !b.sig) return false;
-  if (Math.abs(a.sig.v - b.sig.v) > TOL_LEN) return false;
-  return Math.abs(a.sig.r - b.sig.r) + Math.abs(a.sig.g - b.sig.g) + Math.abs(a.sig.b - b.sig.b) <= TOL_RGB;
 }
 
 /*
@@ -465,4 +455,4 @@ function createLiveRating(opts) {
   };
 }
 
-module.exports = { createLiveRating, clockLeft, moveOf, sameRow, MATCH_ROW_MS, HOLD_ROW_MS, END_HOLD_MS, OPEN_WAIT_MS };
+module.exports = { createLiveRating, clockLeft, moveOf, MATCH_ROW_MS, HOLD_ROW_MS, END_HOLD_MS, OPEN_WAIT_MS };

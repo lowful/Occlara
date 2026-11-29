@@ -181,7 +181,7 @@ function feedGun(w) {
   if (t === 'melee' || t === 'knife') return 'Melee';
   return KIT_NAMES.find((n) => n.toLowerCase() === t) || null;
 }
-function killFeedOf(feed) {
+function killFeedOf(feed, map) {
   if (!Array.isArray(feed)) return null;
   return feed.filter((k) => k && typeof k === 'object').slice(0, 24).map((k) => {
     const e = { ms: typeof k.ms === 'number' && Number.isFinite(k.ms) ? k.ms : null,
@@ -196,6 +196,14 @@ function killFeedOf(feed) {
     // the game data knows, never a name; no key where none was kept.
     const as = (Array.isArray(k.as) ? k.as : []).map(endKept).filter(Boolean).slice(0, 4);
     if (as.length) e.as = as;
+    // Where each end stood (the context audit, server riot-rounds.js
+    // placesOfKill): the victim's fall, the killer, the player alive then,
+    // each only as a callout of the match's own map, and the nearest teammate
+    // at the player's own fights only as its word. No key where none came.
+    if (map) {
+      for (const key of ['at', 'fr', 'me']) { const pl = placeName(map, k[key]); if (pl) e[key] = pl; }
+    }
+    if (NEAR_WORDS.includes(k.mn)) e.mn = k.mn;
     return e;
   });
 }
@@ -222,6 +230,8 @@ let GEOMETRY = {};
 try { GEOMETRY = require('./valorant-data.generated.json').mapGeometry || {}; } catch { GEOMETRY = {}; }
 const BUY_KINDS = ['pistol', 'eco', 'force', 'half', 'full'];
 const NEAR_WORDS = ['close', 'far'];
+// The round's end in Riot's word (server round-situation.js END_WORDS).
+const END_KINDS = ['elimination', 'detonated', 'defused', 'time', 'surrender'];
 const CAST_SLOTS = ['C', 'Q', 'E', 'X'];
 // No map is this many metres across (server/services/riot-rounds.js's own).
 const KILL_DIST_MAX_M = 250;
@@ -282,6 +292,8 @@ function recordExtras(rr, map) {
   if (typeof rr.defuseMs === 'number' && Number.isFinite(rr.defuseMs) && rr.defuseMs >= 0 && rr.defuseMs <= 300000) out.defuseMs = rr.defuseMs;
   const defuser = endKept(rr.defuseBy);
   if (defuser) out.defuseBy = defuser;
+  // How the round ended, Riot's word (the context audit, riot-rounds.js endOf), only as one of the five.
+  if (END_KINDS.includes(rr.end)) out.end = rr.end;
   return out;
 }
 
@@ -480,7 +492,7 @@ function reconcile(rounds, riot, opts) {
       // plant's moment and site. Null where the record has none. Never named
       // plantMs: that is death-frames.js's, which times a post plant death only
       // once withRiotTimes has handed it Riot's milliseconds for the look.
-      feed: killFeedOf(rr.feed),
+      feed: killFeedOf(rr.feed, riot && riot.map),
       riotPlantMs: typeof rr.plantMs === 'number' && Number.isFinite(rr.plantMs) ? rr.plantMs : null,
       plantSite: /^[ABC]$/.test(String(rr.plantSite || '')) ? rr.plantSite : null,
       // The round record beyond the feed (8.8, recordExtras), only the keys

@@ -49,6 +49,15 @@ function guard(contents, opts) {
   };
   contents.on('will-navigate', refuse('a navigation'));
   contents.on('will-redirect', refuse('a redirect'));
+  // A FRAME INSIDE A PAGE IS HELD TOO (9.2). will-navigate is the main frame's
+  // alone, so an iframe (none of our pages has one) could go anywhere, an
+  // external protocol included. Every subframe is held to our own files.
+  contents.on('will-frame-navigate', (details) => {
+    if (!details || details.isMainFrame) return;
+    if (isOwnPage(details.url, root)) return;
+    try { details.preventDefault(); } catch {}
+    log(`[web-guard] a frame's navigation to ${originOf(details.url)} refused`);
+  });
   contents.on('will-attach-webview', (event) => {
     try { event.preventDefault(); } catch {}
     log('[web-guard] a webview refused');
@@ -62,4 +71,60 @@ function guard(contents, opts) {
   return contents;
 }
 
-module.exports = { guard, isOwnPage, RENDERER_ROOT };
+/*
+ * NO PAGE IS GRANTED WHAT IT DOES NOT USE (9.2). Electron's own answer to a
+ * permission request with no handler is yes, to every kind and every page:
+ * notifications, the location, MIDI, HID, serial and USB devices, reading
+ * the clipboard, and 'openExternal', a page handing a URL of any protocol to
+ * Windows to open. Our pages use four, so only those, only for our own files:
+ *   media                       the recorder's capture of the screen (never the microphone)
+ *   pointerLock                 the Trainer
+ *   clipboard-sanitized-write   Copy buttons (Settings, Verdict, Wrapped)
+ *   fullscreen                  a <video>'s own control
+ * Everything else, and anything at all for a page that is not ours, is no
+ * (test:webguard, check:pagepermissions in a real Electron).
+ */
+const ALLOWED_PERMISSIONS = new Set(['media', 'pointerLock', 'clipboard-sanitized-write', 'fullscreen']);
+
+/** Whether a permission may be granted to the page at `url` (details as Electron gives them). */
+function permissionAllowed(permission, url, details, root = RENDERER_ROOT) {
+  if (!ALLOWED_PERMISSIONS.has(String(permission || ''))) return false;
+  if (!isOwnPage(url, root)) return false;
+  if (permission === 'media') {
+    const d = details || {};
+    const types = Array.isArray(d.mediaTypes) ? d.mediaTypes : (d.mediaType ? [d.mediaType] : []);
+    // The screen, never the microphone: no page of ours records sound.
+    if (types.includes('audio')) return false;
+  }
+  return true;
+}
+
+/** The URL a permission is asked for: the frame's own, else the page's. */
+function askingUrl(contents, details) {
+  const d = details || {};
+  if (typeof d.requestingUrl === 'string' && d.requestingUrl) return d.requestingUrl;
+  try { return contents && typeof contents.getURL === 'function' ? contents.getURL() : ''; } catch { return ''; }
+}
+
+/** Hold a session's permission requests and checks to permissionAllowed. */
+function holdPermissions(ses, opts) {
+  const o = opts || {};
+  const root = o.root || RENDERER_ROOT;
+  const log = typeof o.log === 'function' ? o.log : () => {};
+  const originOf = (url) => { try { return new URL(String(url)).origin; } catch { return 'an unreadable url'; } };
+  if (!ses) return ses;
+  if (typeof ses.setPermissionRequestHandler === 'function') {
+    ses.setPermissionRequestHandler((contents, permission, callback, details) => {
+      const url = askingUrl(contents, details);
+      const yes = permissionAllowed(permission, url, details, root);
+      if (!yes) log(`[web-guard] the ${permission} permission refused to ${originOf(url)}`);
+      try { callback(yes); } catch {}
+    });
+  }
+  if (typeof ses.setPermissionCheckHandler === 'function') {
+    ses.setPermissionCheckHandler((contents, permission, _origin, details) => permissionAllowed(permission, askingUrl(contents, details), details, root));
+  }
+  return ses;
+}
+
+module.exports = { guard, isOwnPage, permissionAllowed, holdPermissions, ALLOWED_PERMISSIONS, RENDERER_ROOT };

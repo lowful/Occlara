@@ -358,18 +358,6 @@ async function linkEarly(lm, startedAt, endedAt, mctx, roundsOf, refused) {
   return null;
 }
 
-/** The scoreboard fields worth keeping on a session record. */
-function matchSummary(m) {
-  if (!m) return null;
-  return {
-    result: m.result, score: m.score,
-    kills: m.kills, deaths: m.deaths, assists: m.assists,
-    kd: m.kd, acs: m.acs, adr: m.adr,
-    headshotPct: m.headshotPct, grade: m.grade,
-    map: m.map, agent: m.agent, startedAt: m.startedAt,
-  };
-}
-
 /*
  * HOW LONG A REVIEW KEEPS TRYING TO LINK (index.js linkRiotRecord), the gap
  * before each try after the first. Riot publishes a match a few minutes after
@@ -413,7 +401,7 @@ function linkRetries(endedBy, score) {
 }
 
 module.exports = {
-  verifyCoachedMatch, pickCoachedMatch, matchSummary, sameName, linkAgentOf,
+  verifyCoachedMatch, pickCoachedMatch, sameName, linkAgentOf,
   matchEndEstimate, roundsPlayed, scoreAfter, endedEarly, earlyCandidates, linkEarly, mayGoOn, linkRetries,
   MATCH_LINK_LEAD_MS, MATCH_LINK_TRAIL_MS, ROUND_MS, CLOCK_SLACK_MS, MIN_ROUND_MS, EARLY_ASKS_PER_TRY,
   LINK_RETRY_MS, LINK_RETRY_LONG_MS, RIOT_ROUNDS_RETRY_MS,

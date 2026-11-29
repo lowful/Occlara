@@ -700,7 +700,7 @@ function paintRating(r, needs) {
   if (!box) return;
   // Main says the kill feed is not being read: that line, and no number.
   // On with recording off or at 480p, main sends no rating at all: the same
-  // row says why, in Home's words, rather than the screen saying nothing.
+  // row says why, in the words Home's switch used (9.1), rather than the screen saying nothing.
   const off = $('live-rating-off');
   const blind = !!(r && typeof r === 'object' && r.reading === false);
   const unsent = !!needs && !(r && typeof r === 'object');
@@ -751,17 +751,21 @@ $('quiet-stop').addEventListener('click', () => window.occlara.stopCoaching());
 /*
  * THE SKY behind the bar on Home and behind the Recording screen (shared/sky.js):
  * the stars drawn for the window's size, again only when it changes, and the
- * moon put up once. The moon is drawn (a few hundred ms of arithmetic) only
- * outside a match; mid match only an image already kept is put up.
+ * moon put up once and laid out again as the screen changes (Home's limb, the
+ * Recording screen's rising disc). Mid match nothing of the moon is set up:
+ * the still of its view goes up alone, a picture (sky.js moon).
  */
 let skyAt = '';
+// The moon's turn begins with the app (9.2), at its starting place as the
+// site's begins with the page; every page turns from this moment (sky.js).
+if (window.OcclaraSky) window.OcclaraSky.startTurn();
 function paintSky() {
   const sky = window.OcclaraSky;
   if (!sky) return;
   if (!(onRecordingScreen() || shell.page === 'home')) return;
   const key = `${window.innerWidth}x${window.innerHeight}`;
   if (skyAt !== key) { skyAt = key; sky.stars($('sky-stars')); }
-  if (!shell.sealed || sky.hasMoon()) sky.moon($('sky-moon'));
+  sky.moon($('sky-moon'));
 }
 let skyResize = 0;
 window.addEventListener('resize', () => { clearTimeout(skyResize); skyResize = setTimeout(paintSky, 150); });
@@ -1178,10 +1182,17 @@ document.querySelector('.bar').addEventListener('dblclick', (e) => {
     av.classList.add('pop-in');
     av.addEventListener('animationend', () => av.classList.remove('pop-in'), { once: true });
   }
+  // The sounds' context made while the app is idle, never at Start's press,
+  // where opening the audio device held this page for about 85 ms (9.2,
+  // shared/sfx.js warm). Only with sounds on.
+  setTimeout(() => {
+    const warm = () => { if (soundsOn && window.occlaraSfx && typeof window.occlaraSfx.warm === 'function') window.occlaraSfx.warm(); };
+    if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(warm, { timeout: 4000 }); else warm();
+  }, 2500);
   // Onest arriving can move the links by a pixel or two.
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(placeMarker).catch(() => {});
-  // The moon drawn and kept while the app is idle, outside a match, so the
-  // Recording screen and Home only ever put up an image.
+  // The moon set up while the app is idle, outside a match, so the Recording
+  // screen only ever draws a frame of it, never sets it up.
   if (!shell.sealed && window.OcclaraSky) window.OcclaraSky.moon($('sky-moon'));
   if (window.initI18n) {
     const use = (t) => { if (typeof t === 'function') { tr = t; render(); } };

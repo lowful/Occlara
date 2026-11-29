@@ -243,8 +243,10 @@ function paintValorant(r, verdict) {
   // The match's biggest repeat, counted over every death's chain (Nov 2026,
   // insights.js chainCounts via served()), under the coach's read.
   const repeat = summary && r.context && r.context.chains && typeof r.context.chains.main === 'string' ? r.context.chains.main : null;
-  $('v-summary').replaceChildren(...lines.map((line) => el('li', 'v-summary-line', line)),
-    ...(repeat ? [el('li', 'v-summary-line v-chain-main', repeat)] : []));
+  // A round the read names ("round 13", "rounds 4 and 7") goes to its row (Nov 2026, shared/chat-links.js).
+  const named = summary ? roundsOfPage(r) : [];
+  $('v-summary').replaceChildren(...lines.map((line) => linkedLine(line, 'v-summary-line', named)),
+    ...(repeat ? [linkedLine(repeat, 'v-summary-line v-chain-main', named)] : []));
   // A focus with no read above it: no empty line between the heading and it.
   $('v-summary').hidden = !lines.length;
   $('v-focus-wrap').hidden = !r.focus;
@@ -1921,6 +1923,32 @@ function flashTo(card) {
 function goRound(n) { flashTo(document.getElementById(`round-${n}`)); }
 
 /*
+ * THE READ'S ROUNDS ARE LINKS (Nov 2026, as Ask Coach's are): a line of the
+ * coach's read naming "round 13", "rounds 4 and 7" or "R5", a round this
+ * review has, takes the player to that round's row (goRound). The text is the
+ * same, run for run, every run set as text; a line naming none is as before.
+ */
+function roundsOfPage(r) {
+  return [...new Set((Array.isArray(r && r.rounds) ? r.rounds : []).map((c) => c && c.n).filter((n) => Number.isInteger(n) && n > 0))];
+}
+function linkedLine(line, cls, rounds) {
+  const L = window.OcclaraChatLinks;
+  const segs = L && rounds.length ? L.roundSegments(String(line || ''), rounds) : null;
+  if (!segs || !segs.some((s) => s.round)) return el('li', cls, line);
+  const li = el('li', cls, '');
+  for (const s of segs) {
+    if (!s.round) { li.append(document.createTextNode(s.text)); continue; }
+    const b = el('button', 'round-link', s.text);
+    b.type = 'button';
+    b.title = `Go to round ${s.round}`;
+    b.setAttribute('aria-label', `${s.text}, go to round ${s.round}`);
+    b.addEventListener('click', () => goRound(s.round));
+    li.append(b);
+  }
+  return li;
+}
+
+/*
  * OPENED AT ONE ROUND (8.7): a Moments row opens its review at the round it
  * names, which main hands over as `jumpTo` on the review for a few seconds,
  * stamped `jumpAt` (index.js setReviewJump). Jumped once per open, keyed on
@@ -2111,12 +2139,28 @@ function doneMark() {
   return svg;
 }
 
+/*
+ * The reveal's sound made ready while the loading screen is up (9.2,
+ * shared/sfx.js warm): its context opens the audio device, about 85 ms of
+ * this page's main thread, which would otherwise land on the letter's stamp.
+ * Only with sounds on and nothing recorded, when the sound could play at all.
+ */
+let sfxWarmed = false;
+function warmSound() {
+  const sfx = window.occlaraSfx;
+  if (sfxWarmed || !sfx || typeof sfx.warm !== 'function' || typeof window.occlara.getState !== 'function') return;
+  sfxWarmed = true;
+  const go = () => Promise.resolve(window.occlara.getState()).then((s) => { if (s && s.sounds !== false && s.isCoaching === false) sfx.warm(); }).catch(() => {});
+  if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(go, { timeout: 3000 }); else setTimeout(go, 500);
+}
+
 /** The loading screen for `work`, or none: the review painted, or nothing to paint. */
 function paintBuilding(work) {
   const host = $('building');
   clearInterval(buildTick);
   buildTick = null;
   if (!work) { host.hidden = true; return; }
+  warmSound();
   // Nothing of the review shows behind it, nor the clips of the one before.
   releaseClips($('v-rounds'));
   releaseClips($('r-deaths'));
@@ -2576,11 +2620,11 @@ function settleReveal(r) {
 }
 
 /*
- * THE SKY (Orbit, shared/sky.js): the stars and the moon's lit limb behind a
- * Valorant review and its loading screen, the agent standing in front of it.
- * Put up only once the page is on screen (a sealed page never is, so the moon
- * is never drawn mid match; drawn once, it is kept for every page), drawn
- * again only when the window's size changes, and sliding up at SKY_DRIFT of
+ * THE SKY (Orbit, shared/sky.js): the stars and the whole moon, the site's
+ * (9.2), behind a Valorant review and its loading screen, the agent standing
+ * in front of it. Put up only once the page is on screen (a sealed page never
+ * is, so the moon is never set up mid match), the stars drawn again only when
+ * the window's size changes, and sliding up at SKY_DRIFT of
  * the page's scroll, so the hero leaves it behind. League keeps the plain
  * ground.
  */
@@ -2588,6 +2632,10 @@ const SKY_DRIFT = 0.6;
 // The sky's drift at which it has faded out (9.1): past the moon's middle.
 const SKY_FADE = 300;
 let skyAt = '';
+// The moon's first setup, after the page's entrance (paintSky).
+const MOON_LATE_MS = 700;
+let moonUp = false;
+let moonLate = 0;
 function paintSky(on, building) {
   const host = $('v-sky');
   if (!host) return;
@@ -2602,7 +2650,17 @@ function paintSky(on, building) {
     if (!sky || host.hidden) return;
     const key = `${window.innerWidth}x${window.innerHeight}`;
     if (skyAt !== key) { skyAt = key; sky.stars($('v-stars')); }
-    sky.moon($('v-moon'));
+    if (moonUp) { sky.moon($('v-moon')); return; }
+    // THE MOON'S FIRST SETUP WAITS OUT THE PAGE'S ENTRANCE (9.2, measured
+    // by scripts/measure-smooth.js): this page's first WebGL context made as
+    // it came in held every view of the window, the bar's included, for 60 to
+    // 90 ms in the middle of the change. Made once the page is in and the
+    // thread is idle, the moon fades in as it always did, a moment later.
+    clearTimeout(moonLate);
+    moonLate = setTimeout(() => {
+      const put = () => { if (host.hidden || moonUp) return; moonUp = true; window.OcclaraSky.moon($('v-moon')); };
+      if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(put, { timeout: 1000 }); else put();
+    }, MOON_LATE_MS);
   });
 }
 window.addEventListener('resize', () => { skyAt = ''; const host = $('v-sky'); if (host && !host.hidden) paintSky(true); });

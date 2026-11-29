@@ -20,10 +20,10 @@
        there: the account menu is drawn over it by a view of its own
        (main-window.js openMenu). -->
   <div class="app">
-    <!-- THE SKY (Orbit): the star field and the moon's lit limb, drawn once
-         (shared/sky.js) and cached. On Home its top strip shows behind the
-         bar, where Home's own sky leaves off; mid match the moon rests low
-         behind the Recording screen. Still: nothing here moves mid match. -->
+    <!-- THE SKY (Orbit): the star field and the moon, the site's (shared/sky.js,
+         9.2). On Home its top strip shows behind the bar, where Home's own
+         sky leaves off; mid match the moon rises low behind the Recording
+         screen. Still: nothing here moves mid match. -->
     <div id="sky" class="sky" aria-hidden="true">
       <canvas id="sky-stars" class="sky-stars"></canvas>
       <div id="sky-moon" class="sky-moon"></div>
@@ -288,9 +288,9 @@
             <p class="live-review"><b class="live-review-title">Your review</b> <span class="live-review-sub">opens when the match ends.</span></p>
             <!-- What shows while recording, the player's own choice, the four
                  switches Settings holds too: it only ever takes away. The live
-                 rating is never one of them: only Settings and Home's switch
-                 beside Start turn it on, each past its warning, never this
-                 screen. -->
+                 rating is never one of them: only Settings' switch and its
+                 one question (onboarding, Home, 28 Nov 2026) turn it on,
+                 never this screen. -->
             <div class="live-choose">
               <span class="live-note">Shown while recording</span>
               <div id="live-chips" class="live-chips" role="group" aria-label="Shown while recording"></div>
@@ -307,6 +307,7 @@
   <script src="../shared/game-logos.js"></script>
   <script src="../shared/seg.js"></script>
   <script src="../shared/motion.js"></script>
+  <script src="../shared/moon-sky-data.js"></script>
   <script src="../shared/sky.js"></script>
   <script src="../shared/rating-badge.js"></script>
   <script src="shell.js"></script>

@@ -38,6 +38,12 @@ contextBridge.exposeInMainWorld('occlara', {
   getMatches: () => ipcRenderer.invoke(C.CHAT_MATCHES),
   // The chip moved: a review's id, 'none' for general questions, null for the newest.
   setMatch: (id) => ipcRenderer.invoke(C.CHAT_MATCH, id == null ? null : String(id)),
+  // A round link clicked: its clip, or the review opened at that round (Nov 2026).
+  openRound: (reviewId, round) => ipcRenderer.invoke(C.CHAT_ROUND, String(reviewId || ''), Number(round)),
+  // A coach reply reported, through Report a problem's path.
+  report: (r) => ipcRenderer.invoke(C.CHAT_REPORT, r && typeof r === 'object' ? r : {}),
+  // The chat ID, or a report's short ID, to the clipboard.
+  copy: (text) => ipcRenderer.invoke(C.CHAT_COPY, String(text || '')),
   getState: () => ipcRenderer.invoke(C.STATE_GET),
   // What "Ask about this match" left for the page, cleared on read so it fires once.
   getSeed:  () => ipcRenderer.invoke(C.CHAT_SEED),

@@ -56,6 +56,31 @@ const LIMITS = Object.freeze({
 });
 const EXTENSIONS = Object.freeze(['mp4', 'mkv', 'mov', 'webm']);
 
+/*
+ * AN IMPORTED FILE IS SOMEONE ELSE'S FILE. ffmpeg picks its demuxer by what
+ * the bytes say, never by the name: a "VOD.mp4" a stranger sent can be an
+ * AVI, an FLV, a TS, a NUT or an ffconcat list that opens another file beside
+ * it, and any of the decoders of the bundled ffmpeg 6.1.1 can be asked for
+ * from inside a Matroska file. So every input of an import is held to what
+ * a game recording is (test:ffmpeginput):
+ *   - one protocol, the file itself (no ffconcat, HLS or network reads),
+ *   - the two demuxers the four extensions are (mov for mp4 and mov,
+ *     matroska for mkv and webm),
+ *   - the video decoders a recorder writes (H.264, HEVC, AV1, VP8, VP9);
+ *     the import never decodes audio (-an), so no audio decoder is allowed,
+ * and the path goes as a file: URL, so a name is never read as a protocol.
+ */
+const INPUT_PROTOCOLS = 'file';
+const INPUT_FORMATS = 'mov,matroska';
+const INPUT_DECODERS = 'h264,hevc,av1,libaom-av1,vp8,libvpx,vp9,libvpx-vp9';
+/** The codec names a probe may show for a video it then imports (parseProbe's codec). */
+const VIDEO_CODECS = Object.freeze(['h264', 'hevc', 'av1', 'vp8', 'vp9']);
+/** ffmpeg's input options for one imported file, ending with its -i. */
+function inputArgs(file) {
+  return ['-protocol_whitelist', INPUT_PROTOCOLS, '-format_whitelist', INPUT_FORMATS,
+    '-codec_whitelist', INPUT_DECODERS, '-i', `file:${String(file || '')}`];
+}
+
 const AI_LOG_DEATH_BEFORE = 35000;
 const AI_LOG_DEATH_AFTER = 5000;
 const AI_LOG_ROUND_MS = 10000;
@@ -112,9 +137,11 @@ async function probe(file, { ffmpeg, statFn = fs.promises.stat, runFn = run } = 
   if (!st.isFile()) return { ok: false, error: 'missing' };
   if (st.size > LIMITS.MAX_BYTES) return { ok: false, error: 'big' };
   let out;
-  try { out = await runFn(ffmpeg, ['-hide_banner', '-nostdin', '-i', file]); } catch { return { ok: false, error: 'video' }; }
+  try { out = await runFn(ffmpeg, ['-hide_banner', '-nostdin', ...inputArgs(file)]); } catch { return { ok: false, error: 'video' }; }
   const p = parseProbe(out.stderr);
   if (!p || !Number.isFinite(p.seconds) || !(p.seconds > 0)) return { ok: false, error: 'video' };
+  // A video in a codec no recorder writes would only fail later, at its frames.
+  if (!VIDEO_CODECS.includes(p.codec)) return { ok: false, error: 'video' };
   if (p.seconds > LIMITS.MAX_SECONDS) return { ok: false, error: 'long' };
   if (p.seconds < LIMITS.MIN_SECONDS) return { ok: false, error: 'short' };
   return { ok: true, name, size: st.size, mtimeMs: st.mtimeMs, ...p };
@@ -146,7 +173,7 @@ const EOI = Buffer.from([0xFF, 0xD9]);
  * pace: ffmpeg waits while nothing reads, and stopping early ends it.
  */
 async function* videoFrames(file, { ffmpeg, spawnFn = spawn, setPriority = os.setPriority, onChild } = {}) {
-  const child = spawnFn(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-i', file, '-map', '0:v:0', '-an',
+  const child = spawnFn(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-nostdin', ...inputArgs(file), '-map', '0:v:0', '-an',
     '-vf', 'fps=1,scale=1280:720', '-pix_fmt', 'yuvj420p', '-q:v', '4', '-threads', '2',
     '-f', 'image2pipe', '-c:v', 'mjpeg', 'pipe:1'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   if (onChild) onChild(child);
@@ -264,7 +291,7 @@ async function cutVideoClip(file, fromSec, toSec, { ffmpeg, tmpDir = os.tmpdir()
   const out = path.join(tmpDir, `occlara-import-${crypto.randomUUID()}.mkv`);
   try {
     const r = await runFn(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
-      '-ss', fromSec.toFixed(3), '-to', toSec.toFixed(3), '-i', file, '-map', '0:v:0', '-an',
+      '-ss', fromSec.toFixed(3), '-to', toSec.toFixed(3), ...inputArgs(file), '-map', '0:v:0', '-an',
       '-vf', 'fps=30,scale=1280:720', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '26',
       '-profile:v', 'main', '-bf', '0', '-g', '30', '-keyint_min', '30', '-sc_threshold', '0',
       '-x264-params', 'repeat-headers=1', '-threads', '2', '-cluster_time_limit', '900', '-f', 'matroska', out],
@@ -754,5 +781,5 @@ function createImporter(deps) {
   return { gate, pick, start, cancel, forget, status: () => status, running: () => !!active || starting };
 }
 
-module.exports = { LIMITS, EXTENSIONS, FAILURE_TEXT, PROBE_TEXT, ffmpegPath, parseProbe, probe, JpegSplitter, videoFrames,
+module.exports = { LIMITS, EXTENSIONS, VIDEO_CODECS, inputArgs, FAILURE_TEXT, PROBE_TEXT, ffmpegPath, parseProbe, probe, JpegSplitter, videoFrames,
   toRecorderShape, cutVideoClip, cutVideoJoined, ImportLog, createEngine, firstMatch, readFrames, createImporter };

@@ -106,15 +106,15 @@ const LIVE_SEGS = [['livemap', 'liveMap'], ['liveagent', 'liveAgent'], ['livesco
 
 /*
  * THE LIVE RATING (the owner's second exception, 2026-11-26,
- * docs/claude/screen-silence.md "The live rating"). OFF by default. Turning
- * it on asks first, with the warning in full; Off asks nothing. The stream
- * widget's switch is locked (as the AI log's is) while the rating is off, and
- * turning the rating off turns the widget off too. The widget's address is
+ * docs/claude/screen-silence.md "The live rating"). OFF by default. On and
+ * Off are written at once: no warning and no confirm since 28 Nov 2026 (the
+ * owner), because it shows a number and what happened, never advice. The
+ * stream widget's switch is locked (as the AI log's is) while the rating is
+ * off, and turning the rating off turns the widget off too. The widget's address is
  * main's (state.ratingWidget, only while it is served), copied by main.
  */
 const lrSeg = document.getElementById('liverating');
 const lrsSeg = document.getElementById('liveratingstream');
-const lrConfirm = document.getElementById('lr-confirm');
 const lrWidget = document.getElementById('lr-widget');
 const lrSize = document.getElementById('lr-size');
 const lrUrl = document.getElementById('lr-url');
@@ -159,23 +159,12 @@ function paintLiveRating() {
 lrSeg.addEventListener('click', async (e) => {
   const btn = e.target.closest('button');
   if (!btn) return;
-  if (btn.dataset.val === 'on') {
-    if (lrOn) return;
-    lrConfirm.hidden = false;
-    document.getElementById('lr-keep-off').focus();
-    return;
-  }
-  lrConfirm.hidden = true;
-  lrOn = false; lrStream = false;
+  const next = btn.dataset.val === 'on';
+  if (next === lrOn) return;
+  lrOn = next;
+  if (!next) lrStream = false;
   paintLiveRating();
-  await window.occlara.setConfig({ liveRating: false, liveRatingStream: false }).catch(() => {});
-});
-document.getElementById('lr-keep-off').addEventListener('click', () => { lrConfirm.hidden = true; });
-document.getElementById('lr-turn-on').addEventListener('click', async () => {
-  lrConfirm.hidden = true;
-  lrOn = true;
-  paintLiveRating();
-  await window.occlara.setConfig({ liveRating: true }).catch(() => {});
+  await window.occlara.setConfig(next ? { liveRating: true } : { liveRating: false, liveRatingStream: false }).catch(() => {});
 });
 lrsSeg.addEventListener('click', async (e) => {
   const btn = e.target.closest('button');
@@ -1107,7 +1096,9 @@ acct('acct-signout').addEventListener('click', () => window.occlara.signOut());
 acct('acct-manage').addEventListener('click', () => window.occlara.openAccount());
 acct('acct-upgrade').addEventListener('click', () => window.occlara.openUpgrade());
 acct('acct-invite').addEventListener('click', () => window.occlara.openInvite());
-if (typeof window.occlara.onAccount === 'function') window.occlara.onAccount((v) => { if (!acctSigningIn) paintAccount(v); });
+// The push every page hears carries no key and no email (9.2, index.js
+// accountForPage): Settings asks main again for its own whole view.
+if (typeof window.occlara.onAccount === 'function') window.occlara.onAccount(() => { if (!acctSigningIn) refreshAccount(); });
 window.addEventListener('focus', refreshAccount);
 refreshAccount();
 

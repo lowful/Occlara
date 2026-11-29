@@ -1075,8 +1075,9 @@ html:not(.embedded) .v-back { display: none; }
 .v-del-acts { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
 .v-del-acts .btn { min-width: 112px; }
 
-/* THE MOON WHOLE, BELOW THE HEAD: a disc behind the agent, its lit limb the
-   logo's crescent at its lower left, its top under the head's row. Centred
+/* THE MOON WHOLE, BELOW THE HEAD: a disc behind the agent, the site's moon
+   (9.2, shared/sky.js, its whole view) lit from the upper left as the logo
+   is, falling to indigo at its lower right, its top under the head's row. Centred
    on where the agent stands: the content column's right edge (the page's
    column, 1040 at most, 32px from the window's edge) less half the agent. */
 .v-sky {
@@ -1091,6 +1092,7 @@ html:not(.embedded) .v-back { display: none; }
 /* With the best highlight the text keeps clear of its card (.vd.has-hl). */
 .v-sky.with-hl { --text-r: calc(var(--col-r) - clamp(260px, calc(min(1040px, 100% - 64px) * 0.34), 420px) - 40px); }
 .v-moon {
+  --moon-view: whole;
   left: max(calc(var(--text-r) + 24px), calc(var(--col-r) - 160px - var(--moon) / 2));
   top: 66px; width: var(--moon); transform: none;
   transition: left 520ms var(--spring-smooth), top 520ms var(--spring-smooth);

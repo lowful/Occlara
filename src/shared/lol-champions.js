@@ -103,6 +103,4 @@ const STARTERS = {
   ],
 };
 
-const LANES = Object.keys(STARTERS);
-
-module.exports = { champion, all, count, patch, byRole, beginnerFriendly, STARTERS, LANES };
+module.exports = { champion, all, count, patch, byRole, beginnerFriendly, STARTERS };

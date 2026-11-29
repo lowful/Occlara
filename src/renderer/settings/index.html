@@ -240,32 +240,21 @@
           </div>
         </div>
         <!-- THE LIVE RATING (the owner's second exception, 2026-11-26,
-             docs/claude/screen-silence.md "The live rating"): OFF by default,
-             a plain warning beside it and a confirm before it turns on. Main
-             decides everything (index.js syncLiveRating, liveView); this page
-             only writes the two switches and shows the widget's address. -->
+             docs/claude/screen-silence.md "The live rating"): OFF by default.
+             No warning and no confirm since 28 Nov 2026 (the owner): it shows
+             a number and what happened, never advice, and the player is
+             asked once, in onboarding or on Home. Main decides everything
+             (index.js syncLiveRating, liveView); this page only writes the
+             two switches and shows the widget's address. -->
         <div class="row sub" id="lr-row">
           <div class="row-text">
             <h4>Live rating</h4>
             <p class="hint">Your match rating, out of 100, on the Recording screen while you play, moving as the kill feed shows your kills and deaths. Marked provisional: it usually reads lower than the confirmed rating in your review, and assists are not counted live.</p>
-            <p class="hint lr-warn" id="lr-warn">It shows a number about your play while you play. Riot does not approve apps that show real-time data that changes how you play. Occlara shows a number and what happened, never what to do. Your choice.</p>
             <p class="hint lr-needs" id="lr-needs" hidden>Needs Record match video on, at 720p or 1080p: the kill feed is read from the recording five times a second there. At 480p or with recording off too few of your kills were found to show a number, so the live rating stays off.</p>
           </div>
           <div class="seg ctl" id="liverating">
             <button data-val="on">On</button>
             <button data-val="off">Off</button>
-          </div>
-        </div>
-        <div class="rec-confirm" id="lr-confirm" role="alertdialog" aria-labelledby="lr-confirm-title" aria-describedby="lr-confirm-body" hidden>
-          <div class="rec-confirm-clip">
-            <div class="rec-confirm-box">
-              <p class="rec-confirm-title" id="lr-confirm-title">Show your rating while you play?</p>
-              <p class="hint rec-confirm-body" id="lr-confirm-body">Riot does not approve apps that show real-time data that changes how you play. Occlara shows a number and what happened, never what to do. Turning it on is your choice.</p>
-              <div class="rec-confirm-actions">
-                <button id="lr-keep-off" class="btn btn-primary sm" type="button">Keep it off</button>
-                <button id="lr-turn-on" class="btn btn-ghost sm" type="button">Turn it on</button>
-              </div>
-            </div>
           </div>
         </div>
         <div class="row sub" id="lrs-row">

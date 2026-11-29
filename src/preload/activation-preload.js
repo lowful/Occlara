@@ -22,14 +22,13 @@ contextBridge.exposeInMainWorld('occlara', {
   openPurchase: () => ipcRenderer.send(C.OPEN_PURCHASE, 'signup'),
   quit:         () => ipcRenderer.send(C.APP_QUIT),
 
-  // Sign in (8.7): the browser flow, its Cancel, and "Create a free account"
-  // (occlara.app/signup, the same page openPurchase opens). signIn resolves
+  // Sign in (8.7): the browser flow and its Cancel ("Create a free account"
+  // is openPurchase above, occlara.app/signup). signIn resolves
   // once the flow ends: { ok: true, account } (main then closes this window
   // and opens the app) or { ok: false, error: 'cancelled' | 'timeout' |
   // 'refused' | 'unreachable' | 'browser' | 'listen' }.
   signIn:       () => ipcRenderer.invoke(C.ACCOUNT_SIGNIN),
   cancelSignIn: () => ipcRenderer.send(C.ACCOUNT_SIGNIN_CANCEL),
-  openSignup:   () => ipcRenderer.send(C.OPEN_PURCHASE, 'signup'),
   getAccount:   () => ipcRenderer.invoke(C.ACCOUNT_GET),
   onAccount:    (cb) => {
     const h = (_e, v) => cb(v);

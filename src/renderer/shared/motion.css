@@ -28,7 +28,6 @@
      .m-pop      fades in from scale(0.96), 220ms
      .m-squish   a press that landed: 1, .86, 1 over 260ms on the gentle spring
      .m-draw     an svg path or line draws itself, pathLength="1" on it
-     .m-grow     a bar grows from its baseline; .m-grow.x from its left
      .m-drift    the ambient float: 5px up and down over 7s */
 
 .m-enter { animation: m-enter var(--dur-enter) var(--spring-smooth) both; }
@@ -47,13 +46,6 @@
   animation: m-draw var(--t-slow) var(--ease-out) both;
   animation-delay: calc(min(var(--i, 0), 5) * var(--stagger));
 }
-
-.m-grow {
-  transform-origin: 50% 100%;
-  animation: m-grow-y var(--dur-slow) var(--ease-out) both;
-  animation-delay: calc(min(var(--i, 0), 5) * var(--stagger));
-}
-.m-grow.x { transform-origin: 0 50%; animation-name: m-grow-x; }
 
 /* THE AMBIENT FLOAT: the agent drifting in front of the moon. Slow, and
    paused whenever the window is hidden or a match is being recorded
@@ -91,7 +83,7 @@ html.ambient-off .m-drift, html.rec-still .m-drift { animation-play-state: pause
    delay; here the animation is taken off, so the final state is at once. A
    view transition keeps a plain crossfade. */
 @media (prefers-reduced-motion: reduce) {
-  .m-enter, .m-rise, .m-stagger > *, .m-pop, .m-squish, .m-grow, .m-grow.x, .m-drift,
+  .m-enter, .m-rise, .m-stagger > *, .m-pop, .m-squish, .m-drift,
   .m-draw[pathLength], .m-draw [pathLength] {
     animation: none !important;
   }

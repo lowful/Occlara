@@ -38,6 +38,14 @@ function factsOf(card) {
     firstDeath: !!r.firstDeath, traded: r.traded, alive: r.alive,
     planted: !!card.planted, afterPlant: !!r.afterPlant, spot: card.spot || null,
     ...(typeof r.place === 'string' ? { place: r.place } : {}),
+    // The round before the death (the context audit, Nov 2026), as the card
+    // keeps it: the kill feed, the plant and how the round ended, so the
+    // answer is told the half minute that led to it (server round-situation.js).
+    ...(Array.isArray(r.feed) && r.feed.length ? { feed: r.feed } : {}),
+    ...(typeof r.plantSec === 'number' ? { plantSec: r.plantSec } : {}),
+    ...(typeof r.plantSite === 'string' && r.plantSite ? { plantSite: r.plantSite } : {}),
+    ...(r.mate === 'close' || r.mate === 'far' ? { mate: r.mate } : {}),
+    ...(typeof r.end === 'string' && r.end ? { end: r.end } : {}),
   };
 }
 
@@ -75,7 +83,10 @@ function createDeathExplain(deps) {
       ...(deps.rankBand() ? { rankBand: deps.rankBand() } : {}),
       death: { ...factsOf(card), frames: pics.frames, ...(pics.frameAt ? { frameAt: pics.frameAt } : {}),
         ...(pics.framesFrom ? { framesFrom: pics.framesFrom } : {}) },
-      look: f && f.cause ? { cause: f.cause, what: f.what || null, better: f.better || null } : null,
+      // The look's judgement of the fight and what it changes too (9.2), so
+      // the answer agrees with the look shown right above it.
+      look: f && f.cause ? { cause: f.cause, what: f.what || null, better: f.better || null,
+        ...(typeof f.fight === 'string' ? { fight: f.fight } : {}), ...(typeof f.change === 'string' ? { change: f.change } : {}) } : null,
       why: card.why || null,
       flagged: !!(r.deathFlags && (r.deathFlags.rounds || []).some((x) => x.n === n)),
     };

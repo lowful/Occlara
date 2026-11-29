@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, globalShortcut, screen, protocol, dialog, safeStorage, shell, clipboard } = require('electron');
+const { app, globalShortcut, screen, protocol, dialog, safeStorage, shell, clipboard, session } = require('electron');
 const path = require('path');
 const fs   = require('fs');
 
@@ -69,6 +69,7 @@ const aiLogTimeline    = require('./services/ai-log-timeline');
 // the kill feed read off the recorder's own frames, the rating kept in main, the
 // stream widget's loopback server.
 const { createLiveRatingService, wantFeed } = require('./services/live-rating-service');
+const liveRatingAsk = require('./services/live-rating-ask');
 const { createRatingStream, newToken: newWidgetToken } = require('./services/rating-stream');
 const ratingWidgetPage = require('./services/rating-widget-page');
 const killfeed         = require('../shared/killfeed');
@@ -93,6 +94,8 @@ const patternsOf  = require('../shared/patterns');
 const progressOf  = require('../shared/progress');
 const breakdownOf = require('../shared/breakdown');
 const momentsOf   = require('../shared/moments');
+// Ask Coach's chat IDs and round links (Nov 2026).
+const chatLinks   = require('../shared/chat-links');
 const { Backfill } = require('./services/backfill');
 const { RankHistory } = require('./services/rank-history');
 const rankBandOf = require('../shared/rank-band');
@@ -357,8 +360,41 @@ function liveSwitches() {
     liveRating: all.liveRating === true, liveRatingStream: all.liveRating === true && all.liveRatingStream === true,
     // On, but recording off or at 480p: the kill feed is read only off the
     // recorder's frames at 720p or 1080p (liveRatingSupported), so no rating
-    // can come, and the Recording screen says why (9.1) as Home and Settings do.
+    // can come, and the Recording screen says why (9.1) as Settings does.
     liveRatingNeeds: all.liveRating === true && (all.recordingMode === 'off' || String(all.recordingRes) === '480') };
+}
+/**
+ * THE LIVE RATING'S ONE QUESTION ON HOME (the owner, 28 Nov 2026,
+ * services/live-rating-ask.js): asked of a player who finished onboarding
+ * before the question was in it, once, at a calm moment between matches.
+ * Never while a session records (between matches included), never while the
+ * window is sealed or a seal is held, never while a review is still being
+ * built or an import read, and only in Valorant. Answered (onboarding, Home,
+ * Settings, or the rating already on), never again.
+ */
+function liveRatingAskOpen() {
+  try {
+    return liveRatingAsk.askNow({
+      onboarded: !!store.get('onboardingCompleted'),
+      asked: liveRatingAsk.asked(store),
+      game: gameRegistry.get(store.get('game')).id,
+      recording: !!state.isCoaching,
+      sealed: windowSealed(),
+      building: reviewBeingBuilt(),
+      importing: !!importerOne && importerOne.running(),
+    });
+  } catch { return false; }
+}
+// Home hears when the question opens or closes (a review finished, Stop
+// pressed, an answer from Settings), on the seal's one second tick: the
+// state is sent again only on a change.
+let liveRatingAskSent = null;
+function followLiveRatingAsk() {
+  const open = liveRatingAskOpen();
+  if (open === liveRatingAskSent) return;
+  const first = liveRatingAskSent === null;
+  liveRatingAskSent = open;
+  if (!first) registry.broadcast(C.PUSH_STATE, buildState());
 }
 function buildState() {
   return {
@@ -393,6 +429,9 @@ function buildState() {
     // The Recording screen's four switches (8.10.3): Settings and the shell
     // repaint from here, so a change in one shows in the other at once.
     live:            liveSwitches(),
+    // Whether Home asks the live rating's one question now (liveRatingAskOpen):
+    // a fact of the player's settings and of the app's moment, never of a match.
+    liveRatingAsk:   liveRatingAskOpen(),
     // The stream widget's address while it is served (both switches on), for
     // Settings to show and copy. An address, never anything of the rating.
     ratingWidget:    widgetState(),
@@ -751,6 +790,19 @@ function pushNotice(text, kind) {
  * (ACCOUNT_CHANGED) is held while a match is in progress or the window is
  * sealed, and sent once it is free.
  */
+/**
+ * THE ACCOUNT AS EVERY PAGE BUT SETTINGS IS HANDED IT (9.2): never the account
+ * key (the licence key itself on a key alone, X-License-Key's whole value) or
+ * the email. Only Settings shows them, and asks for them from its own view
+ * (register-ipc.js ACCOUNT_GET, fromPage 'settings'); the push every page
+ * hears (ACCOUNT_CHANGED), Players and Duos among them, which paint other
+ * players' words and clips, carries neither (test:accountpages).
+ */
+function accountForPage(v) {
+  if (!v || typeof v !== 'object') return v;
+  const { accountKey, email, ...rest } = v;
+  return rest;
+}
 let capNoticeWaiting = false;
 let accountPushWaiting = false;
 // The server stopped taking the sign in while a match was recorded or held
@@ -777,7 +829,7 @@ function flushAccountWaits() {
     try { socialIpc.forget(); } catch { /* not built yet at launch */ }
     // Nor of its duos: the queue and the partner's clips in the duo cache go.
     try { duosIpc.forget(); } catch { /* not built yet at launch */ }
-    registry.broadcast(C.ACCOUNT_CHANGED, account.view());
+    registry.broadcast(C.ACCOUNT_CHANGED, accountForPage(account.view()));
   }
   if (capNoticeWaiting && !state.isCoaching && !windowSealed()) {
     capNoticeWaiting = false;
@@ -1811,6 +1863,15 @@ async function askForensics(looks, stills, snap, source, log, matchId) {
       ...(source === 'riot' && r.riotSpot ? { place: r.riotSpot } : {}),
       ...(source === 'riot' && r.buy ? { buy: r.buy } : {}),
       ...(source === 'riot' && (r.mateNear === 'close' || r.mateNear === 'far') ? { mate: r.mateNear } : {}),
+      // THE ROUND BEFORE THE DEATH (the context audit, Nov 2026): Riot's kill
+      // feed of the round, the plant's moment and site and how it ended, Riot's
+      // look only, so the server tells the look the half minute that led to the
+      // death (death-forensics.js recordOf, round-situation.js lead). Sides,
+      // agents, guns and callouts only, as valorant-verify.js kept them.
+      ...(source === 'riot' && Array.isArray(r.feed) && r.feed.length ? { feed: r.feed } : {}),
+      ...(source === 'riot' && typeof r.riotPlantMs === 'number' ? { plantSec: Math.round(r.riotPlantMs / 100) / 10 } : {}),
+      ...(source === 'riot' && r.plantSite ? { plantSite: r.plantSite } : {}),
+      ...(source === 'riot' && typeof r.end === 'string' && r.end ? { end: r.end } : {}),
       // When the first frame was taken, for the eye at that moment, and when
       // the death itself was: kept here, never sent.
       at: framesFrom === 'recording' && Number.isFinite(moment) ? Math.round(moment + frameAt[0] * 1000) : look.at,
@@ -2977,6 +3038,8 @@ function askCoach() {
     rankBand: rankBandNow,
     failureText: chatFailureText,
     lastShownKind: () => (lastReviewShown ? lastReviewShown.kind : null),
+    // A round link with no clip on the PC opens the review at that round's row (CHAT_ROUND).
+    openReview: (id, round) => controller.openReviewById(id, round),
     now: () => Date.now(),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     log: (...a) => console.log(...a),
@@ -3412,6 +3475,8 @@ const controller = {
     // state.isPaused + status pushes are driven by the engine 'status' event.
   },
   getState() { return buildState(); },
+  /** Whether Home is asking the live rating's one question now (LIVE_RATING_ANSWER takes Home's answer only then). */
+  liveRatingAskOpen() { return liveRatingAskOpen(); },
 
   /**
    * The match library: saved reviews, newest first, one game or all. Each row
@@ -3576,7 +3641,11 @@ const controller = {
     if (ids.length) clipsCleared(ids, 'cleared');
     return this.clipsUsage();
   },
-  /** The Matches button: grade the recent matches of the Riot ID in Settings. */
+  /**
+   * Grade the recent matches of the Riot ID in Settings. No page asks for it
+   * since Matches' button went; the Riot ID's check (testTracker, below)
+   * starts the same run, and check:clips drives it through BACKFILL_START.
+   */
   startBackfill() {
     const riotId = (store.get('riotId') || '').trim();
     if (!riotId.includes('#')) {
@@ -3620,13 +3689,6 @@ const controller = {
     const c = flagKeys.check(accel);
     if (!c.ok) return c;
     return hotkeys.flagKeyFree(c.accel) ? c : { ok: false, why: 'Another app is using that key. Choose another.' };
-  },
-  importDelete(id) {
-    if (importBusy()) return { ok: false, error: 'match' };
-    const e = id ? reviewStore.get(id) : null;
-    if (!e || !e.review || e.review.imported !== true) return { ok: false, error: 'not-imported' };
-    const out = this.deleteMatch(id);
-    return out.ok ? { ok: true } : out;
   },
 
   /**
@@ -4139,6 +4201,20 @@ const controller = {
   /** Ask Coach's match list and its chip (CHAT_MATCHES, CHAT_MATCH). */
   chatMatches()   { return askCoach().matches(); },
   chatMatch(id)   { return askCoach().choose(id); },
+  /** A round link in a reply (CHAT_ROUND): its clip, or the review opened at its row. Never mid match. */
+  chatRound(id, round) { return askCoach().round(id, round); },
+  /** A coach reply reported (CHAT_REPORT), through Report a problem's path (feedback-service.js sendChat). */
+  chatReport(report) { return feedbackIpc.sendChat(report); },
+  /**
+   * A chat ID or a report's short ID to the clipboard (CHAT_COPY), and nothing
+   * else: a page names what to copy only in one of those two shapes.
+   */
+  chatCopy(text) {
+    const t = typeof text === 'string' ? text.trim() : '';
+    if (matchInProgress() || (!chatLinks.isChatId(t) && !/^[0-9a-f]{8}$/.test(t))) return { ok: false };
+    clipboard.writeText(t);
+    return { ok: true };
+  },
   takeChatSeed() {
     const s = state.chatSeed || null;
     state.chatSeed = null;
@@ -5632,16 +5708,17 @@ account.onRefused(() => {
  * carries no token; the key and the invite link are copied by main.
  */
 const accountIpc = {
-  async view() {
+  /** The account's view; the key and the email only for Settings' own page (`whole`, register-ipc.js). */
+  async view(whole) {
     // Asked again when the cache is old, never mid match: nothing about the
     // account is fetched for a page while a match is played.
     if (account.hasAuth() && !account.fresh() && !matchInProgress()) await account.me().catch(() => null);
-    return account.view();
+    return whole === true ? account.view() : accountForPage(account.view());
   },
   async signIn() {
     const r = await account.signIn();
     if (r && r.ok) onSignedIn();
-    return r;
+    return r && r.account ? { ...r, account: accountForPage(r.account) } : r;
   },
   cancel() { return account.cancel(); },
   async signOut() { controller.logout(); return { ok: true }; },
@@ -5807,6 +5884,8 @@ const feedbackIpc = createFeedback({
   email: () => { const st = account.cached(); return (st && st.email) || ''; },
   // The account's own view, as the Invite page reads it: a session or a key.
   signedIn: async () => { const v = await accountIpc.view(); return !!(v && v.via); },
+  // A reported Ask Coach chat's match, by its map, agent, result, score and day (feedback.md, "A reported chat").
+  chatMatch: (id) => askCoach().reportMatch(id),
   log: (...a) => console.log(...a),
 });
 /*
@@ -6257,7 +6336,7 @@ function createAppSurfaces(opts) {
     });
   }
   // The seal follows the match (syncSeal()), checked once a second.
-  if (!sealTimer) sealTimer = setInterval(() => { try { syncSeal(); } catch {} }, 1000);
+  if (!sealTimer) sealTimer = setInterval(() => { try { syncSeal(); } catch {} try { followLiveRatingAsk(); } catch {} }, 1000);
   startLicenseWatch(); // detect expiry / revocation mid-session and keep Settings fresh
   paymentWarned = false;
   notePaymentGrace();  // a key launched in its payment grace says so once
@@ -6510,6 +6589,9 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     logger.init(app);
     console.log('[main] Ready. Debug log:', logger.getLogPath());
+    // Only the permissions our pages use, only for our own files (web-guard.js
+    // holdPermissions): Electron's default grants every kind to every page.
+    webGuard.holdPermissions(session.defaultSession, { log: (m) => console.log(m) });
     // A GAME OCCLARA NO LONGER COACHES, put away before any page can ask for
     // it (retired-games.js): a stored choice of Marvel Rivals becomes
     // Valorant, its config keys go, and its saved reviews are deleted with

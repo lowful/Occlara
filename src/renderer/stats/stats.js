@@ -899,22 +899,6 @@ function sessionRow(s, i, settled) {
   return row;
 }
 
-function matchForSession(s) {
-  const start = (s.at || 0) - ((s.durationMin || 0) + 20) * 60000;
-  const end   = (s.at || 0) + 10 * 60000;
-  let best = null;
-  for (const m of knownMatches.values()) {
-    if (!m.startedAt || m.startedAt < start || m.startedAt > end) continue;
-    if (s.map && m.map && s.map !== m.map) continue;
-    if (!best || m.startedAt > best.startedAt) best = m;
-  }
-  return best;
-}
-function mvpForSession(s) {
-  const m = matchForSession(s);
-  return m ? m.mvp || null : null;
-}
-
 // The rank history points, cached per window as the read itself, so whoever
 // asks while it is out shares it and an older read landing late never
 // replaces a newer one. Refresh starts a forced one, past main's own five

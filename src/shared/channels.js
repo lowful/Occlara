@@ -27,6 +27,11 @@ const CHANNELS = {
   // reviews of the game, none held, and the one the page's chip is on.
   CHAT_MATCHES:     'chat:matches',      // () → { game, list: [{ id, map, agent, mode, result, score, day, at, source }], chosen: { id, how }, current, starters }
   CHAT_MATCH:       'chat:match',        // (reviewId | 'none' | null) → the same, the chip moved: a review, general questions, or the newest
+  // Ask Coach's round links, reports and chat ID (Nov 2026, ask-coach.md "The
+  // round links", feedback.md "A reported chat"): main decides each, never mid match.
+  CHAT_ROUND:       'chat:round',        // (reviewId, round) → { ok, clip: { round, url, death, frames } } | { ok, opened: true } | { ok: false, error }
+  CHAT_REPORT:      'chat:report',       // ({ what, text, chatId, replyIds, reported, conversation, reviewId }) → { ok, id, short, said } | { ok: false, error, said }
+  CHAT_COPY:        'chat:copy',         // (text: a chat ID or a report's short ID) → { ok } to the clipboard, by main
   STATS_TEST:       'stats:test',        // () → { ok, stats?, error? } tracker connect test
   STATS_DASHBOARD:  'stats:dashboard',   // () → { categories, rank, winRate, sessions, sessionCount, matches, riotConnected }
   STATS_REFRESH:    'stats:refreshMatches', // (mode) → { matches, fetchedAt, mode, refreshBlockedFor? } (3-min manual limit)
@@ -135,7 +140,6 @@ const CHANNELS = {
   OPEN_WEEKLY:     'window:openWeekly',  // the weekly report popup
   OPEN_AILOG:      'window:openAiLog',   // (sessionId?) the AI decision-log viewer
   OPEN_LEARN:      'window:openLearn',   // the League learning surface
-  OPEN_REVIEW:     'window:openReview',  // the last post-match review, any game
   // The match library: every saved review, for every game.
   REVIEWS_LIST:    'reviews:list',       // (game?) -> [{ id, at, game, title, result, score, grade, aiLog: 'kept' | 'gone' | null, work: null | { path, step, ... } }]
   REVIEW_GET:      'reviews:get',        // (id) -> the saved review
@@ -192,7 +196,8 @@ const CHANNELS = {
   TRAINER_PLAYING: 'trainer:playing',    // send (bool)
   PUSH_TRAINER:    'push:trainer',       // main -> pages: the runs moved, or a scenario was asked for; ask again
   // Grading the recent matches of the Riot ID in config from Riot's record
-  // (src/main/services/backfill.js).
+  // (src/main/services/backfill.js). No page starts a run since Matches'
+  // button went (the Riot ID's check does); check:clips drives BACKFILL_START.
   BACKFILL_START:  'backfill:start',     // () -> the run's status
   BACKFILL_STATUS: 'backfill:status',    // () -> the run's status
   // Import a recording (8.12). Main holds the file: no path or byte crosses.
@@ -201,7 +206,6 @@ const CHANNELS = {
   IMPORT_START:    'import:start',       // (matchId|null) -> status
   IMPORT_CANCEL:   'import:cancel',      // () -> status
   IMPORT_CLOSE:    'import:close',       // () -> status, the choice put down
-  IMPORT_DELETE:   'import:delete',      // (reviewId) -> { ok, error? }, the review, its clips and its frames; never the player's file
   IMPORT_ACTION:   'import:action',      // ('upgrade'|'buy'|'licence'|'open', id?) -> { ok }
   // The clips kept beside the reviews (8.3, src/main/services/review-clips.js),
   // for Settings: what they take against the cap, and Clear clips.
@@ -252,12 +256,14 @@ const CHANNELS = {
   // Copy): (size: 'standard' | 'compact') -> { ok }. Main copies it, only
   // while the widget is served (both switches on).
   STREAM_WIDGET_COPY: 'settings:streamWidgetCopy',
-  // The live rating's switch beside Start on Home (9.1, the owner's item 14):
-  // (on: boolean) -> { ok, on }. Main turns it ON only for Home's own page,
-  // whose warning and confirm come first (home/live-rating-switch.js), as
-  // CONFIG_SET takes it on only from Settings'; OFF from anywhere, the stream
-  // widget's switch with it.
-  LIVE_RATING_SET: 'home:liveRatingSet',
+  // The live rating's one question (the owner, 28 Nov 2026: asked once, no
+  // warning or confirm; main/services/live-rating-ask.js): (on: boolean) ->
+  // { ok, on }. Taken from onboarding's own window (its "Live rating while
+  // you play" step), and from Home's own page only while main is asking
+  // there (home/live-rating-ask.js); it sets the switch, Off taking the
+  // stream widget's with it, and marks the question answered for good.
+  // Settings sets the switch through CONFIG_SET, as before.
+  LIVE_RATING_ANSWER: 'liveRating:answer',
   SHELL_GET:       'shell:get',          // () -> { page, shown, sealed, maximized }
   // THE HISTORY (9.1, the owner's item 7; shell-nav.js createHistory,
   // main-window.js, index.js navHistory): back and forward through the pages

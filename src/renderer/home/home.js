@@ -1111,9 +1111,10 @@ function paintStrip(s) {
  * THE SKY (Orbit, shared/sky.js): the stars drawn in the window's own
  * coordinates, this view sitting the bar's height down it (main-window.js
  * TOP_H, 56px), so they carry on from the strip the bar shows; a few that
- * twinkle; and the moon, drawn once and kept. Drawn again only when the
- * window's size changes. Its slow motion is paused while the window is hidden
- * and while a match is recorded (paintStrip, motion.js).
+ * twinkle; and the moon, the site's (9.2), its lit limb behind the hero.
+ * The stars are drawn again only when the window's size changes; the moon
+ * turns slowly, paused while the window is hidden and while a match is
+ * recorded (paintStrip, motion.js).
  */
 const BAR_PX = 56;
 function paintSky() {

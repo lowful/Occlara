@@ -45,39 +45,22 @@ What is in this folder, and where each file comes from.
                   picker's (shared/game-logos.js inlines their paths).
   lol/champions/  League's champion icons, written by npm run sync:lol.
   moon/           The sky's moon on Home, the review and the Recording
-                  screen (src/renderer/shared/sky.js samples them on a
-                  turning sphere), the real Moon from NASA's own lunar maps,
-                  written by node scripts/make-moon-maps.js (9.1, Nov 2026):
-                    albedo.webp  4096 x 1024 grey WebP, about 590 KB: how
-                                 bright the ground is, the luminance of the
-                                 CGI Moon Kit's colour map (lroc_color_poles,
-                                 from the Lunar Reconnaissance Orbiter
-                                 Camera's Wide Angle Camera), NASA's
-                                 Scientific Visualization Studio,
-                                 https://svs.gsfc.nasa.gov/4720. Its 27360
-                                 pixel TIFF was read from the copy on
-                                 Wikimedia Commons ("CGI Moon Kit - Lroc
-                                 color poles.tif", the same file; the SVS
-                                 links answered 403 when this was made).
-                    relief.webp  2048 x 1024 grey WebP, about 520 KB: the
-                                 ground's slope east (top half) and north
-                                 (bottom half), 128 level, 0 and 255 a slope
-                                 of 0.45, worked out from LOLA's gridded
-                                 elevation model ldem_16 (the Lunar Orbiter
-                                 Laser Altimeter, NASA Goddard), NASA's
-                                 Planetary Data System, Geosciences Node,
-                                 https://pds-geosciences.wustl.edu/lro/lro-l-lola-3-rdr-v1/lrolol_1xxx/data/lola_gdr/cylindrical/img/
-                  Both are the band from 64 north to 64 south (all the
-                  moon's turn shows), longitude -180 to 180, north up.
-                  TERMS: NASA imagery and data are not subject to copyright
-                  in the United States; SVS: "All of our content is in the
-                  public domain (unless otherwise noted)", and the kit asks
-                  for credit to "NASA's Scientific Visualization Studio".
-                  NASA's media guidelines ask that NASA be acknowledged as
-                  the source and that nothing implies NASA endorses a
-                  product: credit as "Moon surface: NASA's Scientific
-                  Visualization Studio (CGI Moon Kit) and NASA's LOLA team",
-                  never with NASA's logo or as NASA's.
+                  screen is the site's moon, the logo's (9.2, Nov 2026),
+                  drawn per pixel by src/renderer/shared/sky.js. Written by
+                  node scripts/make-moon-sky.js from the logo's own geometry
+                  (scripts/moon/moon-geometry.js), never by hand, nothing
+                  of anyone else's:
+                    seas.png     1024 x 512 grey PNG, about 28 KB: the logo's
+                                 seas over the whole sphere, how far inside
+                                 or outside a sea each latitude and
+                                 longitude is; the site's moon-seas.png
+                                 byte for byte. Its craters are in
+                                 src/renderer/shared/moon-sky-data.js.
+                    limb.webp    Home's view and the bar's strip of it,
+                    rise.webp    the Recording screen's and
+                    whole.webp   the review's, still: drawn by sky.js's own
+                                 shader at the turn's start, shown only
+                                 where WebGL cannot draw the moon.
   valorant/       Valorant's agent icons (agents/, npm run sync:agenticons),
                   the guns' kill feed icons (weapons/) and the agents' four
                   ability icons (abilities/<Agent>-<Slot>.png), both by npm run

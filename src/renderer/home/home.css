@@ -28,8 +28,10 @@ html:not(.embedded) .h-sky { --bar: 0px; }
 @keyframes hTwinkle { to { opacity: 0.72; } }
 html.ambient-off .sky-twinkle, html.rec-still .sky-twinkle { animation-play-state: paused; }
 /* The moon: 130% of the window wide, its centre high and to the right, so
-   its lit limb is the crescent at planet scale behind the hero. */
+   its lit limb crosses the sky behind the hero, the site's hero view (9.2,
+   shared/sky.js). */
 .h-moon {
+  --moon-view: limb;
   position: absolute; left: 42.5%; top: calc(-1 * var(--bar)); width: 130%; aspect-ratio: 1;
   transform: translateY(-71.5%);
 }
@@ -122,7 +124,7 @@ html.ambient-off .sky-twinkle, html.rec-still .sky-twinkle { animation-play-stat
 .h-actions .btn.h-big { height: 60px; min-width: 228px; padding: 0 30px; gap: 12px; border-radius: 14px; font-size: 17px; }
 .h-actions .btn-rec.h-big { font-size: 19px; letter-spacing: -0.015em; }
 .h-actions .btn-rec.h-big .rec-ico { width: 16px; height: 16px; }
-.h-actions .btn-rec.h-big .rec-ico::after { left: 4.5px; top: 4.5px; width: 7px; height: 7px; }
+.h-actions .btn-rec.h-big .rec-ico::after { width: 7px; height: 7px; }
 /* CENTRED AS A GROUP (item 8: Start's icon sat too far left). At rest the
    arrow is unseen and its room (the 12px gap and its 16px) sat at the
    label's right, so the label was pushed left of the middle by 6px, ui.css
