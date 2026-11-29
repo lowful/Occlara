@@ -239,6 +239,7 @@ section h3 { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; line-he
 /* Ruled rows: a label at the left, its value at the right, a hairline between
    rows. The first row's rule sits under the group's heading. */
 .kvs { display: flex; flex-direction: column; }
+.keys-hint { margin-top: var(--space-3); }
 .kv {
   display: flex; align-items: center; justify-content: space-between; gap: var(--space-4);
   min-height: 40px; padding: var(--space-2) 0;

@@ -37,6 +37,7 @@
 const { roleOf } = require('./agent-roles');
 const { letter } = require('./grade');
 const { countable } = require('./insights');
+const { savedOwnSide } = require('./valorant-verify');
 
 const FLOOR = {
   winMatches: 3,      // a match win rate
@@ -336,8 +337,22 @@ function roundOf(card, review) {
   }
   return {
     n: card.n, side, result: card.result || null, died: !!card.died, planted: !!card.planted, verified, watched, spot,
-    riot: verified ? (card.riot || legacyRiot(facts, !!card.died)) : null,
+    riot: verified ? (card.riot ? todaysRiot(card.riot, !!card.died) : legacyRiot(facts, !!card.died)) : null,
   };
+}
+
+/*
+ * A card's Riot facts by today's rule (the review truth audit, Nov 2026): a
+ * review saved before took the player's own fall for the round's first kill
+ * and death and put "not traded" over it, so the openings and the trades are
+ * counted from its feed (valorant-verify.js savedOwnSide). A card whose feed
+ * holds no such kill is the very card.
+ */
+function todaysRiot(riot, died) {
+  const own = savedOwnSide(riot, died);
+  if (!own || (own.firstKill === !!riot.firstKill && own.firstDeath === !!riot.firstDeath
+    && own.traded === (typeof riot.traded === 'boolean' ? riot.traded : null) && own.kills === (typeof riot.kills === 'number' ? riot.kills : null))) return riot;
+  return { ...riot, firstKill: own.firstKill, firstDeath: own.firstDeath, traded: own.traded, kills: own.kills };
 }
 
 function valorantEntry(s) {

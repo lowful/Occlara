@@ -256,7 +256,7 @@ function createRating(opts) {
     rnd = {
       n, side: side === 'attacking' || side === 'defending' ? side : null,
       satOut: satOut === true, alive: { us: 5, them: 5 }, down: { us: new Map(), them: new Map() }, revived: new Set(),
-      planted: false, plantMs: null, lastMs: null, decided: false, decidedFor: null, kills: 0, deaths: [], ended: false,
+      planted: false, plantMs: null, lastMs: null, decided: false, decidedFor: null, kills: 0, fights: 0, deaths: [], ended: false,
       startNet: (players.get(subject) || { net: 0 }).net, swing: 0,
       me: { kills: 0, victims: new Set(), firstKill: false, tradeKills: 0, plant: false, defuse: false, died: null, clutch: 0, revived: false, ultOut: false, teamKill: false },
     };
@@ -368,8 +368,14 @@ function createRating(opts) {
       rnd.alive = { us: Math.max(0, Math.min(5, ev.alive.us)), them: Math.max(0, Math.min(5, ev.alive.them)) };
     }
     const standing = { ...rnd.alive };
-    const first = rnd.kills === 0;
+    // The round's first fight, its first kill of one side by the other: a
+    // fall or a teammate's molly before it is no opening, so the kill after
+    // is the first kill (the review truth audit, Nov 2026, riot-rounds.js
+    // opening, the same rule). rnd.kills counts every kill, as before.
+    const ownSide = self || !!(kSide && vSide && kSide === vSide);
+    const first = !ownSide && !(rnd.fights > 0);
     rnd.kills++;
+    if (!ownSide) rnd.fights = (rnd.fights || 0) + 1;
 
     // The swing for the victim's side, negative. A round already decided (the
     // spike gone off, a side wiped) is over: nothing in it costs anything.

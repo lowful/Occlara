@@ -1,5 +1,57 @@
 [
   {
+    "version": "9.2.2",
+    "date": "2026-11-29",
+    "title": "Fixes for matches, deletes and reviews",
+    "summary": "Occlara stays out of your way in a match, a deleted match stays deleted, and reviews read your own deaths right.",
+    "items": [
+      {
+        "kind": "fixed",
+        "text": "Crouch walking back in Valorant (Ctrl+Shift+S) could bring Occlara up over the game. No Occlara shortcut does anything during a match now."
+      },
+      {
+        "kind": "fixed",
+        "text": "The weekly report can no longer be opened during a match, and it closes when a match starts."
+      },
+      {
+        "kind": "fixed",
+        "text": "In League, a crash or a reconnect no longer ends the game and opens its review while you are still playing. The game keeps recording, and its deaths are still clipped."
+      },
+      {
+        "kind": "fixed",
+        "text": "A match you delete no longer comes back when Riot's record arrives later, in Valorant and League."
+      },
+      {
+        "kind": "fixed",
+        "text": "Clear clips now removes only the clips that were there when you pressed it. The clip limit no longer gets stuck on a clip another app has open, and deleting a match removes all of it or says it could not."
+      },
+      {
+        "kind": "fixed",
+        "text": "Dying to your own ability, a fall, or a teammate no longer counts as a kill, a first kill or a death an enemy made, in new and saved reviews, Moments, Duos and Wrapped."
+      },
+      {
+        "kind": "fixed",
+        "text": "A review now says correctly where each death's place comes from."
+      },
+      {
+        "kind": "fixed",
+        "text": "Ask Coach no longer cuts several true sentences, such as a teammate trading you or the spike timer running out."
+      },
+      {
+        "kind": "fixed",
+        "text": "Asking the same follow up after clicking a different round now answers about that round."
+      },
+      {
+        "kind": "fixed",
+        "text": "The AI log's death check now works when a session starts in the menu and warms up at the Range."
+      },
+      {
+        "kind": "fixed",
+        "text": "On Players, the Search button no longer stays greyed out after you open a profile from another page."
+      }
+    ]
+  },
+  {
     "version": "9.2.1",
     "date": "2026-11-29",
     "title": "Fixes for clips, round links and reports",

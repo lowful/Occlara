@@ -82,7 +82,7 @@ const licenseService = require('./services/license-service');
 const agentData = require('./services/agent-data');
 const { API, CAPTURE } = require('../shared/config');
 const gameRegistry = require('../shared/games');
-const { assembleReport, weekKey, rankIndex, trendDirection } = require('./services/weekly-report');
+const { assembleReport, readableRows, weekKey, rankIndex, trendDirection } = require('./services/weekly-report');
 const updater  = require('./updater');
 const C = require('../shared/channels');
 const { ReviewStore, newId, MAX_REVIEWS, ID_RE: REVIEW_ID_RE } = require('./services/review-store');
@@ -928,6 +928,12 @@ function setStatus(status) {
  */
 function saveReview(review, game, frames) {
   if (!review || !review.id) return;
+  // Deleted by the player (9.2.3, review-store.js bury): no version of it is
+  // kept again, and no page is told of one.
+  if (reviewStore.buried(review.id)) {
+    console.log(`[reviews] ${review.id} was deleted by the player: this version of it is not kept`);
+    return;
+  }
   try {
     const { frameData, ...clean } = review;
     const meta = reviewStore.save({ id: review.id, game, at: review.at || Date.now(), review: clean, frames });
@@ -956,6 +962,11 @@ function dropReview(id) {
   const was = reviewStore.get(id);
   const game = (was && was.game) || String(id || '').split('-')[0] || 'valorant';
   reviewStore.remove(id);
+  reviewGone(id, game);
+}
+
+/** A review off the disk already (dropReview, deleteMatch): every page, the panel and the history let go of it. */
+function reviewGone(id, game) {
   breakdownCache.clear();
   // Open from Matches, it stayed painted, and Ctrl+Shift+E opened it again.
   if (lastReviewShown && lastReviewShown.id === id) {
@@ -1008,6 +1019,8 @@ const backfill = new Backfill({
     return e ? { id: e.id, game: e.game, at: e.at, review: e.review, frames: reviewStore.framesOf(id) } : null;
   }).filter(Boolean),
   restore: (entry) => {
+    // A take back never puts back a match the player deleted (9.2.3).
+    if (!entry || reviewStore.buried(entry.id)) return;
     reviewStore.save(entry);
     breakdownCache.clear();
     // Open in the window, it repaints as it was put back.
@@ -1026,6 +1039,9 @@ const backfill = new Backfill({
     return rows.length < MAX_REVIEWS || at > rows[rows.length - 1].at;
   },
   save: (review) => {
+    // An upgrade or a stamp of a recording the player deleted while the run
+    // went on (9.2.3): not saved again, and not counted as graded.
+    if (review && reviewStore.buried(review.id)) throw new Error('the player deleted it');
     saveReview(review, 'valorant', null);
     // saveReview swallows a failed write, so what landed is read back: THIS
     // version, not just the id, because an upgrade whose write failed leaves
@@ -1113,6 +1129,13 @@ function syncSeal() {
   const live = !!state.isCoaching && matchInProgress();
   mainWindow.setSealed(live || sealHeld, { held: !live && sealHeld });
   placeMark(live || sealHeld);
+  // The Ctrl+Shift keys are let go while sealed (hotkeys.js hold): they are
+  // Valorant's crouch and walk with a letter, and one pulled the window over
+  // the game. Taken again once the seal lifts.
+  hotkeys.hold('match', live || sealHeld);
+  // The weekly report is a window of its own, with the mistakes that keep
+  // repeating and their fixes: closed in the tick the seal comes on.
+  if (live || sealHeld) closeWeekly();
   // The account's notice and view, held while sealed, go once it lifts.
   if (capNoticeWaiting || accountPushWaiting || sessionEndedWhileRecording || (changelogWaiting && !changelogPushed)
     || gamesWatch.pending().length) flushAccountWaits();
@@ -1860,6 +1883,11 @@ async function askForensics(looks, stills, snap, source, log, matchId) {
       // The round record at the death (8.8, valorant-verify.js recordExtras),
       // Riot's look only and only where the record had it: Riot's callout,
       // the team's buy and the nearest teammate (death-forensics.js recordOf).
+      // Dead to their own hand or a teammate's (the review truth audit, Nov
+      // 2026), Riot's look only: no enemy killed them, so the look's killer
+      // gate drops a line naming one (death-forensics.js noEnemyOf).
+      ...(source === 'riot' && r.died && (r.deathBy === 'self' || r.deathBy === 'mate') ? { deathBy: r.deathBy } : {}),
+      ...(source === 'riot' && r.died && r.deathBy && r.deathSpike === true ? { deathSpike: true } : {}),
       ...(source === 'riot' && r.riotSpot ? { place: r.riotSpot } : {}),
       ...(source === 'riot' && r.buy ? { buy: r.buy } : {}),
       ...(source === 'riot' && (r.mateNear === 'close' || r.mateNear === 'far') ? { mate: r.mateNear } : {}),
@@ -2153,7 +2181,8 @@ async function cutLookClips(job, looks, stale, targets) {
       looks: wanted, max: clips.MAX_CLIPS,
       // An imported recording's clips come out of its file (import-video.js).
       cut: (from, to, at) => (job.importRun ? job.importRun.cut(from, to, at) : recorder.cutClip(from, to, at)),
-      save: (name, bytes) => !stale() && reviewStore.saveClip(job.id, name, bytes) > 0,
+      // Never a clip the player deleted while the review was improved (9.2.3, deleteClip).
+      save: (name, bytes) => !stale() && !playerDeleted(job, name) && reviewStore.saveClip(job.id, name, bytes) > 0,
       // Off chosen while they are cut: the ones kept stay named, no more.
       stopped: () => stale() || off(),
     });
@@ -2231,7 +2260,8 @@ async function cutHighlightClips(job, rounds, snap, stale) {
       cut: (windows, kills) => (job.importRun
         ? (typeof job.importRun.cutJoined === 'function' ? job.importRun.cutJoined(windows, kills) : null)
         : recorder.cutJoined(windows, kills)),
-      save: (name, bytes) => !stale() && reviewStore.saveClip(job.id, name, bytes) > 0,
+      // Never a clip the player deleted while the review was improved (9.2.3, deleteClip).
+      save: (name, bytes) => !stale() && !playerDeleted(job, name) && reviewStore.saveClip(job.id, name, bytes) > 0,
       stopped: () => stale() || off(),
     });
   } catch (e) {
@@ -2244,12 +2274,19 @@ async function cutHighlightClips(job, rounds, snap, stale) {
   return cut;
 }
 
-/** The highlight clips in `lit` taken off the review's folder, and no other (8.17). */
+/**
+ * The highlight clips in `lit` taken off the review's folder, and no other (8.17).
+ * What it keeps is read off the disk, so a clip an earlier keepOnly is still
+ * trying to delete (held a moment, clipsGoing) is not kept again (9.2.2):
+ * named here, the retry let go of it, and that clip, which no look names,
+ * stayed on disk until some later keepOnly.
+ */
 function dropHighlightClips(job, lit) {
   const going = new Set([...lit.values()].map((h) => h.name));
+  const leaving = clipsGoing(job.id);
   job.highlights = new Map();
   job.highlightsCut = new Map();
-  keepOnly(job.id, reviewStore.clipsOf(job.id).map((c) => c.name).filter((n) => !going.has(n)));
+  keepOnly(job.id, reviewStore.clipsOf(job.id).map((c) => c.name).filter((n) => !going.has(n) && !leaving.has(n)));
 }
 
 /*
@@ -2317,12 +2354,38 @@ let capRetry = null;
 // The clips the cap's last pass meant to delete that would not go yet, [{ id, names }]
 // (review-store.js capClips out.held): the only ones its retry lets go of.
 let capHeld = [];
+/*
+ * A CLIP HELD FOR GOOD NEVER HOLDS THE CAP FOR GOOD (9.2.2). The cap stops at
+ * a held clip rather than take a newer review's clips in its place, which is
+ * right for a hold of a moment (our poster ffmpeg, a scanner). But a clip
+ * another program keeps open (an old clip opened in a player from Explorer)
+ * stopped it there for as long as it stayed open, and the folder grew past
+ * the limit. So a clip STILL held when a whole round of tries has ended
+ * (freeClips: about four seconds, our own ffmpeg stopped before each try) is
+ * marked held for good, by its file (`${id}/${name}` -> clipStamp), and every
+ * later pass, this round's next one first, tries it, and where it still will
+ * not go passes over it and goes on (review-store.js capClips `stuck`), its
+ * bytes still counted as kept, so a newer clip goes in its place. The mark
+ * goes once the clip does, or is another file.
+ */
+const capStuck = new Map();
+const CAP_ROUNDS = 6;
 function applyClipCap() {
   // At once, as ever; a clip that would not go is tried again (freeClips),
   // one round of tries at a time, each the cap worked out afresh. Only those
   // clips are let go of (clipPosters.release), never every poster being made.
   if (capOnce() && !capRetry) {
-    capRetry = freeClips(() => capHeld, () => !capOnce())
+    capRetry = (async () => {
+      for (let round = 0; round < CAP_ROUNDS; round += 1) {
+        if (await freeClips(() => capHeld, () => !capOnce())) return;
+        // Held through the whole round: held for good, passed over from now.
+        for (const h of capHeld) {
+          for (const name of h.names) { const s = clipStamp(h.id, name); if (s) capStuck.set(`${h.id}/${name}`, s); }
+        }
+        console.warn(`[clips] the cap passes over ${capHeld.reduce((n, h) => n + h.names.length, 0)} clip(s) another program keeps open`);
+        if (!capOnce()) return;
+      }
+    })()
       .catch((e) => console.warn('[clips] the cap could not be applied:', e.message))
       .finally(() => { capRetry = null; });
   }
@@ -2333,7 +2396,12 @@ function capOnce() {
   const out = {};
   // Flagged clips of a review whose next version is not saved yet (8.13).
   const flaggedNow = new Map([...reviewJobs.values()].map((j) => [j.id, deathFlags.clipNames(j.flags)]));
-  try { ids = reviewStore.capClips(clips.capGB(store.get('clipCapGB')) * clips.GB, flaggedNow, out); } catch (e) {
+  for (const [key, stamp] of capStuck) {
+    const at = key.indexOf('/');
+    if (clipStamp(key.slice(0, at), key.slice(at + 1)) !== stamp) capStuck.delete(key);
+  }
+  const stuck = (id, name) => capStuck.has(`${id}/${name}`);
+  try { ids = reviewStore.capClips(clips.capGB(store.get('clipCapGB')) * clips.GB, flaggedNow, out, stuck); } catch (e) {
     console.warn('[clips] the cap could not be applied:', e.message);
     capHeld = [];
     return 0;
@@ -2379,30 +2447,56 @@ async function freeClips(which, attempt) {
  * late link, dropHighlightClips) names it: the retry reads the review's keep
  * set as it is now (keepNow) before each delete, never the one it began with.
  */
-// id -> { keep: Set of the names the latest keepOnly for it named, runs: its retries going }.
+// id -> { keep: Set of the names the latest keepOnly for it named, runs: the
+// `was` of each of its retries going (name -> stamp, the clips it still deletes) }.
 const keepNow = new Map();
 function keepOnly(id, names) {
   const keep = new Set(names || []);
   // Every retry still going for this review keeps what this call names, from now.
   if (keepNow.has(id)) keepNow.get(id).keep = keep;
   try { reviewStore.keepClips(id, names); } catch (e) { console.log('[clips] keepClips:', e.message); return; }
-  const stampOf = (name) => {
-    try { const st = fs.statSync(reviewStore.clipFile(id, name)); return `${st.size}:${st.mtimeMs}:${st.ino}`; } catch { return null; }
-  };
-  const was = new Map(reviewStore.clipsOf(id).filter((c) => !keep.has(c.name)).map((c) => [c.name, stampOf(c.name)]));
+  const was = new Map(reviewStore.clipsOf(id).filter((c) => !keep.has(c.name)).map((c) => [c.name, clipStamp(id, c.name)]));
   if (!was.size) return;
-  const now = keepNow.get(id) || { keep, runs: 0 };
-  now.runs += 1;
+  const now = keepNow.get(id) || { keep, runs: new Set() };
+  now.runs.add(was);
   keepNow.set(id, now);
   const going = () => [...was.keys()].filter((name) => !now.keep.has(name));
   freeClips(() => ({ id, names: going() }), () => {
     for (const [name, stamp] of was) {
-      if (now.keep.has(name) || stampOf(name) !== stamp || reviewStore.removeClipFile(id, name)) was.delete(name);
+      if (now.keep.has(name) || clipStamp(id, name) !== stamp || reviewStore.removeClipFile(id, name)) was.delete(name);
     }
     return !was.size;
   }).then((all) => { if (!all) console.warn(`[clips] ${id}: ${was.size} clip${was.size === 1 ? '' : 's'} no look keeps could not be deleted`); })
     .catch((e) => console.log('[clips] keepClips:', e.message))
-    .finally(() => { now.runs -= 1; if (!now.runs && keepNow.get(id) === now) keepNow.delete(id); });
+    .finally(() => { now.runs.delete(was); if (!now.runs.size && keepNow.get(id) === now) keepNow.delete(id); });
+}
+
+/**
+ * The clips of a review a keepOnly retry is still trying to delete, and that
+ * no later keepOnly names (9.2.2): a keep read off the disk (dropHighlightClips)
+ * leaves these out, or it would name them, the retry would let go of them, and
+ * a clip no look names would stay on disk.
+ *
+ * BY ITS FILE, AS THE RETRY KNOWS IT (9.2.3): a clip of that name cut again
+ * since (a newer look) is another file, which the retry leaves alone once it
+ * sees the stamp changed; counted here by name, it was left out of the keep
+ * and the new keepOnly deleted the clip just cut. Only a name whose file is
+ * still the one the retry stamped (clipStamp) is going.
+ */
+function clipsGoing(id) {
+  const now = keepNow.get(id);
+  const out = new Set();
+  if (now) {
+    for (const was of now.runs) {
+      for (const [name, stamp] of was) if (!now.keep.has(name) && clipStamp(id, name) === stamp) out.add(name);
+    }
+  }
+  return out;
+}
+
+/** A clip's file as it is now (size, written, inode), or null when it is not on disk: a newer clip of the same name is another file. */
+function clipStamp(id, name) {
+  try { const st = fs.statSync(reviewStore.clipFile(id, name)); return `${st.size}:${st.mtimeMs}:${st.ino}`; } catch { return null; }
 }
 
 /**
@@ -2410,16 +2504,37 @@ function keepOnly(id, names) {
  * every clip goes through freeClips, letting go before each try of exactly
  * the clips still on disk (clipPosters.release by review and name, never
  * every poster), each review told as its clips go. Resolves true once no
- * clip is left.
+ * clip is left of those the press found.
+ *
+ * ONLY THE CLIPS ON DISK AT THE PRESS (9.2.2). A held clip is tried again for
+ * about four seconds, and each try used to clear every clip then on disk, so
+ * a clip cut after the press (a look landing in that window) went too and its
+ * review said its clips were cleared in Settings. Now the press keeps the
+ * list it found, each clip by its file (clipStamp: a newer clip of the same
+ * name is another file), and every try deletes only those (clearClips' `only`).
  */
 async function clearEveryClip() {
-  const onDisk = () => reviewStore.clipUsage().byReview.map((r) => ({ id: r.id, names: reviewStore.clipsOf(r.id).map((c) => c.name) }));
+  const pressed = new Map();
+  for (const r of reviewStore.clipUsage().byReview) {
+    const files = new Map(reviewStore.clipsOf(r.id).map((c) => [c.name, clipStamp(r.id, c.name)]));
+    if (files.size) pressed.set(r.id, files);
+  }
+  // A clip gone, or no longer the file pressed on, is no longer this press's.
+  const settle = () => {
+    for (const [id, files] of pressed) {
+      for (const [name, stamp] of files) { const now = clipStamp(id, name); if (now === null || now !== stamp) files.delete(name); }
+      if (!files.size) pressed.delete(id);
+    }
+  };
+  const onDisk = () => { settle(); return [...pressed].map(([id, files]) => ({ id, names: [...files.keys()] })); };
   const all = await freeClips(onDisk, () => {
-    const ids = reviewStore.clearClips('cleared');
+    settle();
+    const ids = reviewStore.clearClips('cleared', new Map([...pressed].map(([id, files]) => [id, new Set(files.keys())])));
     if (ids.length) clipsCleared(ids, 'cleared');
-    return reviewStore.clipUsage().clips === 0;
+    settle();
+    return pressed.size === 0;
   });
-  if (!all) console.warn(`[clips] Clear clips: ${reviewStore.clipUsage().clips} clip(s) could not be deleted yet`);
+  if (!all) console.warn(`[clips] Clear clips: ${[...pressed.values()].reduce((n, f) => n + f.size, 0)} clip(s) could not be deleted yet`);
   return all;
 }
 
@@ -2584,8 +2699,44 @@ function stampReview(job, built) {
     job.explains ? { deathExplains: job.explains } : {},
     // Its clips taken while it was still being improved (clipsCleared): every
     // later version says why, as the saved one the cap or Settings marked did.
-    job.clipsCleared ? { clipsCleared: job.clipsCleared } : {});
+    job.clipsCleared ? { clipsCleared: job.clipsCleared } : {},
+    // A clip the player deleted while it was still being improved (deleteClip,
+    // 9.2.3): every later version still says so, never "Clip gone".
+    Array.isArray(job.clipsDeleted) && job.clipsDeleted.length
+      ? { clipsDeleted: [...new Set([...(Array.isArray(built.clipsDeleted) ? built.clipsDeleted : []), ...job.clipsDeleted])].slice(-32) } : {});
 }
+
+/** Whether the player deleted this clip of the job's review while its job went on (deleteClip, 9.2.3). */
+function playerDeleted(job, name) {
+  return !!job && Array.isArray(job.clipsDeleted) && job.clipsDeleted.includes(name);
+}
+
+/**
+ * EVERY JOB OF A MATCH THE PLAYER DELETES, STOPPED (9.2.3, deleteMatch). A
+ * review whose work had ended for the page (a part stopped live, a match
+ * painted from the screen once Riot's record was six minutes late) still had
+ * its job here, its link tries on their clock (up to 35 minutes for a stop),
+ * and the next try saved the deleted match again, cut its clips again into a
+ * new folder, and held its recording and its AI log frames all that time.
+ * Each is taken back as a withdrawn one is: cancelled, its timer cleared, its
+ * holds let go of, and out of the jobs. Returns how many there were.
+ */
+function cancelJobsOf(id) {
+  let n = 0;
+  for (const [key, job] of [...reviewJobs.entries()]) {
+    if (!job || job.id !== id) continue;
+    job.cancelled = true;
+    clearTimeout(job.timer);
+    job.timer = null;
+    releaseMatchHolds(job);
+    reviewJobs.delete(key);
+    n += 1;
+  }
+  if (n) console.log(`[review] ${id} deleted by the player: ${n} job${n === 1 ? '' : 's'} of it stopped`);
+  return n;
+}
+// id -> the delete of that match going on (deleteMatch), so a second press waits for it.
+const matchDeletes = new Map();
 
 /**
  * Paint one version of a review, if nothing newer has been shown since, and
@@ -3098,6 +3249,7 @@ function askCoach() {
       // The fill's save: the same review, its feed, plant and comps added,
       // and every surface told, as any save is (PUSH_REVIEWS).
       saveFilled: (entry) => {
+        if (!entry || reviewStore.buried(entry.id)) return;
         reviewStore.save(entry);
         breakdownCache.clear();
         registry.broadcast(C.PUSH_REVIEWS, { id: entry.id, game: entry.game });
@@ -3410,7 +3562,20 @@ const controller = {
         log: (m) => console.log(m),
       });
       engine.on('status', (s) => console.log('[lol] status', JSON.stringify(s)));
-      engine.on('game', (record) => finishLolGame(record));
+      engine.on('game', (record) => {
+        // Held the moment it is handed over, before anything is awaited
+        // (holdLolGame says why), and let go by finishLolGameNow.
+        const hold = holdLolGame(record);
+        // Stopped while the game had gone quiet (lol-recorder.js stop): it
+        // may still be being played, a crash or a reconnect, so the seal
+        // holds until the player opens a page, as a stop mid match does.
+        if (record && record.endedBy === 'stop') {
+          sealHeld = true;
+          syncSeal();
+          pushNotice('Recording stopped while your game was away. Its review is saved in Matches.', 'review');
+        }
+        finishLolGame(record, hold);
+      });
       state.isCoaching = true;
       state.isPaused = false;
       engine.start();
@@ -3800,34 +3965,100 @@ const controller = {
    * recorded match's frames in the AI log stay with their session, which the
    * log prunes itself, as they did before 9.1. Refused mid match or sealed,
    * and while the review is still being built (its link, its clips).
+   *
+   * ALL OF IT OR THE MATCH STAYS (9.2.2). Our poster ffmpeg reading one of
+   * its clips, or another program with one open, refused that file's delete,
+   * and the match was taken off the library with part of its folder left
+   * behind. Now the posters of this match's clips are let go of first and a
+   * file that will not go is tried again for about four seconds (freeClips),
+   * through review-store.js removeMatch, which deletes the review's own file
+   * and row only once every other file of it is gone. Still held at the end,
+   * it answers 'held', never ok: the match stays listed and whole but for the
+   * clips that went, each said deleted by the player, and the pages are told
+   * of those clips as of a clip deleted alone.
+   *
+   * AND IT STAYS DELETED (9.2.3): every job still on it is stopped
+   * (cancelJobsOf) and its id buried (review-store.js bury) before the first
+   * try, so no link try, look, League clip or backfill saves it back; one
+   * press at a time per match, and mid match or work on it asked again
+   * before every try. A delete that does not take unburies it.
    */
-  deleteMatch(id) {
+  async deleteMatch(id) {
     if (importBusy()) return { ok: false, error: 'match' };
     if (typeof id !== 'string' || !REVIEW_ID_RE.test(id)) return { ok: false, error: 'bad' };
-    const e = reviewStore.get(id);
-    if (!e || !e.review) return { ok: false, error: 'gone' };
-    const log = e.review.imported === true ? e.review.importedLog || null : null;
-    if (workForId(id) || (log && importLogsHeld.has(log))) return { ok: false, error: 'working' };
-    // The review page on it goes back where the player came from (or to
-    // Matches) before it goes, rather than to Home as a withdrawn one does.
-    const open = mainWindow.current().page === 'review' && lastReviewShown && lastReviewShown.id === id;
-    if (open) {
-      lastReviewShown = null;
-      mainWindow.historyDrop((x) => x.page === 'review' && x.key === id);
-      const here = mainWindow.historyCurrent();
-      if (here && historyOk(here)) showEntry(here); else openPage('matches');
+    // ONE PRESS AT A TIME FOR A MATCH (9.2.3). A delete can wait seconds on a
+    // held file, and a second press for the same match ran its own tries
+    // beside it, the removal told twice. Now it waits for the first and then
+    // finds what that one left: gone, or the match kept.
+    const before = matchDeletes.get(id);
+    let over = () => {};
+    const mine = new Promise((resolve) => { over = resolve; });
+    matchDeletes.set(id, mine);
+    try {
+      if (before) await before;
+      // Asked again after any wait: a match may have begun in it.
+      if (importBusy()) return { ok: false, error: 'match' };
+      const e = reviewStore.get(id);
+      if (!e || !e.review) return { ok: false, error: 'gone' };
+      const log = e.review.imported === true ? e.review.importedLog || null : null;
+      const working = () => !!workForId(id) || !!(log && importLogsHeld.has(log));
+      if (working()) return { ok: false, error: 'working' };
+      // NOTHING SAVES IT AGAIN (9.2.3): buried before the first try, so no
+      // job, look, clip cut or backfill writes it while the delete is tried,
+      // and every job still on it (its link tries) stopped.
+      reviewStore.bury(id);
+      cancelJobsOf(id);
+      const had = reviewStore.clipsOf(id).map((c) => c.name);
+      // And asked again before every try, the wait between them seconds long:
+      // a match begun or work taken on it stops the delete there.
+      let stopped = null;
+      const all = await freeClips({ id }, () => {
+        if (importBusy()) stopped = 'match';
+        else if (working()) stopped = 'working';
+        return stopped ? true : reviewStore.removeMatch(id);
+      });
+      if (!all || stopped) {
+        reviewStore.unbury(id);
+        const gone = had.filter((n) => !reviewStore.hasClip(id, n));
+        for (const clip of gone) registry.broadcast(C.PUSH_REVIEWS, { id, game: e.game, clip, removed: true });
+        const now = reviewStore.get(id);
+        if (gone.length && now && !importBusy() && lastReviewShown && lastReviewShown.id === id) showReview(withFrames(now.review));
+        if (stopped) {
+          console.warn(`[reviews] ${id} was not deleted: ${stopped === 'match' ? 'a match began' : 'work began on it'} while it was tried (${gone.length} of ${had.length} clips went)`);
+          return { ok: false, error: stopped };
+        }
+        console.warn(`[reviews] ${id} could not be deleted whole: a file of it is open in another program (${gone.length} of ${had.length} clips went)`);
+        return { ok: false, error: 'held' };
+      }
+      // The review page on it goes back where the player came from (or to
+      // Matches) before it goes, rather than to Home as a withdrawn one does.
+      // Never mid match: the seal has the window then.
+      const open = !importBusy() && mainWindow.current().page === 'review' && lastReviewShown && lastReviewShown.id === id;
+      if (open) {
+        lastReviewShown = null;
+        mainWindow.historyDrop((x) => x.page === 'review' && x.key === id);
+        const here = mainWindow.historyCurrent();
+        if (here && historyOk(here)) showEntry(here); else openPage('matches');
+      }
+      reviewGone(id, e.game || String(id).split('-')[0] || 'valorant');
+      if (log) {
+        aiLogStore.removeImported(aiLogRoot(), log);
+        aiLogDirsCache = null;
+        aiLogSpansCache.delete(log);
+      }
+      // The import panel must not go on offering to open what is gone.
+      const s = importer().status();
+      if (s.state === 'done' && s.reviewId === id) importer().forget();
+      console.log(`[reviews] deleted by the player: ${id}`);
+      return { ok: true, id };
+    } catch (err) {
+      // A delete that threw part way keeps a match that is still there saveable.
+      if (reviewStore.has(id)) reviewStore.unbury(id);
+      throw err;
+    } finally {
+      over();
+      if (matchDeletes.get(id) === mine) matchDeletes.delete(id);
     }
-    dropReview(id);
-    if (log) {
-      aiLogStore.removeImported(aiLogRoot(), log);
-      aiLogDirsCache = null;
-      aiLogSpansCache.delete(log);
-    }
-    // The import panel must not go on offering to open what is gone.
-    const s = importer().status();
-    if (s.state === 'done' && s.reviewId === id) importer().forget();
-    console.log(`[reviews] deleted by the player: ${id}`);
-    return { ok: true, id };
   },
 
   /**
@@ -3853,6 +4084,11 @@ const controller = {
       return bytes > 0 || !reviewStore.hasClip(id, name);
     });
     if (!bytes) return { ok: false, error: went ? 'gone' : 'held' };
+    // A review still improved by its job (its link tries, 9.2.3): the job's
+    // next version says the player deleted it too, and no look cuts it again.
+    for (const job of reviewJobs.values()) {
+      if (job && job.id === id) job.clipsDeleted = [...new Set([...(job.clipsDeleted || []), name])].slice(-32);
+    }
     if (lastReviewShown && lastReviewShown.id === id) showReview(withFrames((reviewStore.get(id) || e).review));
     registry.broadcast(C.PUSH_REVIEWS, { id, game: e.game, clip: name, removed: true });
     console.log(`[clips] deleted by the player: ${id} ${name}`);
@@ -3989,8 +4225,12 @@ const controller = {
     return w && Date.now() <= w.until ? w.at : null;
   },
   openHistory()   { openPage('matches'); },
-  openWeekly()    { weeklyWindow.open(); },
-  openLearn()     { learnWindow.open(); },
+  // THE WEEKLY REPORT IS SEALED LIKE EVERY SURFACE (screen-silence.md): its
+  // recurring mistakes and their fixes are coaching, so mid match or sealed
+  // it does not open (the tray's Weekly Report, Stats' button), and one open
+  // is closed as the seal comes on (syncSeal).
+  openWeekly()    { if (surfaceBusy()) return; weeklyWindow.open(); },
+  openLearn()     { if (surfaceBusy()) return; learnWindow.open(); },
   /**
    * The last review. Mid match it does nothing: the review of a match in
    * progress does not exist yet, and opening an older one over the game helps
@@ -4276,6 +4516,8 @@ const controller = {
   /** The weekly report the popup renders. Reading it marks the week as seen
    *  and rolls the comparison baseline, so next week measures from here. */
   getWeeklyReport() {
+    // Nothing of it mid match or sealed: the page paints its empty state.
+    if (surfaceBusy()) return null;
     const report = buildWeeklyReport();
     if (report.hasData) {
       store.set('weeklyReportWeek', report.weekOf);
@@ -4840,18 +5082,38 @@ async function fetchCoachedMatch(startedAt, endedAt, mctx, out) {
  */
 const LOL_COUNT_MIN_SEC = 5 * 60;
 const LOL_CLAIM_MS = 10000;
-function finishLolGame(record) {
+/*
+ * A LEAGUE GAME'S RECORDING, HELD THE MOMENT IT IS HANDED OVER (9.2.2). Once
+ * the recorder hands a game over, keepSince no longer keeps it (it is null, or
+ * the next game's start), and a game that ended by its grace running out
+ * (client-gone), by a stop or by a new game has no page under two minutes
+ * old: the recorder's next one second prune deleted all of it while the
+ * claim above was still being asked, and its deaths had no clips. So it is
+ * held here, from the game's start, synchronously in the 'game' handler, as
+ * a Valorant match is held when it ends (onValorantMatchEnded), and let go by
+ * finishLolGameNow on every path: the clips cut, or none to cut, or the review
+ * failed. clipLolDeaths places its own hold before this one goes.
+ */
+const LOL_HOLD_MS = 10 * 60 * 1000;
+function holdLolGame(record) {
+  const timeline = record && Array.isArray(record.timeline) ? record.timeline : [];
+  const first = timeline.find((p) => p && Number.isFinite(p.wall));
+  const from = record && Number.isFinite(record.startedAt) ? record.startedAt : (first ? first.wall : NaN);
+  return holdRecording(from - 5000, Date.now() + 1000, LOL_HOLD_MS);
+}
+
+function finishLolGame(record, hold) {
   const secs = Number(record && record.stats && record.stats.gameTimeSec) || 0;
-  if (secs < LOL_COUNT_MIN_SEC || !account.hasAuth()) { finishLolGameNow(record, false); return; }
+  if (secs < LOL_COUNT_MIN_SEC || !account.hasAuth()) { finishLolGameNow(record, false, hold); return; }
   const clientMatchId = `lol:${Number(record.startedAt) || Date.now()}`;
   Promise.race([
     account.claim({ game: 'lol', kind: 'league', clientMatchId }),
     new Promise((resolve) => setTimeout(() => resolve({ granted: true, unknown: true }), LOL_CLAIM_MS)),
-  ]).then((got) => finishLolGameNow(record, !!got && got.granted === false),
-    () => finishLolGameNow(record, false));
+  ]).then((got) => finishLolGameNow(record, !!got && got.granted === false, hold),
+    () => finishLolGameNow(record, false, hold));
 }
 
-function finishLolGameNow(record, locked) {
+function finishLolGameNow(record, locked, hold) {
   const review = require('../shared/lol-review');
   // Not "grader": that name is grade.js at the top of this file, and shadowing
   // it here made grader.lol throw, so every League review was saved ungraded.
@@ -4886,17 +5148,29 @@ function finishLolGameNow(record, locked) {
       built.insights = insightsOf.lol(built);
     } catch (e) { console.error('[lol] grade failed:', e.message); }
     lastLolReview = built;
-    showReview(built);
+    // NOTHING OPENS OVER A GAME STILL BEING PLAYED (lol-recorder.js,
+    // RECONNECT_GRACE_MS): only a game seen to end (GameEnd) or gone past its
+    // grace opens its review. A game stopped while quiet, or one a new game
+    // took the place of, is saved and opens nothing, and nothing opens while
+    // a game is live or the seal holds.
+    const ended = record.endedBy === 'game-end' || record.endedBy === 'client-gone' || !record.endedBy;
+    // (sealHeld, not windowSealed: the window's seal is still on from the game
+    // until openPage settles it.)
+    const open = ended && !matchInProgress() && !sealHeld;
+    if (open) showReview(built);
     saveReview(built, 'lol');
-    openPage('review');
+    if (open) openPage('review');
+    else console.log(`[lol] ${built.id} saved, not shown: ${record.endedBy || 'ended'}, a game may still be being played`);
     console.log(`[lol] review ready: ${built.scoreline.kills}/${built.scoreline.deaths}/${built.scoreline.assists}`);
     // Counted while they are cut, the seconds closing asks about (lolClipsAtStake).
     lolClipping++;
+    // The game's hold (holdLolGame) is let go once they are, or are not.
     clipLolDeaths(built, record).catch((e) => console.log('[clips] the League deaths could not be clipped:', e.message))
-      .finally(() => { lolClipping = Math.max(0, lolClipping - 1); });
+      .finally(() => { lolClipping = Math.max(0, lolClipping - 1); releaseRecording(hold); });
   } catch (e) {
     // A failed grade must never lose the game that was recorded, so the raw
     // record is kept for inspection rather than dropped on the floor.
+    releaseRecording(hold);
     console.error('[lol] review failed:', e.message);
     lastLolRaw = record;
   }
@@ -4908,9 +5182,9 @@ function finishLolGameNow(record, locked) {
  * against the wall clock on every poll (lol-recorder.js timeline), so a death
  * at 14:32 of game time is found in the recording by wall time (wallAt) and
  * cut 11 s before to 4 s after, as a Valorant look's moment is. Six at most,
- * spread across the game when it had more (pickSpread). Nothing else holds a
- * League game's recording, so it is held here, from the game's start, while
- * they are cut. A game not recorded has no clips, and "Your deaths" lists its
+ * spread across the game when it had more (pickSpread). The game's recording
+ * is held from its start since it was handed over (holdLolGame), and held
+ * here again, to now, while they are cut. A game not recorded has no clips, and "Your deaths" lists its
  * deaths as before. Nor does a game that ends after the player chose Off, or
  * one still waiting for its clips when they do (shared/clips.js cutsClips, as
  * in cutLookClips).
@@ -4923,9 +5197,14 @@ let lolClipping = 0;
 async function clipLolDeaths(built, record) {
   const { wallAt } = require('./services/lol-recorder');
   const off = () => !clips.cutsClips(store);
+  // DELETED WHILE ITS CLIPS WERE CUT (9.2.3): a League review has no job, so
+  // a delete in these seconds was let through, and the clips made its folder
+  // again and the save after them brought the whole game back. Gone from the
+  // library (the player's delete, or the cap), nothing more is cut or saved.
+  const gone = () => reviewStore.buried(built.id) || !reviewStore.has(built.id);
   const deaths = Array.isArray(built.deathList) ? built.deathList : [];
   const timeline = record && Array.isArray(record.timeline) ? record.timeline : [];
-  if (!deaths.length || !timeline.length || off()) return;
+  if (!deaths.length || !timeline.length || off() || gone()) return;
   const looks = clips.pickSpread(deaths, clips.MAX_CLIPS)
     .map((d) => ({ key: d.n, name: clips.deathClip(d.n), moment: wallAt(timeline, d.atSec) }))
     .filter((l) => l.name && Number.isFinite(l.moment));
@@ -4937,22 +5216,34 @@ async function clipLolDeaths(built, record) {
     // after the game's end, and the recording writes a second at a time:
     // a few seconds more, and those are on disk too.
     await new Promise((resolve) => setTimeout(resolve, LOL_CLIP_SETTLE_MS));
-    if (off()) return;
+    if (off() || gone()) return;
     const r = await reviewClips.cutClips({
       looks, max: clips.MAX_CLIPS,
       cut: (a, b, at) => recorder.cutClip(a, b, at),
-      save: (name, bytes) => reviewStore.saveClip(built.id, name, bytes) > 0,
-      stopped: off,
+      save: (name, bytes) => !gone() && reviewStore.saveClip(built.id, name, bytes) > 0,
+      stopped: () => off() || gone(),
     });
     console.log(`[clips] ${built.id}: ${r.kept.length} of ${looks.length} deaths clipped${r.missed ? `, ${r.missed} not in the recording` : ''}`);
-    if (!r.kept.length) return;
+    if (!r.kept.length || gone()) return;
+    // ONTO THE REVIEW AS IT IS SAVED NOW (9.2.3), never the copy held since
+    // the game ended: a clip deleted or cleared in these seconds was marked
+    // on disk (markClipDeleted, markClipsCleared), and saving that copy whole
+    // took the mark away again.
+    const now = reviewStore.get(built.id);
+    if (!now || !now.review) return;
+    const saved = now.review;
+    const savedDeaths = Array.isArray(saved.deathList) ? saved.deathList : [];
     for (const k of r.kept) {
-      const d = deaths.find((x) => x.n === k.key);
       // And where in it the death is, by the game's clock on the wall clock, for its player (8.4.4).
-      if (d) Object.assign(d, { clip: k.name, clipDeath: clips.deathInClip(k.moment, k.startWall) });
+      const mark = { clip: k.name, clipDeath: clips.deathInClip(k.moment, k.startWall) };
+      const d = savedDeaths.find((x) => x && x.n === k.key);
+      if (d) Object.assign(d, mark);
+      const held = deaths.find((x) => x.n === k.key);
+      if (held) Object.assign(held, mark);
     }
-    saveReview(built, 'lol');
-    if (lastReviewShown && lastReviewShown.id === built.id) showReview(built);
+    saveReview(saved, 'lol');
+    if (lastLolReview === built) lastLolReview = saved;
+    if (lastReviewShown && lastReviewShown.id === built.id) showReview(saved);
     applyClipCap();
   } finally {
     releaseRecording(hold);
@@ -5049,6 +5340,31 @@ function trackerCategoryScores(st) {
 // tracker profile plus the graded coaching sessions, so it costs no extra calls.
 
 /**
+ * A window of its own with coaching in it (the weekly report, League's
+ * lessons) never opens mid match or sealed (screen-silence.md).
+ */
+function surfaceBusy() {
+  return matchInProgress() || windowSealed();
+}
+
+/** The weekly report's window, closed: the seal coming on (syncSeal). */
+function closeWeekly() {
+  try {
+    const w = weeklyWindow.get();
+    if (w && !w.isDestroyed()) w.close();
+  } catch (e) { console.warn('[weekly] could not close for the seal:', e.message); }
+}
+
+/**
+ * The newest n saved reviews of a game, as reviewStore.recent reads them,
+ * with a held match left out (chat-context.js held, the rule Ask Coach keeps).
+ */
+function unheldRecent(game, n) {
+  return readableRows(reviewStore.list(), game, Date.now())
+    .slice(0, n).map((r) => reviewStore.get(r.id)).filter(Boolean);
+}
+
+/**
  * Gather this week's inputs and hand them to the report assembler. Only a
  * snapshot from the SAME account can serve as the baseline, otherwise a
  * switched Riot ID would show as a dramatic week of "improvement".
@@ -5062,7 +5378,10 @@ function buildWeeklyReport() {
     ? snapshot.stats : null;
   // Read once for both: the fortnight is the newest of them, and the patterns
   // look further back, for the last ten recorded matches (patterns.js).
-  const recent = reviewStore.recent(game, patternsOf.LOOK_BACK);
+  // A held match (chat-context.js held: a stop mid match, its review not yet
+  // checked) may still be being played, so it is left out, as Ask Coach
+  // leaves it out: its grade in no average, its sentences under no habit.
+  const recent = unheldRecent(game, patternsOf.LOOK_BACK);
 
   return assembleReport({
     riotId,
@@ -5567,7 +5886,11 @@ async function confirmDeaths(id, scope) {
     }
     // The same verification the session review uses, so a session is never
     // graded against a match somebody else was playing.
-    const mctx = { map: segs[0] && segs[0].map, agent: null };
+    // The first MATCH's map: a warm up at the Range before it is a segment of
+    // its own (ai-log-timeline.js, "The Range"), and Riot's record of the match
+    // is no Range.
+    const firstMatch = aiLogTimeline.firstMatch(segs);
+    const mctx = { map: firstMatch && firstMatch.map, agent: null };
     const hit = matches.find((m) => verifyCoachedMatch(m, recs[0].at, recs[recs.length - 1].at, mctx).ok);
     if (!hit) {
       // Short lived on purpose: a match that has only just ended is not in the
@@ -6136,7 +6459,7 @@ function trainerInFront() {
 }
 {
   const t = setInterval(() => {
-    try { if (hotkeys.suspended() && (!trainerInFront() || matchInProgress() || windowSealed())) hotkeys.resume(); }
+    try { if (hotkeys.suspended('trainer') && (!trainerInFront() || matchInProgress() || windowSealed())) hotkeys.resume(); }
     catch (e) { console.warn('[trainer] the keys:', e.message); }
   }, 1000);
   if (t && typeof t.unref === 'function') t.unref();
@@ -6328,6 +6651,10 @@ const hotkeyActions = {
   // The last review, from anywhere. Ctrl+Shift+E used to explain the last tip.
   openReview:     () => controller.openReview(),
 };
+// NO KEY ACTS MID MATCH (hotkeys.js quietWhile): the five are let go while
+// sealed (syncSeal), and a press in the second before that tick does
+// nothing, so no shortcut can raise or focus a window over the game.
+hotkeys.quietWhile(() => matchInProgress() || windowSealed());
 
 // ── Launch ───────────────────────────────────────────────────────────────────
 // First run gates the app behind the onboarding tour: until it is completed we
@@ -6520,6 +6847,8 @@ function maybeShowWeeklyReport() {
   if (store.get('weeklyReportWeek') === weekKey()) return;   // already seen this week
   setTimeout(() => {
     try {
+      // Never over a match: the week stays unseen, for the next launch.
+      if (surfaceBusy()) { console.log('[weekly] skipped, a match is in progress or the window is sealed'); return; }
       const preview = buildWeeklyReport();
       if (!preview.hasData) {
         console.log('[weekly] skipped, nothing to report yet:', preview.reason);

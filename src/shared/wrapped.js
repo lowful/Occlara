@@ -30,6 +30,7 @@ const kitIndex = require('./valorant-kit-icons.generated.json');
 const champions = require('./lol-champions');
 const { repeatTitle, clutchWonAlive } = require('./insights');
 const { cardSatOut } = require('./sat-out');
+const { savedOwnSide } = require('./valorant-verify');
 
 const SCHEMA = 1;
 // THE MINIMUM FOR A YEAR (docs/claude/wrapped.md): five reviewed matches of a
@@ -137,21 +138,31 @@ function valorantRounds(review) {
     if (hClip && out.highlightClips.length < 16) out.highlightClips.push(hClip);
     if (!r || typeof r !== 'object') continue;
     out.riotRounds += 1;
-    const k = int(r.kills, 9) || 0;
+    // A review saved before the review truth audit (Nov 2026) counted the
+    // player's own fall as a kill and the round's first: recounted from the
+    // feed (valorant-verify.js savedOwnSide).
+    const counts = savedOwnSide(r, c.died);
+    const k = int(counts.kills, 9) || 0;
     if (k >= 2) out.multi[Math.min(5, k)] += 1;
     // A clutch counts only where Riot's record says the player did not die in
     // the round (9.1, insights.js clutchWonAlive): a round won after the player
     // fell is the team's, not the last one standing's.
     const won = r.clutch && Number.isFinite(r.clutch.vs) && clutchWonAlive({ clutch: r.clutch, died: c.died }) ? Math.max(1, Math.min(5, Math.round(r.clutch.vs))) : 0;
     if (won) { out.clutches += 1; out.clutchBest = Math.max(out.clutchBest, won); }
-    if (r.firstKill === true) out.fk += 1;
-    if (r.firstDeath === true && !satOut(c)) out.fd += 1;
+    if (counts.firstKill === true) out.fk += 1;
+    if (counts.firstDeath === true && !satOut(c)) out.fd += 1;
     for (const f of Array.isArray(r.feed) ? r.feed : []) {
-      if (!f || f.by !== 'me') continue;
+      // A kill of an enemy: the player's own death or a teammate is no gun kill.
+      if (!f || f.by !== 'me' || f.on === 'me' || f.on === 'mate') continue;
       const w = weaponOf(f.w);
       if (w) out.weapons[w] = (out.weapons[w] || 0) + 1;
     }
-    if (c.died && !satOut(c)) {
+    // Killed by an enemy only: a review saved before the review truth audit
+    // (Nov 2026) named the player's own agent or a teammate's as the killer
+    // of a fall or a teammate's molly, which its own feed entry still shows.
+    const ownEnd = (Array.isArray(r.feed) ? r.feed : []).find((f) => f && f.on === 'me');
+    const ownSide = r.deathBy === 'self' || r.deathBy === 'mate' || !!(ownEnd && (ownEnd.by === 'me' || ownEnd.by === 'mate'));
+    if (c.died && !satOut(c) && !ownSide) {
       const a = agentOf(r.killer);
       if (a) out.killedBy[a] = (out.killedBy[a] || 0) + 1;
     }

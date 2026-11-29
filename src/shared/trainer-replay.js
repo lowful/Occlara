@@ -140,6 +140,19 @@
     return null;
   };
   const satOut = (c) => !!(c && (c.afk === true || c.inSpawn === true || (c.riot && (c.riot.afk === true || c.riot.inSpawn === true))));
+  /*
+   * A DEATH NO ENEMY MADE IS NO FIGHT (the review truth audit, Nov 2026): the
+   * player's own satchel, a fall, the spike or a teammate's molly. The card's
+   * deathBy, else the death's own entry in its feed (valorant-verify.js
+   * deathByOf's rule), so a review saved before, its killer the player's own
+   * agent, is not offered as a duel with one enemy either.
+   */
+  function noEnemyDeath(rr) {
+    if (!rr) return false;
+    if (rr.deathBy === 'self' || rr.deathBy === 'mate') return true;
+    const own = Array.isArray(rr.feed) ? rr.feed.find((k) => k && typeof k === 'object' && k.on === 'me') : null;
+    return !!(own && (own.by === 'me' || own.by === 'mate'));
+  }
 
   /** The rounds each of the review's counted mistakes names, by key. */
   function countedRounds(review) {
@@ -240,7 +253,8 @@
   /**
    * One death of a saved review as a replay, or null when it is none: not a
    * Valorant review, a locked one, no id, no such round, the player did not
-   * die in it or sat it out, or nothing is known of the death beyond it.
+   * die in it or sat it out, no enemy killed them (noEnemyDeath), or nothing
+   * is known of the death beyond it.
    *
    * @param review  a saved Valorant review ({ id, at, kind, game, rounds, insights, deathFlags })
    * @param round   the round's number, or its card
@@ -257,6 +271,7 @@
     if (!c || c.died !== true || satOut(c)) return null;
 
     const rr = c.riot && typeof c.riot === 'object' ? c.riot : null;
+    if (noEnemyDeath(rr)) return null;
     const dist = rr && fin(rr.dist) && rr.dist >= 0 ? Math.round(rr.dist * 10) / 10 : null;
     const cls = rr ? weaponClass(rr.weapon) : null;
     const killer = rr ? agentOf(rr.killer) : null;

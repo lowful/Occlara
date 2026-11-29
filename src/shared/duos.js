@@ -25,6 +25,8 @@
 const DATA = require('./valorant-data.generated.json');
 // The one rule for a clutch won (9.1): only where the player lived through the round.
 const { clutchWonAlive } = require('./insights');
+// A saved card's round by today's rule for a death no enemy made (the review truth audit).
+const { savedOwnSide } = require('./valorant-verify');
 
 // ── DUO RULES START (word for word the same in src/shared/duos.js) ────────
 const DUO = Object.freeze({
@@ -118,10 +120,10 @@ function deathMsOf(card) {
   if (e) return e.ms;
   return riot && num(riot.sec) ? riot.sec * 1000 : null;
 }
-/** The player's own kills in a round, Riot's ms, in order. */
+/** The player's own kills in a round, Riot's ms, in order: of an enemy, never themselves or a teammate. */
 function killMsOf(card) {
   const feed = card && card.riot && Array.isArray(card.riot.feed) ? card.riot.feed : [];
-  return feed.filter((k) => k && k.by === 'me' && num(k.ms)).map((k) => k.ms).sort((a, b) => a - b);
+  return feed.filter((k) => k && k.by === 'me' && k.on !== 'me' && k.on !== 'mate' && num(k.ms)).map((k) => k.ms).sort((a, b) => a - b);
 }
 
 /**
@@ -148,23 +150,28 @@ function sheetOf(saved) {
     const died = c.died === true;
     const dms = died ? deathMsOf(c) : null;
     const kills = killMsOf(c).map(secOf).filter((x) => x !== null && x <= 200).slice(0, 5);
+    // A review saved before the review truth audit (Nov 2026) kept the
+    // player's own agent as the killer of a fall, "not traded" over it and the
+    // fall as the round's first kill and death: read by today's rule, the one
+    // the kills above take (valorant-verify.js savedOwnSide).
+    const own = riot ? savedOwnSide(riot, died) : null;
     const row = {
       n: c.n,
       side: c.sideKey === 'attacking' ? 'atk' : c.sideKey === 'defending' ? 'def' : null,
       won: c.result === 'won' ? true : c.result === 'lost' ? false : null,
       died,
       kills: died && dms !== null ? kills.filter((s) => s <= secOf(dms) + 1) : kills,
-      fk: !!(riot && riot.firstKill),
+      fk: !!(own && own.firstKill),
     };
     if (died) {
       const s = secOf(dms);
       if (s !== null && s <= 200) row.sec = s;
       const place = (riot && typeof riot.place === 'string' && riot.place) || (typeof c.spot === 'string' && c.spot) || null;
       if (place) row.place = place.slice(0, 40);
-      if (riot && riot.killer) row.killer = String(riot.killer).slice(0, 24);
+      if (own && own.killer) row.killer = String(own.killer).slice(0, 24);
       if (riot && riot.weapon) row.weapon = String(riot.weapon).slice(0, 32);
-      row.fd = !!(riot && riot.firstDeath);
-      if (riot && typeof riot.traded === 'boolean') row.traded = riot.traded;
+      row.fd = !!(own && own.firstDeath);
+      if (own && typeof own.traded === 'boolean') row.traded = own.traded;
       if (riot && isObj(riot.alive) && Number.isInteger(riot.alive.mates) && Number.isInteger(riot.alive.enemies)) {
         row.alive = { mates: Math.max(0, Math.min(4, riot.alive.mates)), enemies: Math.max(0, Math.min(5, riot.alive.enemies)) };
       }

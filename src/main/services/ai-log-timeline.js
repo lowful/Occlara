@@ -115,12 +115,127 @@ function mapOf(records, from, to) {
  *
  * Consecutive segments on the same map are merged, because a score reset within
  * one map is a new match but not a map change, and the timeline marks map
- * changes.
+ * changes. A stretch at the Range (below) is a segment of its own, marked
+ * `range: true`, never a match: `firstMatch` skips it.
  */
 function segments(records) {
   const recs = Array.isArray(records) ? records : [];
   if (!recs.length) return [];
 
+  // A stretch inside one match is no warm up (a killcam, a HUD the model could
+  // not read): it is put back and the session cut again without it.
+  let stretches = rangeStretches(recs);
+  for (;;) {
+    const out = cutAround(recs, stretches);
+    const k = out.findIndex((s, n) => s.range && insideOneMatch(recs, out[n - 1], out[n + 1]));
+    if (k < 0) return out;
+    stretches = stretches.filter((r) => r.from !== out[k].from);
+  }
+}
+
+// A frame nothing was read off: no map, no score, no callout.
+const unread = (r) => { const s = (r && r.state) || {}; return !s.map && !s.locLabel && scoreTotal(s) == null; };
+
+/** The Range stretches as segments of their own, each span between them cut into matches. */
+function cutAround(recs, stretches) {
+  const out = [];
+  let at = 0;
+  for (const r of [...stretches, { from: recs.length, to: recs.length - 1, end: true }]) {
+    let from = r.from;
+    if (from > at) {
+      // Frames nothing was read off, before a stretch at the Range or after the
+      // last one, belong to no match: as their own segment they were a match
+      // with no map, the first one, which the death check took and so turned
+      // every tracker match away for want of a map (9.2.2). They are the
+      // Range's. Between a stretch and a match they are the match's, as before.
+      const blank = recs.slice(at, from).every(unread);
+      const prev = out[out.length - 1];
+      if (blank && !r.end) from = at;
+      else if (blank && prev && prev.range) prev.to = from - 1;
+      else for (const seg of matchSegments(recs.slice(at, from))) out.push({ ...seg, from: seg.from + at, to: seg.to + at });
+    }
+    if (!r.end) out.push({ from, to: r.to, ...mapOf(recs, from, r.to), range: true });
+    at = r.to + 1;
+  }
+  return out;
+}
+
+/**
+ * Whether the segments either side of a Range stretch are one match: the same
+ * map, and the score carrying on across it rather than dropping to a new
+ * match's (matchStarts' rule). No scoreboard either side is no evidence, and
+ * the stretch stands.
+ */
+function insideOneMatch(recs, before, after) {
+  if (!before || !after || before.range || after.range || !before.map || before.map !== after.map) return false;
+  let last = null;
+  for (let i = before.to; i >= before.from && last == null; i--) last = scoreTotal(recs[i].state);
+  let next = null;
+  for (let i = after.from; i <= after.to && next == null; i++) next = scoreTotal(recs[i].state);
+  return last != null && next != null && next > last - RESET_DROP;
+}
+
+// THE RANGE (9.2.2). The practice range is no match and has no scoreboard, and
+// a session that opens there before a match is loaded (or goes there after
+// one) is as common as warming up. Neither rule above sees the change: no score
+// drops, since the Range shows none, and the labels never fingerprint the
+// Range, so the model's reads of it were simply folded into the match. A long
+// warm up then outvoted the match and the whole session, its match too, was
+// named "Range", and the death check held Riot's record of the Haven match to
+// "Range" and turned it away as another map.
+//
+// So the Range is believed on two witnesses of its own: the model reads it for
+// a real run (MIN_RUN reads, unreadable frames between them tolerated) AND no
+// frame of that run shows a score, which no frame at the Range can. A frame
+// with a score or naming another map ends the run, and so do printed callouts
+// that fingerprint a map. One stray "Range" read (a real session on the owner's
+// PC opened with one before 17 reads of Haven) is far under the run and
+// changes nothing.
+// The model has written it "Range"; the game calls it the Range, its menu the
+// Practice Range.
+const RANGE_NAMES = new Set(['range', 'the range', 'practice range']);
+const atRange = (m) => typeof m === 'string' && RANGE_NAMES.has(m.trim().toLowerCase());
+
+/** The runs of frames at the Range, { from, to } each, from the first read of it to the last. */
+function rangeStretches(recs) {
+  const runs = [];
+  let i = 0;
+  while (i < recs.length) {
+    const s = recs[i].state || {};
+    if (!atRange(s.map) || scoreTotal(s) != null) { i++; continue; }
+    let reads = 0;
+    let last = i;
+    let j = i;
+    for (; j < recs.length; j++) {
+      const sj = recs[j].state || {};
+      if (scoreTotal(sj) != null || (sj.map && !atRange(sj.map))) break;
+      if (atRange(sj.map)) { reads++; last = j; }
+    }
+    // A run the next one carries on across ONE scored frame is the same run:
+    // a score needs two agreeing frames, matchStarts' rule, and a lone "0-0"
+    // in a warm up used to split it, leaving the frame between, named "Range"
+    // and no stretch, as the first match the death check took. Only when the
+    // run after it is a real run of its own, so a match's first buy phase
+    // frames (0-0, then the real session's one stray read) never join it.
+    const prev = runs[runs.length - 1];
+    const cut = prev && prev.brokeOn < recs.length ? (recs[prev.brokeOn].state || {}) : null;
+    const lone = !!cut && scoreTotal(cut) != null && (!cut.map || atRange(cut.map));
+    if (lone && reads >= MIN_RUN && recs.slice(prev.brokeOn + 1, i).every(unread)) {
+      prev.to = last; prev.reads += reads; prev.brokeOn = j;
+    } else {
+      runs.push({ from: i, to: last, reads, brokeOn: j });
+    }
+    i = j > i ? j : i + 1;
+  }
+  return runs.filter((r) => {
+    const labels = recs.slice(r.from, r.to + 1).map((x) => x.state && x.state.locLabel).filter(Boolean);
+    const fp = __test.mapFromLabels(labels) || {};
+    return r.reads >= MIN_RUN && !fp.confident;
+  }).map((r) => ({ from: r.from, to: r.to }));
+}
+
+/** The matches of a span with no Range stretch in it, each with its map. */
+function matchSegments(recs) {
   const starts = matchStarts(recs);
   const out = [];
   for (let i = 0; i < starts.length; i++) {
@@ -175,10 +290,21 @@ function splitOnSustainedChange(recs, segs) {
   return out;
 }
 
-/** Just the maps a session was played on, in order, for a compact label. */
+/**
+ * Just the maps a session was played on, in order, for a compact label: its
+ * matches, never the Range, unless the Range is all it was (then the label says
+ * so rather than nothing).
+ */
 function mapsPlayed(records) {
-  return segments(records).map((s) => s.map).filter(Boolean)
-    .filter((m, i, a) => m !== a[i - 1]);
+  const segs = segments(records);
+  const maps = (list) => list.map((s) => s.map).filter(Boolean).filter((m, i, a) => m !== a[i - 1]);
+  const played = maps(segs.filter((s) => !s.range));
+  return played.length ? played : maps(segs.filter((s) => s.range));
+}
+
+/** The first segment that is a match on a named map, not a stretch at the Range, or null. */
+function firstMatch(segs) {
+  return (Array.isArray(segs) ? segs : []).find((s) => s && !s.range && s.map) || null;
 }
 
 // ── Deaths ───────────────────────────────────────────────────────────────────
@@ -562,4 +688,4 @@ function deathSanity(records) {
   };
 }
 
-module.exports = { segments, mapsPlayed, matchStarts, deaths, deathSanity, aliveVerdict, engineWrote, ownHud, MIN_RUN };
+module.exports = { segments, mapsPlayed, firstMatch, rangeStretches, atRange, matchStarts, deaths, deathSanity, aliveVerdict, engineWrote, ownHud, MIN_RUN };

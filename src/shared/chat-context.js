@@ -39,7 +39,7 @@
 
 const DATA = require('./valorant-data.generated.json');
 const { secondPistol } = require('./breakdown');
-const { killFeedOf } = require('./valorant-verify');
+const { killFeedOf, savedOwnSide } = require('./valorant-verify');
 
 // A match recording was stopped in the middle of may still be being played
 // for this long: one stopped in round 2 can run another hour with overtime.
@@ -405,6 +405,17 @@ function cardOf(c, review, pistols) {
       source: f.source === 'screen' ? 'screen' : 'riot',
     };
   }
+  // Dead to their own hand or a teammate's (the review truth audit, Nov 2026):
+  // no killer to name and none to trade, the card's deathBy or its feed's own
+  // entry, so a review saved before, which named the player's own agent, is
+  // never told as killed by it.
+  const ownEnd = r && Array.isArray(r.feed) ? r.feed.find((k) => k && k.on === 'me') : null;
+  const ownBy = r && (r.deathBy === 'self' || r.deathBy === 'mate') ? r.deathBy
+    : ownEnd && ownEnd.by === 'me' ? 'self' : ownEnd && ownEnd.by === 'mate' ? 'mate' : null;
+  const ownSide = !!ownBy;
+  // And an old server's counts over such a death (a fall taken for a kill and
+  // the round's first), recounted from the feed (valorant-verify.js savedOwnSide).
+  const counts = r ? savedOwnSide(r, c.died) : null;
   const digits = f && f.cause !== 'unclear' ? lookDigits(`${f.what || ''} ${f.better || ''}`) : [];
   return {
     n: c.n,
@@ -417,12 +428,15 @@ function cardOf(c, review, pistols) {
     planted: !!c.planted,
     riot: r ? {
       sec: fin(r.sec) ? r.sec : null,
-      killer: r.killer || null,
+      killer: ownSide ? null : (r.killer || null),
+      // Which, for the killer gates (record-claims.js killerKnown): a death no enemy made, not an unknown killer.
+      ...(ownSide ? { deathBy: ownBy } : {}),
+      ...(ownSide && r.deathSpike === true ? { deathSpike: true } : {}),
       weapon: r.weapon || null,
-      firstDeath: !!r.firstDeath,
-      firstKill: !!r.firstKill,
-      kills: fin(r.kills) ? r.kills : null,
-      traded: typeof r.traded === 'boolean' ? r.traded : null,
+      firstDeath: counts.firstDeath,
+      firstKill: counts.firstKill,
+      kills: fin(counts.kills) ? counts.kills : null,
+      traded: !ownSide && typeof r.traded === 'boolean' ? r.traded : null,
       trades: fin(r.trades) ? r.trades : null,
       alive: r.alive && fin(r.alive.mates) ? { mates: r.alive.mates, enemies: r.alive.enemies } : null,
       clutch: r.clutch && fin(r.clutch.vs) ? { vs: r.clutch.vs, won: typeof r.clutch.won === 'boolean' ? r.clutch.won : null } : null,

@@ -44,6 +44,7 @@
 
 const { CAUSES, isAvoidable, recordCause, answeredKill } = require('./death-causes');
 const { satOut } = require('./sat-out');
+const { savedOwnSide } = require('./valorant-verify');
 
 const fin = (v) => typeof v === 'number' && Number.isFinite(v);
 const lower = (s) => String(s == null ? '' : s).toLowerCase();
@@ -154,6 +155,13 @@ function rowOf(r) {
   const f = r.forensics && r.forensics.cause ? (card ? r.forensics : recordCause(r.forensics, r)) : null;
   const plantSec = card ? (rr && fin(rr.plantSec) ? rr.plantSec : null)
     : (fin(r.riotPlantMs) ? Math.round(r.riotPlantMs / 100) / 10 : null);
+  // A card saved before the review truth audit (Nov 2026) keeps the player's
+  // own agent or a teammate's as the killer of a fall or a teammate's molly,
+  // "not traded" over it, and an old server's first kill and death: read
+  // again from its feed's own entry (valorant-verify.js savedOwnSide), so the
+  // memory never says "Raze killed you" of the player's own satchel. A ledger
+  // row is reconcile's, already read so.
+  const own = card && rr ? savedOwnSide(rr, r.died) : null;
   return {
     n: r.n,
     side,
@@ -163,13 +171,13 @@ function rowOf(r) {
     out: satOut(r) || satOut(rr),
     early: !!r.early,
     sec: rr ? (fin(card ? rr.sec : r.deathSec) ? (card ? rr.sec : r.deathSec) : null) : null,
-    killer: rr ? ((card ? rr.killer : r.killerAgent) || null) : null,
+    killer: own ? own.killer : rr ? (r.killerAgent || null) : null,
     place: rr ? ((card ? rr.place : r.riotSpot) || null) : null,
     mate: rr ? ((card ? rr.mate : r.mateNear) === 'close' ? 'close' : (card ? rr.mate : r.mateNear) === 'far' ? 'far' : null) : null,
-    traded: rr && typeof rr.traded === 'boolean' ? rr.traded : null,
+    traded: own ? own.traded : rr && typeof rr.traded === 'boolean' ? rr.traded : null,
     alive: alive && fin(alive.mates) && fin(alive.enemies) ? { mates: alive.mates, enemies: alive.enemies } : null,
-    firstDeath: !!(rr && rr.firstDeath),
-    firstKill: !!(rr && rr.firstKill),
+    firstDeath: own ? own.firstDeath : !!(rr && rr.firstDeath),
+    firstKill: own ? own.firstKill : !!(rr && rr.firstKill),
     feed: rr && Array.isArray(rr.feed) ? rr.feed : null,
     afterPlant: !!(rr && rr.afterPlant),
     plantSec,

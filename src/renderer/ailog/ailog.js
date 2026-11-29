@@ -97,8 +97,11 @@ function render() {
     segEl.className = 'seg unsure';
     segEl.title = 'The location names on screen were not enough to identify the map.';
   } else {
-    const n = segments.filter((s) => s.map).length;
-    segEl.textContent = seg.map + (n > 1 ? ` (${segments.indexOf(seg) + 1} of ${n})` : '');
+    // Counted over the matches alone: a warm up at the Range before one Haven
+    // match made it "Haven (2 of 2)", as if a second map had been played.
+    const matches = segments.filter((s) => s.map && !s.range);
+    const n = matches.length;
+    segEl.textContent = seg.map + (!seg.range && n > 1 ? ` (${matches.indexOf(seg) + 1} of ${n})` : '');
     segEl.className = 'seg' + (seg.confirmed ? '' : ' unsure');
     segEl.title = seg.confirmed
       ? `Confirmed: the AI read ${seg.byModel} and the ${seg.labels} location names on screen also fingerprint ${seg.byLabel}.`

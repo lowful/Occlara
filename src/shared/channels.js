@@ -220,7 +220,7 @@ const CHANNELS = {
   // mid match or sealed with { ok: false, error: 'match' } (storage: null).
   // Errors: 'bad' (no such id or clip name), 'gone' (not on disk),
   // 'working' (its review is still being built), 'match'.
-  MATCH_DELETE:    'reviews:delete',     // (reviewId) -> { ok, id } | { ok: false, error }: the review, its clips, posters and kept frames, its library row and year record; an import's log too. PUSH_REVIEWS { id, game, removed: true } follows
+  MATCH_DELETE:    'reviews:delete',     // (reviewId) -> { ok, id } | { ok: false, error } ('held' when a file of it would not go: the match stays, 9.2.2): the review, its clips, posters and kept frames, its library row and year record; an import's log too. PUSH_REVIEWS { id, game, removed: true } follows
   CLIP_DELETE:     'clips:delete',       // (reviewId, clipName) -> { ok, id, clip, bytes } | { ok: false, error }: one clip and its poster. PUSH_REVIEWS { id, game, clip, removed: true } follows
   CLIP_REVEAL:     'clips:reveal',       // (reviewId, clipName) -> { ok } | { ok: false, error }: Explorer opened with that clip's file selected; only a clip in a review's own folder
   STORAGE_GET:     'storage:get',        // () -> { clips: { bytes, count, matches }, recordings: { bytes, count }, frames: { bytes, review, log }, other: { bytes }, total, free: { bytes, drive }, capGB, clearable: { clips } } | null

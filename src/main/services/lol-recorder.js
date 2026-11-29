@@ -48,8 +48,25 @@ const POLL_MS = 2000;
 const MARK_10 = 600;
 const MARK_15 = 900;
 
-/** After this many consecutive failures following a live game, the game is over. */
+/** After this many consecutive failures following a live game, the game has gone quiet. */
 const GONE_STRIKES = 3;
+
+/*
+ * GONE QUIET IS NOT OVER (screen-silence.md). The endpoint is served by the
+ * game itself, so a crash (a bugsplat), a hang or a reconnect takes it down
+ * exactly as the end of a game does, and the player is still in that game:
+ * it went on without them and they press Reconnect. Ended at once, its review
+ * opened and raised the window over a game still being played, and the rest of
+ * it was recorded as a second game, claimed again. So a game gone quiet is
+ * held, still live, still sealed, for this long; back within it, at the same
+ * player and champion and a clock no earlier than it was, it is the same game
+ * and goes on in the same record. Only a GameEnd seen, or this running out,
+ * ends it.
+ */
+const RECONNECT_GRACE_MS = 4 * 60 * 1000;
+
+/** A clock this far behind the last poll is still the same game (rounding, a pause). */
+const SAME_GAME_SLACK_SEC = 30;
 
 /** The game clock against the wall clock, one point a poll: two hours of them. */
 const TIMELINE_MAX = 3600;
@@ -116,6 +133,8 @@ class LolRecorder extends EventEmitter {
     this.getRole = o.getRole || (() => '');
     this.getBand = o.getBand || (() => null);
     this.log = o.log || (() => {});
+    this.now = typeof o.now === 'function' ? o.now : () => Date.now();
+    this.graceMs = Number.isFinite(o.graceMs) ? o.graceMs : RECONNECT_GRACE_MS;
     this.timer = null;
     this.reset();
   }
@@ -123,6 +142,7 @@ class LolRecorder extends EventEmitter {
   reset() {
     this.live = false;        // a game is currently being recorded
     this.strikes = 0;
+    this.goneSince = null;    // the game went quiet at (RECONNECT_GRACE_MS), still live
     this.me = '';
     this.allies = [];
     this.champion = '';
@@ -152,6 +172,19 @@ class LolRecorder extends EventEmitter {
 
   stop() {
     if (this.timer) { clearInterval(this.timer); this.timer = null; }
+    // A game gone quiet (a crash, a reconnect, or an end with no GameEnd seen)
+    // and then stopped is graded as far as it was seen, as it would have been
+    // once its grace ran out: 'stop' says it may still be being played, so
+    // index.js saves it and holds the seal, opening nothing.
+    if (this.live && this.goneSince !== null) {
+      const record = this.toRecord('stop');
+      this.log('[lol] stopped while the game was quiet: kept, held');
+      this.reset();
+      this.emit('status', { running: false, watching: false, game: 'lol' });
+      this.log('[lol] recorder stopped');
+      this.emit('game', record);
+      return;
+    }
     // A game abandoned part way is not graded: a partial record would produce
     // confident numbers about a game that did not finish.
     this.reset();
@@ -164,10 +197,18 @@ class LolRecorder extends EventEmitter {
 
     if (!all) {
       if (!this.live) return;                 // no game, nothing to do, stay quiet
+      // Gone quiet: held for the grace (RECONNECT_GRACE_MS), then over. The
+      // endpoint disappearing is how a game ends without a GameEnd seen, and
+      // how a crash or a reconnect looks too.
+      if (this.goneSince !== null) {
+        if (this.now() - this.goneSince >= this.graceMs) this.finish('client-gone');
+        return;
+      }
       this.strikes += 1;
-      // The endpoint disappearing is how most games actually end: the client
-      // tears it down before or instead of emitting a clean GameEnd.
-      if (this.strikes >= GONE_STRIKES) this.finish('client-gone');
+      if (this.strikes >= GONE_STRIKES) {
+        this.goneSince = this.now();
+        this.log('[lol] the game went quiet: held, in case it comes back');
+      }
       return;
     }
     this.strikes = 0;
@@ -176,6 +217,27 @@ class LolRecorder extends EventEmitter {
     const gameTime = num(stats.gameTime) || 0;
     const players = arr(all.allPlayers);
     const active = all.activePlayer || {};
+
+    let replaced = null;
+    if (this.live && this.goneSince !== null) {
+      // Answering again, with no players (loading, a stale endpoint): not back yet.
+      if (!players.length) {
+        if (this.now() - this.goneSince >= this.graceMs) this.finish('client-gone');
+        return;
+      }
+      if (this.sameGame(active, players, gameTime, stats)) {
+        this.goneSince = null;
+        this.log('[lol] the game is back: the same game, recorded on');
+      } else {
+        // Another game already: the quiet one is over, kept without being
+        // shown, since this one is being played (index.js finishLolGameNow).
+        // Handed over once this one is live below, so nothing reads the
+        // moment between them as no game.
+        replaced = this.toRecord('replaced');
+        this.log('[lol] a new game began while the last was quiet: the last is kept');
+        this.reset();
+      }
+    }
 
     if (!this.live) {
       // Do not start recording off a stale endpoint from a previous game.
@@ -188,6 +250,7 @@ class LolRecorder extends EventEmitter {
       this.log(`[lol] recording ${this.gameMode || 'a game'} as ${this.champion || 'unknown champion'}`);
       this.emit('status', { running: true, watching: true, recording: true, game: 'lol' });
     }
+    if (replaced) this.emit('game', replaced);
 
     this.notePoll(gameTime, Date.now());
     this.lastGameTime = gameTime;
@@ -279,10 +342,25 @@ class LolRecorder extends EventEmitter {
     }
   }
 
+  /**
+   * The game that went quiet, back? The same player on the same champion in
+   * the same mode and map, its clock no earlier than the last poll's (with a
+   * little slack). A new game starts at the beginning of its clock.
+   */
+  sameGame(active, players, gameTime, stats) {
+    const me = str(active.riotId) || str(active.summonerName)
+      || str((active.riotIdGameName && active.riotIdTagLine) ? active.riotIdGameName + '#' + active.riotIdTagLine : '');
+    if (!me || me !== this.me) return false;
+    const mine = this.mePlayer(players);
+    if (!mine || str(mine.championName) !== this.champion) return false;
+    if (str(stats.gameMode) !== this.gameMode || str(stats.mapName) !== this.mapName) return false;
+    return gameTime >= this.lastGameTime - SAME_GAME_SLACK_SEC;
+  }
+
   /** Build the record the grader expects, then hand it over. */
   finish(reason) {
     if (!this.live) return;
-    const record = this.toRecord();
+    const record = this.toRecord(reason);
     this.log(`[lol] game finished (${reason}), ${this.events.length} events recorded`);
     this.reset();
     this.emit('status', { running: true, watching: true, recording: false, game: 'lol' });
@@ -296,7 +374,7 @@ class LolRecorder extends EventEmitter {
    * measured". A zero here would grade as a failure, which is the specific way
    * this kind of code lies.
    */
-  toRecord() {
+  toRecord(endedBy) {
     const mineDeaths = this.events.filter((e) =>
       str(e.EventName) === 'ChampionKill' && str(e.VictimName) === this.me);
 
@@ -331,6 +409,10 @@ class LolRecorder extends EventEmitter {
       // Kept so a first real game can be inspected when a field name turns out
       // to be wrong for the current patch.
       recordedWith: { poll: POLL_MS, endpoint: `https://${HOST}:${PORT}` },
+      // How it ended: 'game-end' (GameEnd seen), 'client-gone' (quiet past
+      // the grace), 'stop' (stopped while quiet) or 'replaced' (a new game
+      // began while it was quiet). Only the first two may open its review.
+      endedBy: typeof endedBy === 'string' ? endedBy : null,
     };
   }
 }
@@ -353,4 +435,4 @@ function wallAt(timeline, gameTime) {
   return from.wall + (t - from.t) * 1000;
 }
 
-module.exports = { LolRecorder, probe, wallAt, POLL_MS, MARK_10, MARK_15, TIMELINE_MAX };
+module.exports = { LolRecorder, probe, wallAt, POLL_MS, MARK_10, MARK_15, TIMELINE_MAX, GONE_STRIKES, RECONNECT_GRACE_MS };

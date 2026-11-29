@@ -174,7 +174,30 @@ class ReviewStore {
     this.root = root;
     this.year = (opts && opts.year) || null;
     this.yearExtra = (opts && typeof opts.yearExtra === 'function') ? opts.yearExtra : null;
+    // A MATCH THE PLAYER DELETED IS NEVER SAVED AGAIN (9.2.3): the ids deleted
+    // this session (bury), which save() and saveClip() refuse.
+    this.gone = new Set();
   }
+
+  /*
+   * A MATCH THE PLAYER DELETED STAYS DELETED (9.2.3). A Valorant review's job
+   * went on after the delete (a part stopped live, a match painted from the
+   * screen before Riot's record came), and its later link try saved it again,
+   * whole, its row and its year row with it; a League game deleted while its
+   * clips were cut was saved back by them. So an id the player deleted is
+   * buried for the session (index.js deleteMatch buries it as the delete
+   * begins, removeMatch once it all went), and nothing writes it again:
+   * save() answers null and saveClip() 0, whichever path asks, a job's
+   * repaint, a backfill's upgrade or its take back, Ask Coach's fill. Only
+   * the player's delete buries; a review folded away (a match that resumed,
+   * a stop, a backfill taken back) is not, and ids are never made twice.
+   */
+  /** Bury an id: nothing saves it again this session. */
+  bury(id) { if (ID_RE.test(String(id || ''))) this.gone.add(id); }
+  /** Unbury it: a delete that did not take (held), whose match stays listed. */
+  unbury(id) { this.gone.delete(id); }
+  /** Whether the player deleted this id this session. */
+  buried(id) { return this.gone.has(id); }
 
   /** The year record told of a save (by id, so a save again replaces): never a throw out of a save. */
   recordYear(id, game, at, review) {
@@ -253,6 +276,11 @@ class ReviewStore {
    */
   save({ id, game, at, review, frames }) {
     if (!ID_RE.test(String(id || ''))) throw new Error(`bad review id: ${id}`);
+    // Deleted by the player (bury above): never written again.
+    if (this.gone.has(id)) {
+      console.log(`[reviews] ${id} was deleted by the player, not saved again`);
+      return null;
+    }
     this.ensure();
     const when = at || Date.now();
     writeJson(path.join(this.root, `${id}.json`), { id, game, at: when, review });
@@ -346,6 +374,15 @@ class ReviewStore {
    * never counts a match that was deleted. The cap's trim is trim() above,
    * and removeRetired's is a game Occlara no longer coaches, which never had
    * a row; `skipIndex` is that one's.
+   *
+   * Returns whether its file and its folder are both off the disk (9.2.2):
+   * a file another program has open (a clip in a player, our poster ffmpeg)
+   * can keep part of the folder there, and true then would be a lie. The row
+   * and the year row go either way, as they always did, for the callers that
+   * fold a review away (a match that resumed, a stop); what stays is a folder
+   * no review owns, which the cap and Clear clips take whole. Deleting a whole
+   * match on the player's word is removeMatch() below, which never leaves
+   * half a match behind and calls it deleted.
    */
   remove(id, skipIndex = false) {
     if (!this.trim(id)) return false;
@@ -353,6 +390,52 @@ class ReviewStore {
       writeJson(path.join(this.root, 'index.json'), this.index().filter((r) => r.id !== id));
       if (this.year) { try { this.year.drop(id); } catch (e) { console.warn('[reviews] the year record:', e && e.message); } }
     }
+    return !fs.existsSync(path.join(this.root, `${id}.json`)) && !fs.existsSync(path.join(this.root, id));
+  }
+
+  /**
+   * A WHOLE MATCH DELETED BY THE PLAYER (index.js deleteMatch, 9.2.2), all of
+   * it or the review stays. Its clips go first, one by one with their posters
+   * (removeClipFile); then its folder (frames and the rest); and only once both
+   * are off the disk its own file, its library row and its year row. A file
+   * that will not go yet (on Windows, a clip open in another program, or our
+   * poster ffmpeg reading it: index.js lets go of that first and tries again)
+   * stops it there: the review stays listed with its file and row, and each
+   * clip that did go is said deleted by the player (markClipDeleted), so its
+   * page reads "You deleted its clip." and never a clip simply gone. True only
+   * when every file of the match is off the disk.
+   */
+  removeMatch(id) {
+    if (!ID_RE.test(String(id || ''))) return false;
+    const dir = path.join(this.root, id);
+    const file = path.join(this.root, `${id}.json`);
+    const had = this.clipsOf(id).map((c) => c.name);
+    for (const name of had) this.removeClipFile(id, name);
+    const stays = () => {
+      const left = new Set(this.clipsOf(id).map((c) => c.name));
+      // A review file held for writing too is not marked; the clip then reads as gone, never a throw out of the delete.
+      for (const name of had) {
+        if (left.has(name)) continue;
+        try { this.markClipDeleted(id, name); } catch (e) { console.warn(`[reviews] ${id} could not be told ${name} went: ${e && (e.code || e.message)}`); }
+      }
+      return false;
+    };
+    if (this.clipsOf(id).length) return stays();
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {
+      console.warn(`[reviews] ${id}'s folder could not be deleted yet: ${e && (e.code || e.message)}`);
+    }
+    if (fs.existsSync(dir)) return stays();
+    try { fs.rmSync(file, { force: true }); } catch (e) {
+      console.warn(`[reviews] ${id} could not be deleted yet: ${e && (e.code || e.message)}`);
+    }
+    // Its own file held (9.2.3): the clips and the folder went, and the
+    // clips are said deleted by the player as on the other two paths, never
+    // a clip simply gone from a match that was kept.
+    if (fs.existsSync(file)) return stays();
+    writeJson(path.join(this.root, 'index.json'), this.index().filter((r) => r.id !== id));
+    if (this.year) { try { this.year.drop(id); } catch (e) { console.warn('[reviews] the year record:', e && e.message); } }
+    // Gone, all of it: nothing saves it again this session (bury above).
+    this.gone.add(id);
     return true;
   }
 
@@ -416,6 +499,8 @@ class ReviewStore {
   saveClip(id, name, bytes) {
     const file = this.clipFile(id, name);
     if (!file || !bytes || !bytes.length) return 0;
+    // A match the player deleted: no clip makes its folder again (bury above).
+    if (this.gone.has(id)) return 0;
     const dir = path.dirname(file);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
     const tmp = `${file}.tmp`;
@@ -613,9 +698,21 @@ class ReviewStore {
    * went say they were cleared for space, never a review silently stripped.
    * `out`, when given: `out.left`, how many would not go, and `out.held`,
    * [{ id, names }], which, for index.js to let go of and try again.
+   *
+   * BUT NEVER FOR GOOD (9.2.2). A clip another program keeps open (an old
+   * clip opened in a player from Explorer) held the cap at that review for as
+   * long as it stayed open, and the folder grew past the limit. `stuck(id,
+   * name)`, when given, says a held clip is held for good: index.js marks one
+   * still held after a whole round of tries (about four seconds, our own
+   * ffmpeg stopped before each), never one held for a moment. The cap still
+   * tries to delete it first, but where every clip of a review that stayed is
+   * such a one, it moves on past that review instead of stopping, its bytes
+   * still counted as kept, and says so in `out.skipped` ([{ id, names }]);
+   * `out.left` and `out.held` name only the clips held for a moment.
    */
-  capClips(capBytes, flaggedNow, out) {
-    if (out) { out.left = 0; out.held = []; }
+  capClips(capBytes, flaggedNow, out, stuck) {
+    if (out) { out.left = 0; out.held = []; out.skipped = []; }
+    const forGood = typeof stuck === 'function' ? stuck : () => false;
     const cap = Number(capBytes);
     if (!Number.isFinite(cap) || cap < 0) return [];
     const u = this.clipUsage();
@@ -639,10 +736,15 @@ class ReviewStore {
       const went = going.filter((c) => !stays.has(c.name));
       total -= went.reduce((n, c) => n + c.bytes, 0);
       if (!left.length || (r.owned && went.length)) cleared.push(r.id);
-      if (left.length) {
-        if (out) { out.left += left.length; out.held.push({ id: r.id, names: left.map((c) => c.name) }); }
-        break;
+      if (!left.length) continue;
+      const brief = left.filter((c) => !forGood(r.id, c.name));
+      if (!brief.length) {
+        // Held for good, every one: passed over, never counted freed.
+        if (out) out.skipped.push({ id: r.id, names: left.map((c) => c.name) });
+        continue;
       }
+      if (out) { out.left += brief.length; out.held.push({ id: r.id, names: brief.map((c) => c.name) }); }
+      break;
     }
     return cleared;
   }
@@ -653,13 +755,27 @@ class ReviewStore {
    * would not go yet is told for the ones that did (that clip, on disk,
    * plays as ever) and is left out only when none went; clipUsage still
    * counts what stayed, for index.js to try again.
+   *
+   * `only` (9.2.2), when given: id -> the names of the clips to go (a Set or
+   * a list), the clips on disk when Clear clips was pressed. Any other clip
+   * stays, and a review it does not name is not touched or told: a clip cut
+   * after the press (a look landing while a held clip is tried again) is no
+   * clip the player asked to clear.
    */
-  clearClips(reason) {
+  clearClips(reason, only) {
     const why = reason === 'space' ? 'space' : 'cleared';
     const cleared = [];
     for (const r of this.clipUsage().byReview) {
-      const before = this.clipsOf(r.id).length;
-      if (this.dropClips(r, why).length < before) cleared.push(r.id);
+      let spare = null;
+      if (only) {
+        const names = only.get(r.id);
+        if (!names) continue;
+        const going = new Set(names);
+        spare = new Set(this.clipsOf(r.id).map((c) => c.name).filter((n) => !going.has(n)));
+      }
+      const before = this.clipsOf(r.id).filter((c) => !(spare && spare.has(c.name))).length;
+      if (!before) continue;
+      if (this.dropClips(r, why, spare).length < before) cleared.push(r.id);
     }
     return cleared;
   }
@@ -669,10 +785,17 @@ class ReviewStore {
    * owns, deleted whole. Returns the clips still on disk that were to go
    * ([{ name, bytes }]). The review is told once any of them went, so one
    * that lost some never reads as if nothing happened; a clip still there
-   * plays as ever (9.2.1). None went, it is not told.
+   * plays as ever (9.2.1). None went, it is not told. A clip in `spare` stays,
+   * and a folder no review owns that holds one loses only its other clips,
+   * never the folder whole (9.2.2).
    */
   dropClips(r, why, spare) {
     if (!r.owned) {
+      const keeps = !!spare && this.clipsOf(r.id).some((c) => spare.has(c.name));
+      if (keeps) {
+        for (const c of this.clipsOf(r.id)) if (!spare.has(c.name)) this.removeClipFile(r.id, c.name);
+        return this.clipsOf(r.id).filter((c) => !spare.has(c.name));
+      }
       try { fs.rmSync(path.join(this.root, r.id), { recursive: true, force: true }); } catch (e) {
         console.warn(`[clips] ${r.id}, a folder no review owns, could not be deleted yet: ${e && (e.code || e.message)}`);
       }

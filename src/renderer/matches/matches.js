@@ -1280,6 +1280,8 @@ const DELETE_ERRORS = {
   working: 'This review is still being written. Try again in a minute.',
   gone: 'This match was already deleted.',
   bad: 'This match could not be deleted.',
+  // Main deletes all of it or keeps the match (9.2.2, index.js deleteMatch).
+  held: 'Another program has a file of this match open, so it was kept. Close it and try again.',
 };
 let confirmFor = null;   // { m, back } the dialog is asking about
 

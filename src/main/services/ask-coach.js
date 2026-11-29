@@ -40,6 +40,8 @@ const Links = require('../../shared/chat-links');
 const { practiceSpelling } = require('../../shared/plain-text');
 const patternsOf = require('../../shared/patterns');
 const breakdownOf = require('../../shared/breakdown');
+// A saved card's round by today's rule for a death no enemy made (the review truth audit).
+const { savedOwnSide } = require('../../shared/valorant-verify');
 
 // Every review the breakdown counts (review-store.js MAX_REVIEWS), when a held
 // match's are left out of it.
@@ -493,6 +495,10 @@ class AskCoach {
     const card = e && Array.isArray(e.review.rounds) ? e.review.rounds.find((c) => c && c.n === rec.round) : null;
     if (!card || !card.riot) return { held: false, riot: null };
     const r = card.riot;
+    // A review saved before the review truth audit named the player's own
+    // agent as a fall's killer, "not traded" over it and the fall as the
+    // round's first death: read by today's rule (valorant-verify.js savedOwnSide).
+    const own = savedOwnSide(r, card.died);
     const site = /^[ABC]$/.test(String(r.plantSite || '')) ? r.plantSite : null;
     return {
       held: false,
@@ -501,10 +507,10 @@ class AskCoach {
         won: card.result === 'won' ? true : card.result === 'lost' ? false : null,
         died: !!card.died,
         sec: typeof r.sec === 'number' ? r.sec : null,
-        killer: r.killer || null,
+        killer: own.killer || null,
         weapon: r.weapon || null,
-        firstDeath: !!r.firstDeath,
-        traded: typeof r.traded === 'boolean' ? r.traded : null,
+        firstDeath: !!own.firstDeath,
+        traded: typeof own.traded === 'boolean' ? own.traded : null,
         alive: r.alive || null,
         plantSite: site,
         afterPlant: !!r.afterPlant,

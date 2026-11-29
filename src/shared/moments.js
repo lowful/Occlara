@@ -59,6 +59,11 @@ const { killIcon } = require('./kit-icons');
 // name them (9.1): "4K", and "Ace" only where Riot's feed shows five different
 // enemies (rating.js killsName, aceInFeed; verdict.js holds the same rule).
 const { killsName, aceInFeed } = require('./rating');
+// A review saved before the review truth audit (Nov 2026) counted the
+// player's own fall, satchel or a teammate they shot as a kill and the
+// round's first: its counts are read again from the feed, the rule every
+// reader of a saved card takes (valorant-verify.js savedOwnSide).
+const { savedOwnSide } = require('./valorant-verify');
 
 // A highlight needs this many kills in one round (2K, 3K, 4K or 5K); five
 // different enemies is an ace.
@@ -121,10 +126,14 @@ function goneWhy(review, name) {
   return r.clipsCleared && r.clipsCleared.reason === 'space' ? 'space' : r.clipsCleared ? 'cleared' : 'gone';
 }
 
-/** The player's own kills in a round, in seconds from its start, off Riot's kill feed. */
+/**
+ * The player's own kills in a round, in seconds from its start, off Riot's
+ * kill feed. Of an enemy only: the player dead to their own utility, or a
+ * teammate they killed, is no highlight kill (the review truth audit, Nov 2026).
+ */
 function killSecs(riot) {
   const feed = riot && Array.isArray(riot.feed) ? riot.feed : [];
-  return feed.filter((k) => k && k.by === 'me' && typeof k.ms === 'number' && Number.isFinite(k.ms))
+  return feed.filter((k) => k && k.by === 'me' && k.on !== 'me' && k.on !== 'mate' && typeof k.ms === 'number' && Number.isFinite(k.ms))
     .map((k) => Math.round(k.ms / 1000)).sort((a, b) => a - b);
 }
 
@@ -143,6 +152,38 @@ function mistakesAt(review, n) {
  */
 const withArticle = (w) => `${/^[aeiou]/i.test(String(w)) ? 'an' : 'a'} ${w}`;
 
+/**
+ * The player's death of a round in Riot's kill feed, and whether it was no
+ * enemy's (the review truth audit, Nov 2026): `by` 'self' for their own
+ * grenade, satchel or a fall, 'mate' for a teammate's, else null. The card's
+ * deathBy where it has one, else the feed's own entry, so a review saved
+ * before, its killer the player's own agent, is never titled "Killed by Raze".
+ */
+function ownDeathOf(riot) {
+  const feed = riot && Array.isArray(riot.feed) ? riot.feed : [];
+  const entry = feed.find((k) => k && k.on === 'me') || null;
+  const by = riot && (riot.deathBy === 'self' || riot.deathBy === 'mate') ? riot.deathBy
+    : entry && entry.by === 'me' ? 'self' : entry && entry.by === 'mate' ? 'mate' : null;
+  return { by, entry };
+}
+
+/**
+ * Whether the player was the round's first to die. A death to their own hand
+ * or a teammate's is no first death of a fight by today's rule (savedOwnSide
+ * gives it none), yet the player did fall first where the feed's own entry is
+ * its earliest, so the line says so from the feed, the same for a review saved
+ * before and one built today. A feed that cannot tell keeps the card's word.
+ * A death an enemy made is the round's first death as savedOwnSide counts it.
+ */
+function firstToDie(riot, died, own) {
+  if (!riot) return false;
+  if (!own.by) return !!(savedOwnSide(riot, died) || {}).firstDeath;
+  const feed = Array.isArray(riot.feed) ? riot.feed.filter((k) => k && typeof k === 'object') : [];
+  const timed = (k) => typeof k.ms === 'number' && Number.isFinite(k.ms);
+  if (!own.entry || !timed(own.entry) || !feed.every(timed)) return !!riot.firstDeath;
+  return feed.every((k) => k === own.entry || k.ms > own.entry.ms);
+}
+
 /** A Valorant review's deaths, one entry per round the player died in. */
 function valorantDeaths(saved, have, io, patternKeys) {
   const { id, review } = saved;
@@ -158,8 +199,11 @@ function valorantDeaths(saved, have, io, patternKeys) {
     const cause = f ? f.cause : null;
     const spoke = f && cause !== 'unclear';
     // The title: the look's cause, else Riot's facts, else the screen's.
+    const own = ownDeathOf(riot);
     let title;
     if (spoke) title = causeTitle(cause, 1);
+    else if (own.by === 'self') title = riot.deathSpike === true ? 'Died to the spike' : riot.weapon ? `Died to your own ${riot.weapon}` : 'Died to yourself';
+    else if (own.by === 'mate') title = riot.deathSpike === true ? 'Died to the spike' : 'Killed by a teammate';
     else if (riot && riot.killer) title = `Killed by ${riot.killer}${riot.weapon ? ` with ${withArticle(riot.weapon)}` : ''}`;
     else title = 'Died';
     // One plain line: what the look saw, else where and when.
@@ -167,8 +211,9 @@ function valorantDeaths(saved, have, io, patternKeys) {
     // Riot's place where the card holds it (8.7.10, one place for a death).
     const at = (riot && typeof riot.place === 'string' && riot.place) || c.spot;
     if (at) where.push(`at ${at}`);
-    if (riot && riot.firstDeath) where.push('first to die');
-    if (riot && riot.traded === false) where.push('nobody traded it');
+    if (firstToDie(riot, c.died, own)) where.push('first to die');
+    // A death to the player's own hand or a teammate's had no killer to trade.
+    if (riot && riot.traded === false && !own.by) where.push('nobody traded it');
     if (riot && riot.afterPlant) where.push('after the plant');
     // The look's own words are the model's: shown as the review shows them, no
     // semicolons and Practice spelt so (plain-text.js scrubText, 9.1).
@@ -185,7 +230,8 @@ function valorantDeaths(saved, have, io, patternKeys) {
       repeats, clip, clipGone, clipGoneText: clipGone ? GONE[clipGone] : null,
       // Riot's gun, or the killer's ability, as its bundled icon beside the
       // title ({ kind, file, label }), or null: never a path from free text.
-      killIcon: riot && riot.weapon ? killIcon(riot.weapon, riot.killer) : null,
+      // An ability that killed its own owner is of the owner's kit (the feed's ka).
+      killIcon: riot && riot.weapon ? killIcon(riot.weapon, riot.killer || (own.by && own.entry && own.entry.ka) || null) : null,
     });
   }
   return out;
@@ -217,11 +263,14 @@ function highlightClipOf(card, have, review, io, id) {
 function valorantHighlights(saved, have, io) {
   const { id, review } = saved;
   const playIo = io || { url: (i, name) => `${i}/${name}`, frames: () => null };
-  const cards = (Array.isArray(review.rounds) ? review.rounds : []).filter((c) => c && Number.isInteger(c.n) && c.riot);
+  const cards = (Array.isArray(review.rounds) ? review.rounds : []).filter((c) => c && Number.isInteger(c.n) && c.riot && typeof c.riot === 'object');
   const out = [];
   for (const c of cards) {
     const r = c.riot;
-    const kills = typeof r.kills === 'number' ? r.kills : 0;
+    // The kills and the round's first kill by today's rule (savedOwnSide), so
+    // a saved fall is no kill, its count agrees with the kill times below.
+    const counts = savedOwnSide(r, c.died);
+    const kills = typeof counts.kills === 'number' ? counts.kills : 0;
     // A clutch won where Riot's record says the player did not die (9.1, the
     // AI audit: Split round 12, left last against 3, killed, the spike going
     // off after, was titled 'Clutch, alone against 3'). The card's died is
@@ -236,7 +285,7 @@ function valorantHighlights(saved, have, io) {
     if (ace) parts.push('all five enemies');
     else if (kills >= MULTI_KILLS) parts.push(`${kills} kills in the round`);
     if (clutch && kills >= MULTI_KILLS) parts.push(`won it alone against ${clutch.vs === 1 ? 'one' : clutch.vs}`);
-    if (r.firstKill) parts.push('first kill of the round');
+    if (counts.firstKill) parts.push('first kill of the round');
     const secs = killSecs(r);
     if (secs.length) parts.push(`kills at ${secs.map((s) => `${s} s`).join(', ')}`);
     const { clip, clipGone } = highlightClipOf(c, have, review, playIo, id);
@@ -253,7 +302,7 @@ function valorantHighlights(saved, have, io) {
   }
   // The first kill of the round, two or more rounds running: one entry on the
   // streak's first round.
-  const openers = cards.filter((c) => c.riot.firstKill).map((c) => c.n).sort((a, b) => a - b);
+  const openers = cards.filter((c) => savedOwnSide(c.riot, c.died).firstKill).map((c) => c.n).sort((a, b) => a - b);
   let run = [];
   const streaks = [];
   for (const n of openers) {

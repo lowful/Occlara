@@ -109,6 +109,8 @@ function timelineOf(recs) {
     segments: timeline.segments(recs).map((s) => ({
       from: s.from, to: s.to, map: s.map, confirmed: s.confirmed,
       byModel: s.byModel, byLabel: s.byLabel, labels: s.labels,
+      // A stretch at the Range, no match, so the viewer counts matches alone.
+      range: !!s.range,
     })),
     // Every death, not just the ones the coach spoke about. The two differ by
     // design, since the engine caps review tips and then goes quiet, so the

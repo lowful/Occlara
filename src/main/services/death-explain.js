@@ -15,6 +15,7 @@
  */
 
 const { satOutCard } = require('../../shared/valorant-review');
+const { savedOwnSide } = require('../../shared/valorant-verify');
 
 const MAX_FRAMES = 5;
 const TEXT_MAX = 700;
@@ -33,9 +34,16 @@ function answerOf(data, at) {
 /** What is known of the death, without its pictures. */
 function factsOf(card) {
   const r = card.riot || {};
+  // Dead to their own hand or a teammate's: no enemy killed them (the review
+  // truth audit). A review saved before kept the player's own agent as the
+  // killer, "not traded" and the fall as the round's first death: read by
+  // today's rule, the card's deathBy or its feed's own entry (savedOwnSide).
+  const own = savedOwnSide(r, card.died) || {};
   return {
-    n: card.n, side: card.sideKey || null, sec: r.sec, killer: r.killer, weapon: r.weapon,
-    firstDeath: !!r.firstDeath, traded: r.traded, alive: r.alive,
+    n: card.n, side: card.sideKey || null, sec: r.sec, killer: own.deathBy ? null : r.killer, weapon: r.weapon,
+    firstDeath: !!own.firstDeath, traded: own.deathBy ? null : r.traded, alive: r.alive,
+    ...(own.deathBy ? { deathBy: own.deathBy } : {}),
+    ...(own.deathBy && r.deathSpike === true ? { deathSpike: true } : {}),
     planted: !!card.planted, afterPlant: !!r.afterPlant, spot: card.spot || null,
     ...(typeof r.place === 'string' ? { place: r.place } : {}),
     // The round before the death (the context audit, Nov 2026), as the card

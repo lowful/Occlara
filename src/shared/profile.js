@@ -249,7 +249,8 @@ function weaponFigure(entries, riotId) {
     for (const round of Array.isArray(r.rounds) ? r.rounds : []) {
       const feed = round && round.riot && Array.isArray(round.riot.feed) ? round.riot.feed : [];
       for (const k of feed) {
-        if (!k || k.by !== 'me' || typeof k.w !== 'string' || !guns().has(k.w.toLowerCase())) continue;
+        // A kill of an enemy only: a teammate the player shot is no kill of the gun's.
+        if (!k || k.by !== 'me' || k.on === 'me' || k.on === 'mate' || typeof k.w !== 'string' || !guns().has(k.w.toLowerCase())) continue;
         kills.set(k.w, (kills.get(k.w) || 0) + 1);
         total++;
         mine++;

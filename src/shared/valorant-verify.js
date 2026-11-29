@@ -208,6 +208,80 @@ function killFeedOf(feed, map) {
   });
 }
 
+/**
+ * Who killed the player when it was no enemy (the review truth audit, Nov
+ * 2026): 'self' (their own grenade, satchel or a fall) or 'mate' (a
+ * teammate's utility), else null. The server's word (riot-rounds.js
+ * deathBy), or the death's own entry in the round's feed where a server from
+ * before sent none, so the card never names the player's own agent or a
+ * teammate's as the killer.
+ */
+function deathByOf(rr) {
+  if (!rr || !rr.died) return null;
+  if (rr.deathBy === 'self' || rr.deathBy === 'mate') return rr.deathBy;
+  const feed = Array.isArray(rr.feed) ? rr.feed : [];
+  const own = feed.find((k) => k && k.on === 'me' && (typeof rr.deathMs !== 'number' || k.ms === rr.deathMs))
+    || feed.find((k) => k && k.on === 'me');
+  return own && own.by === 'me' ? 'self' : own && own.by === 'mate' ? 'mate' : null;
+}
+
+/**
+ * A ROUND'S COUNTS FROM A SERVER FROM BEFORE, RECOUNTED (the review truth
+ * audit, Nov 2026). A server before deathBy counted the player's own death
+ * by their own grenade as a kill and the round's first, and a teammate's
+ * molly as the round's first death, so its card said "1 kill" and "First
+ * kill of the round" beside "to your own Paint Shells". The round's feed has
+ * both ends of every kill by side, so where it holds a kill on one side, the
+ * three are counted from it: kills only where the server's count is every
+ * kill of the player's in the feed (an older count, never a newer server's,
+ * which already left them out), the first kill and death only from a feed
+ * whose every entry is timed and sided. Null where nothing is to recount.
+ */
+function ownSideRecount(rr) {
+  const feed = rr && Array.isArray(rr.feed) ? rr.feed.filter((k) => k && typeof k === 'object') : [];
+  const sideOf = (w) => (w === 'enemy' ? 'enemy' : w === 'me' || w === 'mate' ? 'ours' : null);
+  const sameSide = (k) => !!sideOf(k.by) && sideOf(k.by) === sideOf(k.on);
+  if (!feed.some(sameSide)) return null;
+  const out = {};
+  const mineAll = feed.filter((k) => k.by === 'me').length;
+  const mineFought = feed.filter((k) => k.by === 'me' && !sameSide(k)).length;
+  if (typeof rr.kills === 'number' && rr.kills === mineAll && mineAll !== mineFought) out.kills = mineFought;
+  if (feed.every((k) => sideOf(k.by) && sideOf(k.on) && typeof k.ms === 'number' && Number.isFinite(k.ms))) {
+    const opening = feed.slice().sort((a, b) => a.ms - b.ms).find((k) => !sameSide(k)) || null;
+    out.firstKill = !!(opening && opening.by === 'me');
+    out.firstDeath = !!(opening && opening.on === 'me');
+  }
+  return out;
+}
+
+/**
+ * A SAVED CARD'S ROUND, READ BY TODAY'S RULE (the review truth audit, Nov
+ * 2026). A review saved before deathBy keeps the player's own agent or a
+ * teammate's as the killer of a fall or a teammate's molly, "not traded"
+ * over it, and the old server's counts, which took the player's own death
+ * for a kill and the round's first. Where the card's riot record (its feed's
+ * own entry, deathByOf) shows no enemy killed the player, the killer and the
+ * trade are none, and the kills and the round's first kill and death are
+ * recounted from the feed (ownSideRecount), the same two rules reconcile
+ * lays over a new review. A card the feed shows nothing of keeps its values.
+ * riot: a card's riot; died: the card's own died. Null for no riot.
+ *   { deathBy, killer, traded, kills, firstKill, firstDeath }
+ */
+function savedOwnSide(riot, died) {
+  if (!riot || typeof riot !== 'object') return null;
+  // A card keeps its second (sec), never deathMs: the feed's entry on the player is the death.
+  const deathBy = deathByOf({ ...riot, died: !!died, deathMs: undefined });
+  const recount = ownSideRecount(riot) || {};
+  return {
+    deathBy,
+    killer: deathBy ? null : (riot.killer || null),
+    traded: !deathBy && typeof riot.traded === 'boolean' ? riot.traded : null,
+    kills: typeof recount.kills === 'number' ? recount.kills : typeof riot.kills === 'number' ? riot.kills : null,
+    firstKill: typeof recount.firstKill === 'boolean' ? recount.firstKill : !!riot.firstKill,
+    firstDeath: typeof recount.firstDeath === 'boolean' ? recount.firstDeath : !!riot.firstDeath,
+  };
+}
+
 /** One end of a plant, a defuse or an assist: { by, a } kept only as a side and a known agent. */
 function endKept(x) {
   if (!x || typeof x !== 'object' || !SIDES.has(x.by)) return null;
@@ -413,6 +487,8 @@ function reconcile(rounds, riot, opts) {
     // of what it read there is this death's.
     const screenDeath = filed && !lagged;
     const extras = recordExtras(rr, riot && riot.map);
+    const deathBy = deathByOf(rr);
+    const recount = ownSideRecount(rr) || {};
     if (r) {
       checks.watched++;
       if (r.died) checks.screenDeaths++;
@@ -467,20 +543,25 @@ function reconcile(rounds, riot, opts) {
       frames: r ? r.frames : 0,
       watched: !!r,
       verified: true,
-      kills: typeof rr.kills === 'number' ? rr.kills : null,
-      killerAgent: rr.killerAgent || null,
+      kills: typeof recount.kills === 'number' ? recount.kills : typeof rr.kills === 'number' ? rr.kills : null,
+      // An enemy's agent only: none where the player died to their own hand
+      // or a teammate's (deathBy, which says which).
+      killerAgent: deathBy ? null : (rr.killerAgent || null),
+      ...(deathBy ? { deathBy } : {}),
+      // Their own death to the spike (riot-rounds.js spike), so the card says so, not "to yourself".
+      ...(deathBy && rr.spike === true ? { deathSpike: true } : {}),
       weapon: weaponName(rr.weapon),
       // What the killer dealt the player this round (8.7, riot-rounds.js
       // killerDamageOf): whole numbers only, or null, for the killer card.
       killerDamage: rr.died ? damageOf(rr.killerDamage) : null,
-      firstDeath: !!rr.firstDeath,
-      firstKill: !!rr.firstKill,
+      firstDeath: typeof recount.firstDeath === 'boolean' ? recount.firstDeath : !!rr.firstDeath,
+      firstKill: typeof recount.firstKill === 'boolean' ? recount.firstKill : !!rr.firstKill,
       // From Riot's kill feed, null when the feed could not say (a record
       // fetched before the server parsed teamwork has none of these). The
       // server sends trades as 0 when it could not place a kill, which is not
       // a count, so it is only kept where the round's feed was read whole.
       feedKnown,
-      traded: typeof rr.traded === 'boolean' ? rr.traded : null,
+      traded: !deathBy && typeof rr.traded === 'boolean' ? rr.traded : null,
       trades: typeof rr.trades === 'number' && feedKnown !== false ? rr.trades : null,
       aliveAtDeath: rr.aliveAtDeath && typeof rr.aliveAtDeath.mates === 'number' ? rr.aliveAtDeath : null,
       clutch: rr.clutch && typeof rr.clutch.vs === 'number' ? rr.clutch : null,
@@ -576,4 +657,4 @@ function describe(checks) {
 }
 
 module.exports = { reconcile, describe, namedKiller, weaponName, agentName, killFeedOf, feedGun, NOT_A_WEAPON,
-  recordExtras, placeName, BUY_KINDS, screenLagged };
+  recordExtras, placeName, BUY_KINDS, screenLagged, deathByOf, ownSideRecount, savedOwnSide };

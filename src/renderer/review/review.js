@@ -3068,6 +3068,8 @@ const DELETE_SAID = {
   gone: 'This match was already deleted.',
   bad: 'This match could not be deleted.',
   failed: 'This match could not be deleted. Try again.',
+  // Main deletes all of it or keeps the match (9.2.2, index.js deleteMatch).
+  held: 'Another program has a file of this match open, so it was kept. Close it and try again.',
 };
 const DELETE_BODY = 'Its review, its clips and the frames kept of it are removed from this PC. This cannot be undone.';
 const DELETE_IMPORT = ' Your video file is kept, and the game it used is not given back.';

@@ -949,7 +949,12 @@ function show(id, opts) {
   apply({ reload });
   pushHistory();
   if (!win || win.isDestroyed()) return false;
-  if (o.reveal !== false) bringUp(o.focus !== false);
+  // SEALED, A PAGE ASKED FOR NEVER TAKES THE FOCUS: on Windows it would pull
+  // the window over the game (Ctrl+Shift+S, Valorant's crouch and walk with
+  // back, did, mid round). Asked from the tray's menu it is shown without
+  // the focus; the tray icon, the player's own click away from the game,
+  // still brings it to the front (reveal).
+  if (o.reveal !== false) bringUp(o.focus !== false && !nav.state().sealed);
   const v = views.get(id);
   if (alive(v) && o.focus !== false && o.reveal !== false) {
     const focusPage = () => {

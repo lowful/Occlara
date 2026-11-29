@@ -23,7 +23,7 @@ const deathChain = require('./death-chain');
 const grader = require('./grade');
 const { CLIP_RE, LOOK_AT } = require('./clips');
 const { roleOf } = require('./agent-roles');
-const { weaponName } = require('./valorant-verify');
+const { weaponName, savedOwnSide } = require('./valorant-verify');
 const { FIGHTS, CHANGES, CAUSES, recordCause } = require('./death-causes');
 const icons = require('./valorant-icons');
 const { killIcon } = require('./kit-icons');
@@ -769,6 +769,19 @@ function recordOnCard(r, agent) {
   return out;
 }
 
+/**
+ * Who killed the player, as the death line ends: the enemy's agent and gun,
+ * or, where Riot's feed has the player dead to their own hand or a teammate's
+ * (valorant-verify.js deathBy, the review truth audit of Nov 2026), that,
+ * never their own agent or a teammate's named as the killer.
+ */
+function killerWords(r) {
+  if ((r.deathBy === 'self' || r.deathBy === 'mate') && r.deathSpike === true) return ', to the spike';
+  if (r.deathBy === 'self') return r.weapon ? `, to your own ${r.weapon}` : ', to yourself';
+  if (r.deathBy === 'mate') return `, to a teammate${r.weapon ? ` with ${withArticle(r.weapon)}` : ''}`;
+  return r.killerAgent ? `, to ${r.killerAgent}${r.weapon ? ` with ${withArticle(r.weapon)}` : ''}` : '';
+}
+
 /** The facts line under a round, computed, never written by the model. */
 function roundFacts(r, opts) {
   const facts = [];
@@ -786,7 +799,7 @@ function roundFacts(r, opts) {
       const place = r.riotSpot || r.deathSpot;
       let line = place ? `Died at ${place}` : 'Died';
       if (r.deathSec !== null && r.deathSec !== undefined) line += `${place ? ',' : ''} ${r.deathSec}s in`;
-      if (r.killerAgent) line += `, to ${r.killerAgent}${r.weapon ? ` with ${withArticle(r.weapon)}` : ''}`;
+      line += killerWords(r);
       facts.push(line);
     }
     if (r.planted) facts.push(r.plantSpot ? `Spike planted at ${r.plantSpot}` : 'Spike planted');
@@ -798,7 +811,7 @@ function roundFacts(r, opts) {
       const place = r.riotSpot || r.deathSpot;
       let line = place ? `Died at ${place}` : 'Died';
       if (r.deathSec !== null && r.deathSec !== undefined) line += `${place ? ',' : ''} ${r.deathSec}s in`;
-      if (r.killerAgent) line += `, to ${r.killerAgent}${r.weapon ? ` with ${withArticle(r.weapon)}` : ''}`;
+      line += killerWords(r);
       facts.push(line);
       if (r.firstDeath) facts.push('First death of the round');
       if (r.aliveAtDeath) facts.push(`${r.aliveAtDeath.mates} against ${r.aliveAtDeath.enemies} when you died`);
@@ -919,6 +932,9 @@ function build(input) {
       sec: typeof r.deathSec === 'number' ? r.deathSec : null,
       killer: r.killerAgent || null,
       weapon: r.weapon || null,
+      // Dead to their own hand ('self') or a teammate's ('mate'), only then.
+      ...(r.deathBy === 'self' || r.deathBy === 'mate' ? { deathBy: r.deathBy } : {}),
+      ...((r.deathBy === 'self' || r.deathBy === 'mate') && r.deathSpike === true ? { deathSpike: true } : {}),
       // What the killer dealt the player this round (8.7, the killer card),
       // only where Riot's record had it, so a card saved before keeps its keys.
       ...(r.killerDamage && typeof r.killerDamage.damage === 'number' ? { damage: { ...r.killerDamage } } : {}),
@@ -1000,11 +1016,22 @@ function build(input) {
   const deaths = seen.filter((r) => r.died).length;
   const decided = seen.filter((r) => r.result);
   const isVerified = rounds.some((r) => r.verified);
+  // WHERE A DEATH'S PLACE CAME FROM, SAID PER REVIEW (the review truth audit,
+  // Nov 2026). Since 8.8 Riot's record places a death (riotSpot) and the card
+  // shows that place (deathPlace), the screen's only where Riot has none, yet
+  // every linked review said its places were read off the screen. So: the
+  // line as before where every place shown is the screen's, the rounds the
+  // screen placed where Riot placed the rest, and nothing where none is.
+  const placeLine = placeLineOf(rounds.filter((r) => r.verified && deathPlace(r))
+    .map((r) => ({ n: r.n, riot: typeof r.riotSpot === 'string' && !!r.riotSpot })));
+  // A match the coach never watched has Riot's places where its record has
+  // them (8.8), so "no death locations" is said only where none is placed.
+  const riotPlaced = rounds.some((r) => r.verified && r.died && typeof r.riotSpot === 'string' && r.riotSpot);
   const refused = riotOnly
-    ? ['The coach did not watch this match, so it has no death locations, no ultimate reads and no look at '
+    ? [`The coach did not watch this match, so it has ${riotPlaced ? '' : RIOT_ONLY_PLACES}no ultimate reads and no look at `
       + 'your deaths. Record your next match for the full review.']
     : isVerified
-      ? ["Where you died is read off the screen, not taken from Riot's record, so a death's place can be misread."]
+      ? placeLine
       : ['Kills, damage and who won each fight are not printed on the HUD in a way the coach can read, '
         + 'so a round card says what was seen, not how the duel went.'];
   // STOPPED PARTWAY, SAID ONLY WHERE IT IS TRUE. From the screen alone a match
@@ -1032,10 +1059,14 @@ function build(input) {
     // NOTHING SEEN ON SCREEN, never "no coach's read" (8.3.1): the page calls
     // each round's why the coach's read, and the narrative Riot's record is
     // sent writes one for a round lost to a death, watched or not.
+    // Riot's record places a death in them too (8.8): "no death location"
+    // only where none of their deaths has a place, the rest said as it is.
+    const unseenDeaths = rounds.filter((r) => r.watched === false && r.died);
+    const unseenHas = unseenHasOf(unseenDeaths.length, unseenDeaths.filter((r) => deathPlace(r)).length, unseen.length === 1);
     refused.push(`${stoppedEarly ? 'Coaching was stopped before the match ended. ' : ''}`
       + `${overTooSoon ? `The coach thought the match was over at ${team} to ${enemy}, and it went on. ` : ''}`
       + `Riot's record fills in ${spans(unseen)}, which the coach did not watch, `
-      + `so ${unseen.length === 1 ? 'that round has' : 'those rounds have'} ${UNSEEN_HAS}`);
+      + `so ${unseen.length === 1 ? 'that round has' : 'those rounds have'} ${unseenHas}`);
   }
   if (!riotOnly && !tracker && !isVerified) {
     // 'later' (8.2.1): the watch ended the match on a score only swiftplay
@@ -1196,17 +1227,20 @@ function riotOnlyNote(grade, riotOnly) {
  *   recorded                         its clutch line, "one against 1" until 8.2,
  *       and a look Riot's record calls a risky spot with no escape shown as
  *       that cause, its one round's miss with it (recordCausesSaved, 8.9.6)
+ *   either                           a death no enemy made, saved before
+ *       deathBy, with no killer, no trade and its counts from the feed
+ *       (ownSideInTodaysWords, the review truth audit)
  *
  * A review built today comes back with the same content.
  */
 function served(review) {
   if (!review || review.kind !== 'valorant') return withRating(review);
   if (review.source === 'riot') {
-    return withRating(withView(withCompsLine(weaponsInTodaysWords(withoutEconomy({ ...review, insights: insights.asFacts(review.insights),
-      grade: grader.riotWords(review.grade) })))));
+    return withRating(withView(withCompsLine(ownSideInTodaysWords(weaponsInTodaysWords(placeNotesInTodaysWords(withoutEconomy({ ...review, insights: insights.asFacts(review.insights),
+      grade: grader.riotWords(review.grade) })))))));
   }
   const out = recordCausesSaved(review.insights ? { ...review, insights: insights.inTodaysWords(review.insights) } : review);
-  return withRating(withView(withCompsLine(weaponsInTodaysWords(aboutNotesInTodaysWords(withoutEconomy(out))))));
+  return withRating(withView(withCompsLine(ownSideInTodaysWords(weaponsInTodaysWords(placeNotesInTodaysWords(aboutNotesInTodaysWords(withoutEconomy(out))))))));
 }
 
 /*
@@ -1532,6 +1566,68 @@ function weaponsInTodaysWords(review) {
 }
 
 /*
+ * A DEATH NO ENEMY MADE, ON A REVIEW SAVED BEFORE, IN TODAY'S WORDS (the
+ * review truth audit, Nov 2026). A server before deathBy took the player's own
+ * fall, satchel or grenade, and a teammate they shot, for their kill and the
+ * round's first, and named their own agent or a teammate's as the killer with
+ * "Not traded" under it, so the card said "Died at A Main, 12s in, to Raze
+ * with a Blast Pack", "First kill of the round" and "2 kills" beside one kill
+ * time. Shown, each card's Riot facts are read by the rule every other reader
+ * of a saved card takes (valorant-verify.js savedOwnSide), and its fact lines,
+ * the page's chips, say what roundFacts says of them today: the death to their
+ * own hand or a teammate's (killerWords), no trade, the kills and the round's
+ * first kill and death as counted. So the page, its hero and the share image
+ * (verdict.js reads the served review) agree with Moments, Ask Coach and the
+ * chains. A card whose feed holds no such kill is the very card, and on disk
+ * every card stays as it was saved.
+ */
+function ownSideInTodaysWords(review) {
+  if (!review || !Array.isArray(review.rounds)) return review;
+  let changed = false;
+  const rounds = review.rounds.map((c) => {
+    const r = c && typeof c === 'object' && c.riot && typeof c.riot === 'object' ? c.riot : null;
+    if (!r) return c;
+    const own = savedOwnSide(r, c.died);
+    const deathBy = c.died && own.deathBy && r.deathBy !== own.deathBy ? own.deathBy : null;
+    const was = { killer: r.killer || null, traded: typeof r.traded === 'boolean' ? r.traded : null,
+      kills: typeof r.kills === 'number' ? r.kills : null, firstKill: !!r.firstKill, firstDeath: !!r.firstDeath };
+    const now = { killer: own.killer, traded: own.traded, kills: own.kills, firstKill: own.firstKill, firstDeath: own.firstDeath };
+    if (!deathBy && Object.keys(was).every((k) => was[k] === now[k])) return c;
+    changed = true;
+    const riot = { ...r, ...now, ...(deathBy ? { deathBy } : {}) };
+    if (!Array.isArray(c.facts)) return { ...c, riot };
+    let facts = c.facts.slice();
+    // The death line: the killer's words go for today's (killerWords).
+    if (c.died && own.deathBy && was.killer) {
+      facts = facts.map((f) => {
+        if (typeof f !== 'string' || !DIED_RE.test(f)) return f;
+        const k = f.lastIndexOf(`, to ${was.killer}`);
+        const rest = k < 0 ? null : f.slice(k + `, to ${was.killer}`.length);
+        if (rest === null || (rest && !rest.startsWith(' with '))) return f;
+        return f.slice(0, k) + killerWords({ deathBy: own.deathBy, weapon: r.weapon || null, deathSpike: r.deathSpike === true });
+      });
+    }
+    // No trade over a death no enemy made.
+    if (now.traded === null && was.traded !== null) facts = facts.filter((f) => !(FACT_EXACT.has(f) && ['traded', 'untraded'].includes(FACT_EXACT.get(f).kind)));
+    if (!now.firstDeath && was.firstDeath) facts = facts.filter((f) => f !== 'First death of the round');
+    if (now.firstDeath && !was.firstDeath && !satOutCard(c) && !facts.includes('First death of the round')) {
+      const at = facts.findIndex((f) => typeof f === 'string' && DIED_RE.test(f));
+      if (at >= 0) facts.splice(at + 1, 0, 'First death of the round');
+    }
+    if (now.kills !== was.kills && typeof now.kills === 'number') {
+      facts = facts.flatMap((f) => (typeof f === 'string' && KILLS_RE.test(f) ? (now.kills > 0 ? [plural(now.kills, 'kill')] : []) : [f]));
+    }
+    if (!now.firstKill && was.firstKill) facts = facts.filter((f) => f !== 'First kill of the round');
+    if (now.firstKill && !was.firstKill && !facts.includes('First kill of the round')) {
+      const at = facts.findIndex((f) => typeof f === 'string' && KILLS_RE.test(f));
+      if (at >= 0) facts.splice(at + 1, 0, 'First kill of the round');
+    }
+    return { ...c, riot, facts };
+  });
+  return changed ? { ...review, rounds } : review;
+}
+
+/*
  * WHAT A REVIEW SAVED BEFORE 8.3.1 SAYS ABOUT THE COACH'S NOTES, in today's
  * words. Its cards showed the notes, and two of its sentences are about them:
  * "Riot contradicts one of the coach's reads, so it is hidden" and "those
@@ -1541,7 +1637,62 @@ function weaponsInTodaysWords(review) {
  * rounds the narrative had written a line for. Shown, never on disk.
  */
 const UNSEEN_HAS = 'no death location and nothing seen on screen.';
+// The same rounds where Riot's record places their deaths (the review truth audit, Nov 2026).
+const UNSEEN_RIOT_PLACED = "nothing seen on screen, and where you died in them is Riot's record of it.";
+const UNSEEN_RIOT_PLACED_ONE = "nothing seen on screen, and where you died in it is Riot's record of it.";
+const UNSEEN_SOME_PLACED = "nothing seen on screen, and a death's place only where Riot's record has one.";
 const UNSEEN_HAD = "no location or coach's read.";
+/** The end of the unwatched rounds' line, by how many of their deaths have a place; `one` for a single round ("in it"). */
+function unseenHasOf(deaths, placed, one) {
+  return !deaths || !placed ? UNSEEN_HAS : placed === deaths ? (one ? UNSEEN_RIOT_PLACED_ONE : UNSEEN_RIOT_PLACED) : UNSEEN_SOME_PLACED;
+}
+/*
+ * WHERE A DEATH'S PLACE CAME FROM, SAID PER REVIEW (the review truth audit,
+ * Nov 2026), from the placed deaths as { n, riot }: the screen line as it
+ * always was where every place shown is the screen's, the rounds the screen
+ * placed where Riot placed the rest, and nothing where Riot placed them all
+ * or none has a place. build() says it of a new review and served() of a
+ * saved one, from its cards, so the two always agree.
+ */
+const SCREEN_PLACE_LINE = "Where you died is read off the screen, not taken from Riot's record, so a death's place can be misread.";
+function placeLineOf(placed) {
+  const screen = placed.filter((p) => !p.riot);
+  if (!screen.length) return [];
+  if (screen.length === placed.length) return [SCREEN_PLACE_LINE];
+  return [`Where you died is Riot's record of it, except in ${listRounds(screen)}, where Riot's place for the death could not be read: `
+    + 'there it is read off the screen, so that place can be misread.'];
+}
+const RIOT_ONLY_PLACES = 'no death locations, ';
+/*
+ * A SAVED REVIEW'S PLACE NOTES IN TODAY'S WORDS (the review truth audit, Nov
+ * 2026). Every linked review saved before said its places were read off the
+ * screen while its cards showed Riot's, and the unwatched rounds and a Riot
+ * only review said they had no death location over Riot's places. Each is
+ * said again from the saved cards (spot, the place shown, and riot.place,
+ * Riot's), the way build() says it now. A card saved before Riot's place was
+ * kept on it (8.8) has none, so its review keeps the line it had. Shown,
+ * never on disk.
+ */
+function placeNotesInTodaysWords(review) {
+  const said = Array.isArray(review.refused) ? review.refused : null;
+  const cards = Array.isArray(review.rounds) ? review.rounds.filter((c) => c && typeof c === 'object') : [];
+  if (!said || !cards.length) return review;
+  const riotPlace = (c) => !!(c.riot && typeof c.riot.place === 'string' && c.riot.place);
+  const refused = [];
+  for (const t of said) {
+    if (t === SCREEN_PLACE_LINE) {
+      refused.push(...placeLineOf(cards.filter((c) => c.verified && c.died && typeof c.spot === 'string' && c.spot)
+        .map((c) => ({ n: c.n, riot: riotPlace(c) }))));
+    } else if (typeof t === 'string' && t.endsWith(UNSEEN_HAS)) {
+      const unseen = cards.filter((c) => c.watched === false && c.died);
+      refused.push(t.slice(0, -UNSEEN_HAS.length) + unseenHasOf(unseen.length, unseen.filter(riotPlace).length, t.includes('so that round has ')));
+    } else if (typeof t === 'string' && review.source === 'riot' && t.includes(RIOT_ONLY_PLACES) && cards.some((c) => c.died && riotPlace(c))) {
+      refused.push(t.replace(RIOT_ONLY_PLACES, ''));
+    } else refused.push(t);
+  }
+  const changed = refused.length !== said.length || refused.some((t, i) => t !== said[i]);
+  return changed ? { ...review, refused } : review;
+}
 const HIDDEN_READS = / Riot contradicts (?:one|\d+) of the coach's reads, so (?:it is|they are) hidden\./;
 
 function aboutNotesInTodaysWords(review) {
@@ -1681,6 +1832,11 @@ function requestBody({ rounds, context, endedBy, tips, notes, riot, recurring })
       // Riot's exact facts, when the match has been checked against them.
       ...(r.verified ? {
         verified: true, sec: r.deathSec, killer: r.killerAgent, weapon: r.weapon,
+        // Dead to their own hand or a teammate's (the review truth audit, Nov
+        // 2026), for the server's killer gates: a death no enemy made, never
+        // one whose killer is unknown. Only then, so every other round is as before.
+        ...(r.died && (r.deathBy === 'self' || r.deathBy === 'mate') ? { deathBy: r.deathBy } : {}),
+        ...(r.died && r.deathBy && r.deathSpike === true ? { deathSpike: true } : {}),
         firstDeath: r.firstDeath, firstKill: r.firstKill, kills: r.kills,
         traded: typeof r.traded === 'boolean' ? r.traded : null,
         alive: r.aliveAtDeath || null,
