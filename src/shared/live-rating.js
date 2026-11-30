@@ -49,6 +49,8 @@ const HOLD_SEEN = 8;             // or this many sightings (1.6 s at five frames
 const MINE_SEEN = 2;             // the player's kill: the yellow seen on this many frames
 const END_HOLD_MS = 2500;        // the score moved: the round's last rows still count this long
 const OPEN_WAIT_MS = 25000;      // the ledger moved and nothing closed the round: closed unknown after this
+const TOL_LEN = 0.01;            // a block's length may wobble this much (a share of H)
+const TOL_RGB = 75;              // and the portrait's colour this much (the three summed)
 const ALLY_DOWN_MS = 1500;       // after a teammate's death row, no yellow kill is the player's this long
 const SIDE_CAP = 5;              // deaths a side can have in a round (a revive's second death is dropped)
 const BLIND_ROUNDS = 2;          // rounds closed with no kill feed row seen: not reading the feed
@@ -61,22 +63,6 @@ const STALE_MS = 5000;           // unseen a whole row's life (a long stall, fra
 const UNSEEN_FRAMES = 3;         // (rows live by when last seen, not first, and a stall with no frame read ages nothing)
 const LINE_MAX = 60;             // points kept on the small line
 
-/**
- * The last move as shown (100 scale): the difference of the two numbers the
- * badge shows, before and after it (Display.ratingMove, as the review's
- * rounds and replay take it), so 6.04 to 6.36 reads 60 to 64 with "+4",
- * never the event's own +0.32 rounded to "+3". Up and down follow the move
- * shown, so "0" is neither. (The engine rounds its values and moves to the
- * tenth today, so the two agree; this holds if that ever changes.)
- * @param {{ value: number, delta: number, label: string|null }} e  the player's last labelled event
- */
-function moveOf(e) {
-  const shownMove = Number.isFinite(e.value) && Number.isFinite(e.delta) ? rating.Display.ratingMove(e.value, e.value - e.delta) : '';
-  const delta = shownMove || rating.signed(e.delta);
-  const way = rating.Display.moveWay(delta);
-  return { delta, up: way === 'up', down: way === 'down', label: e.label };
-}
-
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const int = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
 
@@ -84,6 +70,14 @@ const int = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
 function clockLeft(c) {
   const m = typeof c === 'string' ? /^(\d):([0-5]\d)$/.exec(c.trim()) : null;
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+
+/** The same kill feed row in two frames: the same sides, the victim's block and portrait alike. */
+function sameRow(a, b) {
+  if (!a || !b || a.killer !== b.killer || a.victim !== b.victim) return false;
+  if (!a.sig || !b.sig) return false;
+  if (Math.abs(a.sig.v - b.sig.v) > TOL_LEN) return false;
+  return Math.abs(a.sig.r - b.sig.r) + Math.abs(a.sig.g - b.sig.g) + Math.abs(a.sig.b - b.sig.b) <= TOL_RGB;
 }
 
 /*
@@ -426,14 +420,14 @@ function createLiveRating(opts) {
     }
   }
 
-  /** What a window may show: the number (shown on the 100 scale), its tier, the last move and its label, the line. */
+  /** What a window may show: the number, its tier, the last move and its label, the line. */
   function view() {
     const value = r.value();
     return {
       value,
-      shown: rating.Display.rating(value),
+      shown: value.toFixed(1),
       tier: rating.tierOf(value),
-      last: last ? moveOf(last) : null,
+      last: last ? { delta: rating.signed(last.delta), up: last.delta > 0, down: last.delta < 0, label: last.label } : null,
       line: line.slice(),
     };
   }
@@ -455,4 +449,4 @@ function createLiveRating(opts) {
   };
 }
 
-module.exports = { createLiveRating, clockLeft, moveOf, MATCH_ROW_MS, HOLD_ROW_MS, END_HOLD_MS, OPEN_WAIT_MS };
+module.exports = { createLiveRating, clockLeft, sameRow, MATCH_ROW_MS, HOLD_ROW_MS, END_HOLD_MS, OPEN_WAIT_MS };

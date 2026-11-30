@@ -97,11 +97,8 @@ function render() {
     segEl.className = 'seg unsure';
     segEl.title = 'The location names on screen were not enough to identify the map.';
   } else {
-    // Counted over the matches alone: a warm up at the Range before one Haven
-    // match made it "Haven (2 of 2)", as if a second map had been played.
-    const matches = segments.filter((s) => s.map && !s.range);
-    const n = matches.length;
-    segEl.textContent = seg.map + (!seg.range && n > 1 ? ` (${matches.indexOf(seg) + 1} of ${n})` : '');
+    const n = segments.filter((s) => s.map).length;
+    segEl.textContent = seg.map + (n > 1 ? ` (${segments.indexOf(seg) + 1} of ${n})` : '');
     segEl.className = 'seg' + (seg.confirmed ? '' : ' unsure');
     segEl.title = seg.confirmed
       ? `Confirmed: the AI read ${seg.byModel} and the ${seg.labels} location names on screen also fingerprint ${seg.byLabel}.`
@@ -342,7 +339,6 @@ const askSend = $('ask-send');
 // frame's file rather than its place on the scrubber, which is not the same in
 // one match as in its whole session (8.2).
 let conversations = {};          // "session:frame" -> [{ role, content }]
-let seals = 0;                   // how often the seal has come on over this window (dropConversations)
 const convKey = (i) => `${sessionId}:${(records[i] && records[i].frame) || i}`;
 
 function paintConversation() {
@@ -353,19 +349,6 @@ function paintConversation() {
   askLog.scrollTop = askLog.scrollHeight;
 }
 
-/**
- * THE SEAL COMES ON (9.2.3, ailog-window.js setSealed): a match is being
- * played, or one a stop may have left being played, and nothing that coaches
- * stays on the screen then. Every conversation goes, under every frame, the
- * one on screen at once, and none comes back when the seal lifts. The frames
- * and what was read off them stay, as a finished session's always have.
- */
-function dropConversations() {
-  seals += 1;
-  conversations = {};
-  paintConversation();
-}
-
 async function ask(question) {
   const q = String(question || '').trim();
   if (!q || askSend.disabled) return;
@@ -373,9 +356,8 @@ async function ask(question) {
   const key = convKey(at);
   const from = sessionId;                           // and the session it belongs to
   const within = scope;                             // and the one match on screen, if that is all
-  const before = seals;                             // the seal coming on meanwhile empties what this is kept in
-  const keep = (role, content) => { (conversations[key] = conversations[key] || []).push({ role, content }); };
-  keep('user', q);
+  conversations[key] = conversations[key] || [];
+  conversations[key].push({ role: 'user', content: q });
   askInput.value = '';
   askSend.disabled = true;
   paintConversation();
@@ -396,12 +378,11 @@ async function ask(question) {
       history: conversations[key].slice(0, -1),
     });
     const reply = res && res.reply;
-    // Main answers no question once a match has begun (askAboutFrame), and an
-    // answer that crossed the seal coming on is not painted after it either.
-    if (!reply) keep('error', (res && res.error) || 'No answer came back.');
-    else if (before === seals) keep('assistant', reply);
+    conversations[key].push(reply
+      ? { role: 'assistant', content: reply }
+      : { role: 'error', content: (res && res.error) || 'No answer came back.' });
   } catch (e) {
-    keep('error', 'Could not reach the coach.');
+    conversations[key].push({ role: 'error', content: 'Could not reach the coach.' });
   } finally {
     askSend.disabled = false;
     if (key === convKey(idx)) paintConversation();
@@ -533,8 +514,6 @@ function load(fetchLog, opts) {
   return Promise.resolve().then(fetchLog).then((log) => {
     if (mine !== loads) return;
     picker.disabled = false;
-    // safeHandle's answer to a throw in main is no empty log (after 9.2.2).
-    if (log && log.ok === false) throw new Error(log.error || 'the AI log could not be read');
     if (scope && (!log || log.gone)) { paintClosed(goneText(log)); return; }
     if (scope && log.sealed) { paintClosed(SEALED_TEXT); return; }
     // WHOLE SESSION IS STRICT (8.2), as one match is: the session this match
@@ -560,9 +539,8 @@ function load(fetchLog, opts) {
     if (!records.length) {
       $('main').hidden = true;
       $('empty').hidden = false;
-      paintNone(mine);
-      // The coach says nothing in a match since 8.0: what it saw alone.
-      $('subtitle').textContent = 'what the coach saw';
+      $('empty').textContent = 'No AI log yet. Start a coaching session (with the AI log enabled in Settings) and the frames the coach reads will show up here to review.';
+      $('subtitle').textContent = 'what the coach saw and said';
       return;
     }
     $('empty').hidden = true;
@@ -601,29 +579,8 @@ function load(fetchLog, opts) {
     $('main').hidden = true;
     $('empty').hidden = false;
     $('empty').textContent = 'Could not load the AI log.';
-    $('subtitle').textContent = 'what the coach saw';   // it stood on "Loading frames..."
     console.error('[ailog] load failed', err);
   });
-}
-
-/*
- * NOTHING LOGGED YET: how a log comes, in the app's words, Start and a match.
- * The log has been locked on since 8.9, so no switch in Settings is named. And
- * in the game's: a League game writes nothing to the log and its screen is
- * never read, so there it says the log is for Valorant, in the sense of
- * Settings' AI log row ("In League of Legends this does nothing: ..."), and
- * promises nothing. Until the game is known it says only what is true in both.
- */
-const NONE = 'No AI log yet.';
-const NONE_WHY = {
-  valorant: 'Press Start and play a match, and the frames Occlara reads show up here to review.',
-  lol: "The AI log is for Valorant matches. In League of Legends it does nothing: its review is built from the game's own record.",
-};
-async function paintNone(mine) {
-  $('empty').textContent = NONE;
-  let cfg = null;
-  try { cfg = await window.occlara.getConfig(); } catch { /* the game Occlara opens on */ }
-  if (mine === loads) $('empty').textContent = `${NONE} ${cfg && cfg.game === 'lol' ? NONE_WHY.lol : NONE_WHY.valorant}`;
 }
 
 /** A whole session, by its folder name, or the newest. */
@@ -701,7 +658,7 @@ function paintClosed(text) {
   $('main').hidden = true;
   $('empty').hidden = false;
   $('empty').textContent = text;
-  $('subtitle').textContent = 'what the coach saw';
+  $('subtitle').textContent = 'what the coach saw and said';
 }
 
 picker.addEventListener('change', () => loadSession(picker.value));
@@ -843,9 +800,6 @@ else loadSession(requestedSession());
 
 document.getElementById('death-prev').addEventListener('click', () => stepDeath(-1));
 document.getElementById('death-next').addEventListener('click', () => stepDeath(1));
-
-// The coach's answers go as a match begins (9.2.3).
-if (window.occlara.onSeal) window.occlara.onSeal(dropConversations);
 
 // An already open window is told to move, since the hash was read once above:
 // to a session, or to one match of one when a review's eye is pressed, at

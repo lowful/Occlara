@@ -5,8 +5,7 @@ const path = require('path');
 const registry = require('./registry');
 const store = require('../services/store');
 const C = require('../../shared/channels');
-const { pageOf, createNav, createMotion, createHistory } = require('../../shared/shell-nav');
-const { holdOwnSize } = require('./web-guard');
+const { pageOf, createNav, createMotion } = require('../../shared/shell-nav');
 
 /**
  * THE ONE WINDOW (8.1).
@@ -38,7 +37,7 @@ const { holdOwnSize } = require('./web-guard');
  * recorded, a review still being built or a League game's death clips still
  * being cut. Kept open, the window stays as it was. A
  * quit already under way (before-quit: the tray's Quit, Settings', an update's
- * Restart to update) and Windows ending its session let it close for real.
+ * Restart now) and Windows ending its session let it close for real.
  * Ctrl+Shift+M still hides it to the corner mark.
  *
  * Not always on top and in the taskbar, unlike the panel it replaces: it sits
@@ -77,8 +76,7 @@ const { holdOwnSize } = require('./web-guard');
  */
 
 // The shell lays itself out at these sizes (shell.css): change both together.
-// TOP NAVIGATION (Progress v3): no sidebar, a bar across the top, 56px since
-// Orbit (27 Nov 2026).
+// TOP NAVIGATION (Progress v3): no sidebar, a 64px bar across the top.
 //
 // THE ACCOUNT MENU FLOATS OVER THE PAGE (8.9.1). A page's view paints over the
 // shell's document, so the menu the avatar opens, which hangs below the bar,
@@ -92,7 +90,7 @@ const { holdOwnSize } = require('./web-guard');
 // it by keyboard and says what was chosen (MENU_ACT), which the shell carries
 // out on its own rows (PUSH_MENU_ACT), seal locks and all.
 const SIDEBAR_W = 0;
-const TOP_H = 56;
+const TOP_H = 64;
 const MENU_MAX = 640;      // the most the view may be, either way, whatever the shell asks
 let menuView = null;
 let menuOpen = false;
@@ -124,21 +122,14 @@ const MIN_H = 640;
 // to paint it, and only the page's own left margin.
 const STAGE_PX = 1;
 // A page view's ground, and its see-through state while a page is on its way
-// under it. #060510 is --bg (theme.css).
-const GROUND = '#060510';
+// under it. #07080C is --bg (theme.css).
+const GROUND = '#07080C';
 const CLEAR = '#00000000';
 
 let win = null;
 const views = new Map();   // page id -> WebContentsView
 let nav = createNav();
-// THE HISTORY (9.1, the owner's item 7, shell-nav.js createHistory): every
-// page show() takes the player to, so the mouse's side buttons go back and
-// forward through them. index.js names a review's entry by its id (key),
-// says which entries can still be gone back to (ok) and makes the step (ask).
-let hist = createHistory();
-let historyHooks = { key: null, ok: null, ask: null };
 let held = false;          // the seal is the one a stop mid match left
-let words = null;          // what the sealed screen says in place of its ordinary words (setSealed)
 let quitting = false;      // the app is quitting: closing the window closes it
 let maximizeOnShow = false;
 let onChange = null;       // index.js: the corner mark and the tray follow the window
@@ -228,17 +219,10 @@ function create(opts) {
   const deferShow = !!(opts && opts.deferShow);
   const b = savedBounds() || { width: DEFAULT_W, height: DEFAULT_H };
   // A window made again opens on Home, and KEEPS THE SEAL: made mid match by a
-  // page asked for, it showed that page until the next check sealed it. What
-  // the sealed screen says (words) stays as it was too.
-  const was = { sealed: nav.state().sealed, held, rec: nav.state().rec };
+  // page asked for, it showed that page until the next check sealed it.
+  const was = { sealed: nav.state().sealed, held };
   nav = createNav();
-  // A window made again starts its history on the page it opens on.
-  hist = createHistory();
-  hist.visit({ page: nav.state().page, key: null });
   if (was.sealed) nav.seal(true);
-  // And the Recording view (9.1): a window made again while recording
-  // between matches opens on it, as the one it replaced showed it.
-  if (was.rec) nav.recording(true);
   held = was.sealed && was.held;
   // Left maximised last time, it comes back maximised. Not here: maximize()
   // shows a window, and a deferred one would appear behind the splash.
@@ -252,7 +236,7 @@ function create(opts) {
     minWidth: MIN_W,
     minHeight: MIN_H,
     frame: false,
-    backgroundColor: '#060510',   // is --bg (theme.css)
+    backgroundColor: '#07080C',   // is --bg (theme.css)
     show: false,
     title: 'Occlara',
     webPreferences: {
@@ -265,8 +249,6 @@ function create(opts) {
   win = self;
   // Made again while sealed, it is out of the recording from its first frame.
   protect(nav.state().sealed);
-  // The pages are laid under the bar by its own pixels: it is never zoomed.
-  holdOwnSize(self.webContents, { keys: app.isPackaged });
   self.loadFile(path.join(__dirname, '../../renderer/shell/index.html'));
   self.once('ready-to-show', () => { if (!deferShow && win === self) bringUp(true); });
   // The account menu's view is made once the shell has loaded, hidden, so its
@@ -315,15 +297,6 @@ function create(opts) {
   self.on('session-end', () => {
     quitting = true;
     if (onEnd) { try { onEnd(); } catch (e) { console.warn('[main-window] session end hook:', e.message); } }
-  });
-  // THE MOUSE'S SIDE BUTTONS, as Windows sends them to the window (9.1):
-  // WM_APPCOMMAND browser-backward and browser-forward. index.js decides,
-  // the seal first; a page's own mouse buttons 3 and 4 come by HISTORY_GO,
-  // and the one press heard both ways is taken once (createHistoryGate).
-  self.on('app-command', (_e, cmd) => {
-    if (cmd !== 'browser-backward' && cmd !== 'browser-forward') return;
-    if (typeof historyHooks.ask !== 'function') return;
-    try { historyHooks.ask(cmd === 'browser-backward' ? 'back' : 'forward', 'app'); } catch (err) { console.warn('[main-window] history:', err.message); }
   });
   self.on('show', () => changed('show'));
   self.on('hide', () => changed('hide'));
@@ -440,12 +413,7 @@ function ensureView(id) {
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
-      // Chromium's sandbox for a page that plays media another account chose
-      // (shell-nav.js PAGES `sandbox: true`, the Duos page alone, 9.2.3): a
-      // bug in its demuxer or a decoder then stays inside the sandbox. Every
-      // other page loads only our own files and keeps it off
-      // (ui-rules-ipc.md, "Locks on the app itself").
-      sandbox: p.sandbox === true,
+      sandbox: false,
       preload: path.join(__dirname, '../../preload', p.preload),
     },
   });
@@ -516,8 +484,6 @@ function ensureMenu() {
     loaded = true;
   }
   v.__occlaraLoaded = () => loaded;
-  // Its rectangle is the bar's pixels too.
-  holdOwnSize(wc, { keys: app.isPackaged });
   wc.loadFile(path.join(__dirname, '../../renderer/menu/index.html'));
   registry.register('menu', v);
   return v;
@@ -882,15 +848,11 @@ if (ipcMain && typeof ipcMain.on === 'function') {
       closeMenu({ refocus: !!m.refocus });
     }
   });
-  // F6 (9.2.3), from the page on screen or the shell alone: the keyboard to the other (paneKey).
-  ipcMain.on(C.SHELL_FOCUS, (e) => {
-    try { paneKey(e && e.sender); } catch (err) { console.warn('[main-window] pane key:', err.message); }
-  });
 }
 
 function state() {
   const s = nav.state();
-  return { ...s, held: s.sealed && held, words: s.sealed ? words : null, maximized: !!(win && !win.isDestroyed() && win.isMaximized()) };
+  return { ...s, held: s.sealed && held, maximized: !!(win && !win.isDestroyed() && win.isMaximized()) };
 }
 
 let lastShown = null;
@@ -939,8 +901,6 @@ function pageReady(id, sender) {
  * @param opts.focus   false to bring the window up without taking focus
  * @param opts.reveal  false to change the page without touching the window
  * @param opts.reload  true to load the page again (Ask Coach on another match)
- * @param opts.history true for a step through the history (index.js navHistory),
- *   which moves along it rather than adding a visit
  */
 function show(id, opts) {
   const o = opts || {};
@@ -950,7 +910,6 @@ function show(id, opts) {
   // not to come forward, it is made out of sight.
   if (!win || win.isDestroyed()) create({ deferShow: o.reveal === false });
   nav.go(id);
-  if (!o.history) hist.visit({ page: id, key: keyOf(id) });
   let reload = false;
   if (o.reload) {
     const v = views.get(id);
@@ -963,14 +922,8 @@ function show(id, opts) {
     }
   }
   apply({ reload });
-  pushHistory();
   if (!win || win.isDestroyed()) return false;
-  // SEALED, A PAGE ASKED FOR NEVER TAKES THE FOCUS: on Windows it would pull
-  // the window over the game (Ctrl+Shift+S, Valorant's crouch and walk with
-  // back, did, mid round). Asked from the tray's menu it is shown without
-  // the focus; the tray icon, the player's own click away from the game,
-  // still brings it to the front (reveal).
-  if (o.reveal !== false) bringUp(o.focus !== false && !nav.state().sealed);
+  if (o.reveal !== false) bringUp(o.focus !== false);
   const v = views.get(id);
   if (alive(v) && o.focus !== false && o.reveal !== false) {
     const focusPage = () => {
@@ -985,98 +938,21 @@ function show(id, opts) {
   return true;
 }
 
-/**
- * @param opts.held   the seal a stop mid match left: the sidebar stays open
- * @param opts.words  what the sealed screen says where its ordinary words would
- *   be false (index.js sealWords): 'looking', 'unread', 'rest', 'unkept', or none.
- *   They change nothing of the seal, so alone they only tell the shell.
- */
+/** @param opts.held  the seal a stop mid match left: the sidebar stays open */
 function setSealed(on, opts) {
   const h = !!on && !!(opts && opts.held);
-  const w = on && opts && typeof opts.words === 'string' ? opts.words : null;
   protect(!!on);
   shutMenuForSeal(!!on);
   // Wrapped goes in this tick, its page closed: nothing of it mid match.
   if (on) closeWrapped({ refocus: false });
-  if (nav.state().sealed === !!on && held === h) {
-    if (words !== w) { words = w; push(); }
-    return;
-  }
+  if (nav.state().sealed === !!on && held === h) return;
   held = h;
-  words = w;
   nav.seal(!!on);
   // Sealed, the toast goes in this tick, with the pages; lifted, the ones
   // that waited come.
   if (on) withdrawToast();
   apply();
   if (!on) pumpToast();
-}
-
-/**
- * THE RECORDING VIEW (9.1, shell-nav.js createNav): Start takes the window to
- * the Recording screen at once, in its waiting state, without a seal: no match
- * is in progress, so the links stay open and any page opened (show) takes its
- * place. Off again when recording stops. The window is not brought forward: a
- * Start from the hotkey or the tray mid game changes the page and nothing else.
- */
-function setRecordingView(on) {
-  if (!!nav.state().rec === !!on) return;
-  nav.recording(!!on);
-  apply();
-  handKeyboard(!!on);
-}
-
-/**
- * THE KEYBOARD FOLLOWS THE RECORDING VIEW (9.1). Start pressed on Home left
- * the focus in Home's view, now hidden: Tab walked controls nobody could see
- * and Stop could not be reached without the mouse. Up, the shell takes it
- * (its screen takes it from there, shell.js paintNav); down, the page under
- * it. Only in a window already in front: focusing web contents focuses its
- * window on Windows, and a Start from the hotkey or the tray mid game must
- * never pull the app over the game.
- */
-function handKeyboard(on) {
-  try {
-    if (!win || win.isDestroyed() || !win.isFocused()) return;
-    const s = nav.state();
-    if (s.sealed) return;
-    const page = on ? null : views.get(s.shown);
-    if (alive(page)) page.webContents.focus();
-    else if (win.webContents && typeof win.webContents.focus === 'function') win.webContents.focus();
-  } catch { /* gone */ }
-}
-
-/**
- * F6, THE PANE KEY (9.2.3, ui.md "Top navigation"). A page has the keyboard
- * after every show(), and Tab only ever wraps inside its own view (Electron
- * hands a WebContentsView's Tab past its last control back to its first), so
- * nothing gave a keyboard player the bar's links, Start or the account menu
- * again. F6 in a page or in the bar asks here (page-motion.js paneKey,
- * SHELL_FOCUS): from the page on screen the bar takes the keyboard and is told
- * to put it on a link (PUSH_SHELL_FOCUS); from the bar the page on screen
- * takes it back. Only in a window already in front, as handKeyboard: focusing
- * web contents pulls a window over the game on Windows. Never to or from a
- * page while sealed or on the Recording view (none is shown then), never
- * under Wrapped, which holds the whole window, and from no other sender.
- * Answers who took the keyboard, 'bar' or 'page', or null.
- */
-function paneKey(sender) {
-  const w = get();
-  if (!w || !sender || !w.isFocused()) return null;
-  if (alive(wrappedView) && wrappedView.getVisible()) return null;
-  const s = nav.state();
-  const page = s.shown && !s.sealed && !s.rec ? views.get(s.shown) : null;
-  if (!alive(page)) return null;
-  if (sender === page.webContents) {
-    w.webContents.focus();
-    registry.sendTo('main', C.PUSH_SHELL_FOCUS, {});
-    return 'bar';
-  }
-  if (sender === w.webContents) {
-    page.webContents.focus();
-    return 'page';
-  }
-  return null;
 }
 
 /**
@@ -1106,52 +982,6 @@ function protect(on) {
 }
 
 function current() { return nav.state(); }
-
-// ── The history (9.1, the owner's item 7) ───────────────────────────────────
-function keyOf(id) {
-  if (typeof historyHooks.key !== 'function') return null;
-  try { const k = historyHooks.key(id); return k === undefined ? null : k; } catch { return null; }
-}
-function okOf() {
-  const ok = historyHooks.ok;
-  return typeof ok === 'function' ? (e) => { try { return !!ok(e); } catch { return false; } } : null;
-}
-/**
- * { back, forward, backTo, forwardTo, backLabel, forwardLabel, at, length }:
- * whether a step either way has an entry left to land on (one index.js says
- * is still there), and the page it would land on and its name ("Matches").
- */
-function historyState() {
-  const s = hist.state(okOf());
-  const label = (id) => { const p = id ? pageOf(id) : null; return p ? p.label : null; };
-  return { ...s, backLabel: label(s.backTo), forwardLabel: label(s.forwardTo) };
-}
-/** One step (dir < 0 back): the entry landed on, or null. The caller shows it with show(page, { history: true }). */
-function historyStep(dir) {
-  return hist.step(dir, okOf());
-}
-/** The entry the player is on. */
-function historyCurrent() { return hist.current(); }
-/** Entries taken out (a review deleted): pred({ page, key }) names them. */
-function historyDrop(pred) {
-  const moved = hist.drop(pred);
-  if (moved) pushHistory();
-  return moved;
-}
-/** index.js: { key(pageId) -> key | null, ok(entry) -> bool, ask(dir, from) }. */
-function setHistoryHooks(h) {
-  historyHooks = { key: h && typeof h.key === 'function' ? h.key : null, ok: h && typeof h.ok === 'function' ? h.ok : null,
-    ask: h && typeof h.ask === 'function' ? h.ask : null };
-}
-let lastHistory = '';
-/** The shell and every page told what the history allows now, only when it changed (PUSH_HISTORY). */
-function pushHistory() {
-  const s = historyState();
-  const key = JSON.stringify(s);
-  if (key === lastHistory) return;
-  lastHistory = key;
-  registry.broadcast(C.PUSH_HISTORY, s);
-}
 
 /**
  * What the shell is told, the same shape PUSH_SHELL carries. The shell asks
@@ -1232,8 +1062,7 @@ function pageViews() { return new Map(views); }
 function motionState() { return { ...motion.state(), staged, reloading: [...reloading] }; }
 
 module.exports = {
-  create, get, reveal, show, setSealed, setRecordingView, current, shellState, minimize, hide, close, toggleMaximize, isHidden, toggleHidden,
-  historyState, historyStep, historyCurrent, historyDrop, setHistoryHooks, pushHistory,
+  create, get, reveal, show, setSealed, current, shellState, minimize, hide, close, toggleMaximize, isHidden, toggleHidden,
   onWindowChange, onSessionEnd, onCloseAsk, pageReady, pageViews, motionState, SIDEBAR_W, TOP_H, setDrawer, menuState, STAGE_PX,
   toast, toastState, onToastClick,
   openWrapped, closeWrapped, wrappedState,

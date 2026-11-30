@@ -27,7 +27,7 @@ function stat(label, value, note) {
   return box;
 }
 
-function paintScores(s, durationSec) {
+function paintScores(s) {
   const host = $('r-scores');
   host.replaceChildren();
   const kda = [s.kills, s.deaths, s.assists].every((v) => v !== null && v !== undefined)
@@ -36,11 +36,8 @@ function paintScores(s, durationSec) {
   host.append(stat('CS', s.cs));
   // Only shown when the recorder actually caught the ten minute mark. A game
   // that ended before 10:00, or a recorder started late, has no value here and
-  // must not show a zero. Which of the two it was is said (9.2.3): a game that
-  // ran past 10:00 with none was not measured there (started late, or away
-  // across the mark: lol-recorder.js MARK_SLACK_SEC), never "not reached".
-  const past10 = typeof durationSec === 'number' && durationSec >= 600;
-  host.append(stat('CS at 10:00', s.csAt10, s.csAt10 === null ? (past10 ? 'not measured' : 'not reached') : ''));
+  // must not show a zero.
+  host.append(stat('CS at 10:00', s.csAt10, s.csAt10 === null ? 'not reached' : ''));
   host.append(stat('Ward score', s.ward));
 }
 
@@ -56,14 +53,9 @@ function paintObjectives(o) {
     const row = el('div', 'obj-row');
     row.append(el('span', 'obj-name', name));
     const score = el('span', 'obj-score');
-    // Null is not measured (lol-review.js objectives, 9.2.3): "--", as every
-    // number here without one is, never "0 to 0" or "null to null".
-    if ([forUs, against].some((v) => v === null || v === undefined)) score.append(el('b', '', '--'));
-    else {
-      const a = el('b', forUs >= against ? 'good' : '', String(forUs));
-      const b = el('b', against > forUs ? 'bad' : '', String(against));
-      score.append(a, el('span', 'obj-sep', ' to '), b);
-    }
+    const a = el('b', forUs >= against ? 'good' : '', String(forUs));
+    const b = el('b', against > forUs ? 'bad' : '', String(against));
+    score.append(a, el('span', 'obj-sep', ' to '), b);
     row.append(score);
     host.append(row);
   }
@@ -73,10 +65,7 @@ function paintObjectives(o) {
  * YOUR DEATHS, a League game's (8.3): each by the game's clock, the clip of it
  * from the recording on this PC where the game was recorded, and the one fact
  * the record gives about it (lol-review.js deathList). Hidden when the player
- * did not die, when the game's list of kills cannot say which deaths were
- * theirs (9.2.3: a game name they share, names it could not match; the line
- * over it says why), or when the review was saved before there was a list. A
- * death beside one that may have been an ally's has no fact.
+ * did not die, or the review was saved before there was a list.
  *
  * Drawn as a Valorant review draws its rounds (8.3.1): one list, a death with
  * its clip a row with the clip beside its fact, and one with nothing but its
@@ -100,12 +89,9 @@ function paintLolDeaths(r) {
     if (d.clipUrl) {
       const moment = el('div', 'v-moment');
       const side = el('div', 'v-media');
-      const pic = clipPicture(d.clipPoster);
-      const player = window.ClipPlayer.create({
-        url: d.clipUrl, poster: pic.poster, label: `The clip of death ${d.n}`, frames: d.clipFrames, death: d.clipDeath,
-      });
-      markArt(player, pic);
-      side.append(player.el);
+      side.append(window.ClipPlayer.create({
+        url: d.clipUrl, label: `The clip of death ${d.n}`, frames: d.clipFrames, death: d.clipDeath,
+      }).el);
       const advice = el('div', 'v-advice');
       if (fact) advice.append(fact);
       moment.append(side, advice);
@@ -144,18 +130,13 @@ function paintSkills(r) {
   host.replaceChildren();
   const note = $('r-skills-note');
 
-  // A game is compared with the games of its own mode (9.2.3, lol-grader.js
-  // historyOf), so a mode other than the Rift says which: "your last 4 ARAM
-  // games". A review saved before has no gamesMode, its count every mode's.
-  const id = typeof r.gamesMode === 'string' ? r.gamesMode.trim().toUpperCase() : '';
-  const other = id && id !== 'CLASSIC' ? lolModeName(id) : '';
   if (!r.scored.length) {
     note.textContent = r.gamesRecorded < 3
-      ? `This is game ${r.gamesRecorded + 1}${other ? ` of ${other}` : ''}. After three the coach can compare you against your own average, and this fills in.`
+      ? `This is game ${r.gamesRecorded + 1}. After three the coach can compare you against your own average, and this fills in.`
       : 'Nothing in this game carried the data to compare.';
     return;
   }
-  note.textContent = `Compared against your last ${r.gamesRecorded} ${other ? `${other} ` : ''}games.`;
+  note.textContent = `Compared against your last ${r.gamesRecorded} games.`;
 
   for (const s of r.scored) {
     const row = el('div', 'skill-row ' + s.verdict);
@@ -202,21 +183,14 @@ function paintValorant(r, verdict) {
   // measured, grade.js). AS THE SHARE IMAGE DRAWS IT (8.8): the agent's icon
   // in its tile, no VERDICT word, and the standout where the reason was.
   paintVerdictIcon($('v-icon'), verdict);
-  // ORBIT: the hero sits on the ground, no map behind it; the agent floats
-  // at its right instead (the same bundled portrait as the icon).
-  paintVerdictArt($('v-art'), null);
-  paintVerdictAgent($('v-agent'), verdict);
-  // 9.1: the match's best highlight, where its clip was kept, in the agent's place.
-  paintHighlight(r);
+  paintVerdictArt($('v-art'), g.map);
   $('v-grade').replaceChildren(verdict ? verdictGrade(verdict) : notGraded(
     r.grade && typeof r.grade.score !== 'number' ? 'Not enough measured to grade this match' : 'Not graded'));
   $('v-grade').hidden = false;
   paintVerdictStat($('v-stat'), verdict);
-  paintMedals(r, null);
   $('v-verdict').classList.toggle('graded', !!verdict);
   const resultEl = $('v-result');
-  // Sentence case (Orbit): "Victory", never shouted.
-  resultEl.textContent = g.result ? g.result : 'Match review';
+  resultEl.textContent = g.result ? g.result.toUpperCase() : 'MATCH REVIEW';
   resultEl.className = 'v-result' + (g.result === 'Victory' ? ' win' : g.result === 'Defeat' ? ' loss' : '');
   const score = String(g.score || '').split('-');
   $('v-score').textContent = score.length === 2 ? `${score[0]} : ${score[1]}` : '';
@@ -259,14 +233,12 @@ function paintValorant(r, verdict) {
   // The match's biggest repeat, counted over every death's chain (Nov 2026,
   // insights.js chainCounts via served()), under the coach's read.
   const repeat = summary && r.context && r.context.chains && typeof r.context.chains.main === 'string' ? r.context.chains.main : null;
-  // A round the read names ("round 13", "rounds 4 and 7") goes to its row (Nov 2026, shared/chat-links.js).
-  const named = summary ? roundsOfPage(r) : [];
-  $('v-summary').replaceChildren(...lines.map((line) => linkedLine(line, 'v-summary-line', named)),
-    ...(repeat ? [linkedLine(repeat, 'v-summary-line v-chain-main', named)] : []));
+  $('v-summary').replaceChildren(...lines.map((line) => el('li', 'v-summary-line', line)),
+    ...(repeat ? [el('li', 'v-summary-line v-chain-main', repeat)] : []));
   // A focus with no read above it: no empty line between the heading and it.
   $('v-summary').hidden = !lines.length;
   $('v-focus-wrap').hidden = !r.focus;
-  paintFixLine($('v-focus'), r.focus || '');
+  $('v-focus').textContent = r.focus || '';
   // PRACTISE THIS (the Practice page): the review's top mistake, its drills
   // on the Practice page, opened on it. Valorant's alone. The mistake the
   // focus is about when the server named it (`focusKey`, Nov 2026) and the
@@ -275,19 +247,19 @@ function paintValorant(r, verdict) {
     const listed = r.kind === 'valorant' && r.insights && Array.isArray(r.insights.mistakes)
       ? r.insights.mistakes.filter((m) => m && typeof m.key === 'string' && m.key) : [];
     const top = (typeof r.focusKey === 'string' && r.focusKey && listed.find((m) => m.key === r.focusKey)) || listed[0] || null;
-    let practice = $('v-focus-wrap').querySelector('.v-practice');
-    if (!practice) {
-      practice = el('button', 'btn btn-link sm v-practice', 'Practice this');
-      practice.type = 'button';
-      practice.addEventListener('click', () => {
-        if (practice.dataset.key) window.occlara.openPractice(practice.dataset.key, practice.dataset.title || null);
+    let practise = $('v-focus-wrap').querySelector('.v-practise');
+    if (!practise) {
+      practise = el('button', 'btn btn-link sm v-practise', 'Practise this');
+      practise.type = 'button';
+      practise.addEventListener('click', () => {
+        if (practise.dataset.key) window.occlara.openPractice(practise.dataset.key, practise.dataset.title || null);
       });
-      $('v-focus').after(practice);
+      $('v-focus').after(practise);
     }
     const can = !!top && typeof window.occlara.openPractice === 'function';
-    practice.hidden = !can;
-    practice.dataset.key = can ? top.key : '';
-    practice.dataset.title = can && typeof top.title === 'string' ? top.title : '';
+    practise.hidden = !can;
+    practise.dataset.key = can ? top.key : '';
+    practise.dataset.title = can && typeof top.title === 'string' ? top.title : '';
   }
   // Last match's result on its top mistake comes with the progress, after.
   $('v-focus-was').hidden = true;
@@ -300,16 +272,7 @@ function paintValorant(r, verdict) {
   paintStudy(r);
   // The match rating (rating-view.js), as main served it: its swings open
   // their round's row, the clip in it where one was kept.
-  // Since 9.1 its replay shows each event's moment where one was kept
-  // (mediaOf), over the match's map where none was.
-  if (window.RatingView) {
-    const art = g.map && typeof window.occlara.mapArt === 'function' ? window.occlara.mapArt(g.map) : null;
-    const best = () => {
-      const c = current && current.id === r.id ? bestHighlight(current) : null;
-      return c ? { clip: c.highlight.clipUrl, at: null, cap: `${highlightTitle(c)}, your best highlight` } : null;
-    };
-    window.RatingView.paint(r.ratingView || null, { goRound, mediaOf, art, best });
-  }
+  if (window.RatingView) window.RatingView.paint(r.ratingView || null, { goRound });
 
   const refused = Array.isArray(r.refused) ? r.refused : [];
   $('v-refused-wrap').hidden = !refused.length;
@@ -322,93 +285,22 @@ function paintValorant(r, verdict) {
 }
 
 /*
- * THE VERDICT'S GRADE (8.7; one score, no letter since 9.1): the number out
- * of 100 in its band's tone from GradeView, the one grade colour rule, its
- * name "Grade" beside it with what it measures on hover, PROVISIONAL when the
- * grade is. Each part keeps a class of its own (.vd-name, .vd-score) for the
+ * THE VERDICT'S GRADE (8.7): the letter in its tone from GradeView, the one
+ * grade colour rule, and the number out of 100 beside it, PROVISIONAL over the
+ * number when the grade is. Both are the grade's own, as verdict.js passed
+ * them. Each part keeps a class of its own (.vd-letter, .vd-score) for the
  * reveal to find.
  */
 function verdictGrade(v) {
-  // ORBIT (27 Nov 2026): the number is the hero, at the left; beside it its
-  // name, "out of 100" and, once main has counted it, the change on the last
-  // match (.vd-delta, paintProgress).
   const box = el('div', 'vd-grade');
+  box.append(el('span', 'vd-letter ' + (window.GradeView.gradeTone({ score: v.score, letter: v.letter }) || 'none'), v.letter));
   const num = el('div', 'vd-num');
+  if (v.provisional) num.append(el('span', 'vd-prov', 'Provisional'));
   const line = el('div', 'vd-num-line');
-  line.append(el('span', 'vd-score ' + (window.GradeView.gradeTone({ score: v.score }) || ''), v.score));
+  line.append(el('span', 'vd-score', v.score), el('span', 'vd-out', '/100'));
   num.append(line);
-  const side = el('div', 'vd-side');
-  const name = el('span', 'vd-name', window.GradeView.GRADE_NAME);
-  name.title = window.GradeView.GRADE_TIP;
-  side.append(name);
-  if (v.provisional) side.append(el('span', 'vd-prov', 'Provisional'));
-  side.append(el('span', 'vd-out', 'out of 100'));
-  const delta = el('span', 'vd-delta');
-  delta.hidden = true;
-  side.append(delta);
-  box.append(num, side);
+  box.append(num);
   return box;
-}
-
-/*
- * THE MEDALS (Orbit): a medal for a real thing only, each main's own fact,
- * never another player's name. The place in the lobby by rating when it is
- * first, second or third (the served rating view), and from the progress
- * against the matches before (progress.js, once main answers): a first
- * letter or the best grade in the last graded matches, gold; a run, silver;
- * the best of a category, bronze. Three at most. Built with textContent.
- */
-const MEDAL_NS = 'http://www.w3.org/2000/svg';
-function medalSvg(tier, n) {
-  const svg = document.createElementNS(MEDAL_NS, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 28');
-  svg.setAttribute('class', 'medal');
-  svg.setAttribute('aria-hidden', 'true');
-  const add = (tag, attrs) => { const x = document.createElementNS(MEDAL_NS, tag); for (const [k, val] of Object.entries(attrs)) x.setAttribute(k, String(val)); svg.append(x); return x; };
-  add('path', { d: 'M7.6 16 5.2 26.2l3.5-1.5 2.4 2.5 1.5-9z', fill: `url(#mg-${tier})`, opacity: '.7' });
-  add('path', { d: 'M16.4 16l2.4 10.2-3.5-1.5-2.4 2.5-1.5-9z', fill: `url(#mg-${tier})`, opacity: '.7' });
-  add('circle', { cx: 12, cy: 11, r: 9.6, fill: `url(#mg-${tier})` });
-  add('circle', { cx: 12, cy: 11, r: 7.1, fill: `url(#mg-${tier}-in)` });
-  if (n) { const t = add('text', { x: 12, y: 14.7, 'text-anchor': 'middle', class: `medal-n ${tier}` }); t.textContent = String(n); }
-  return svg;
-}
-function paintMedals(r, p) {
-  const host = $('v-medals');
-  if (!host) return;
-  const out = [];
-  const lines = p && Array.isArray(p.lines) ? p.lines : [];
-  const said = (kind) => lines.find((l) => l && l.kind === kind && typeof l.text === 'string' && l.text);
-  const plain = (t) => t.replace(/\.$/, '');
-  const best = said('first') || said('best');
-  if (best) out.push({ tier: 'gold', n: 1, text: plain(best.text), line: best });
-  const v = r && r.ratingView;
-  const place = v && typeof v.value === 'number' && typeof v.place === 'string' ? /^(\d+)\w*\s+of\s+(\d+)$/.exec(v.place) : null;
-  if (place && Number(place[1]) <= 3) {
-    out.push({ tier: ['gold', 'silver', 'bronze'][Number(place[1]) - 1], n: Number(place[1]), text: `${v.place} in the lobby by match rating, ${v.shown}` });
-  }
-  const run = said('run');
-  if (run) out.push({ tier: 'silver', n: null, text: plain(run.text), line: run });
-  const cat = said('category');
-  if (cat) out.push({ tier: 'bronze', n: null, text: plain(cat.text), line: cat });
-  const shown = out.slice(0, 3);
-  host.replaceChildren(...shown.map((m, k) => {
-    const item = el('span', 'medal-item');
-    item.style.setProperty('--k', String(k));
-    item.append(medalSvg(m.tier, m.n), el('span', 'medal-text', m.text));
-    return item;
-  }));
-  host.hidden = !shown.length;
-  // The progress lines a medal now says, so the strip under the hero does not say them twice.
-  return shown.map((m) => m.line).filter(Boolean);
-}
-
-/** The fix for the next match, its first clause in the ink and the rest grey; the whole sentence stays its text. */
-function paintFixLine(host, text) {
-  host.replaceChildren();
-  const s = String(text || '');
-  const at = s.indexOf(': ');
-  if (at < 1) { host.textContent = s; return; }
-  host.append(el('span', 'vf-head', s.slice(0, at + 1)), document.createTextNode(' '), el('span', 'vf-sub', s.slice(at + 2)));
 }
 
 /** The grade's slot with no grade in it (8.7): the words over a dashed rule. */
@@ -440,285 +332,6 @@ function paintVerdictArt(host, map) {
   host.append(img, Object.assign(document.createElement('div'), { className: 'vd-art-scrim' }));
 }
 
-/*
- * The agent at the hero's right (Orbit): standing, its full portrait
- * (assets/agents-full through the preload, agent-portraits.js) in front of
- * the moon, fading in once decoded and floating slowly (m-drift, still when
- * the window is hidden, mid match or under less motion). A portrait that
- * fails to load gives way to the head icon, larger and round in its ring;
- * an icon that fails too leaves nothing. Painted again only for another agent.
- */
-function paintVerdictAgent(host, v) {
-  if (!host) return;
-  const face = v && v.icon && window.VerdictCard && typeof window.VerdictCard.iconUrl === 'function'
-    ? window.VerdictCard.iconUrl(v.icon) : null;
-  const full = v && v.icon && typeof window.occlara.agentPortrait === 'function' ? window.occlara.agentPortrait(v.icon) : null;
-  const key = `${full || ''}|${face || ''}`;
-  if (host.dataset.agent === key && host.firstChild) return;
-  host.dataset.agent = key;
-  host.replaceChildren();
-  const ring = () => {
-    host.replaceChildren();
-    host.classList.remove('full');
-    host.hidden = !face;
-    if (!face) return;
-    const img = document.createElement('img');
-    img.className = 'vd-agent-img m-drift';
-    img.src = face;
-    img.alt = '';
-    img.addEventListener('error', () => { host.replaceChildren(); host.hidden = true; });
-    host.append(img);
-  };
-  if (!full) { ring(); return; }
-  host.classList.add('full');
-  host.hidden = false;
-  const img = document.createElement('img');
-  img.className = 'vd-agent-full m-drift';
-  img.alt = '';
-  img.decoding = 'async';
-  img.draggable = false;
-  img.addEventListener('load', () => img.classList.add('ready'), { once: true });
-  img.addEventListener('error', ring, { once: true });
-  img.src = full;
-  host.append(img);
-}
-
-/*
- * THE BEST HIGHLIGHT (9.1, the owner's item 16): where a highlight's clip
- * was kept (8.17, main names it on the round's card and presents its URL
- * while it is on disk, review-clips.js presentClips), the best of the match
- * plays at the hero's right, muted, in a loop, in the agent's place; with
- * none kept the agent stands there as before, and nothing says a clip is
- * missing. THE BEST is clips.js highlightRank's order, the order the clips
- * were cut in: an ace, a 4K, a clutch won, a 3K, a 2K, then the earlier
- * round. Its line is Riot's facts of the round ("Round 17, 4K"), a clutch
- * named only where the player was alive at the end (insights.js
- * clutchWonAlive). It plays only while it can be seen and ambient motion is
- * on (Motion.ambientOn: never mid match, with the window hidden or less
- * motion asked), and its own button pauses it, which a repaint keeps.
- */
-function highlightRankOf(c) {
-  const r = c && c.riot;
-  const h = c && c.highlight;
-  const kills = r && typeof r.kills === 'number' ? r.kills : h && Array.isArray(h.kills) ? h.kills.length : 0;
-  // clips.js highlightRank itself, through the preload: a clutch won ranks
-  // only where Riot says the player lived through it (insights.js
-  // clutchWonAlive), so a round won after the player died is no clutch of
-  // theirs, and its lone kill is no highlight. The page has no copy of it.
-  const api = window.occlara;
-  if (!api || typeof api.highlightRank !== 'function') return null;
-  return api.highlightRank({ kills, clutch: r && r.clutch ? r.clutch : null, died: c ? c.died : undefined });
-}
-/** Whether the player won the round's clutch alive, by insights.js clutchWonAlive through the preload. */
-function wonAlone(c) {
-  const api = window.occlara;
-  const r = c && c.riot;
-  return !!(api && typeof api.clutchWonAlive === 'function' && r && api.clutchWonAlive({ clutch: r.clutch || null, died: c.died }));
-}
-function bestHighlight(r) {
-  let best = null;
-  for (const c of Array.isArray(r && r.rounds) ? r.rounds : []) {
-    const h = c && c.highlight;
-    if (!h || typeof h.clipUrl !== 'string' || !h.clipUrl || !Number.isInteger(c.n)) continue;
-    const rank = highlightRankOf(c);
-    const k = rank === null ? 9 : rank;
-    if (!best || k < best.k || (k === best.k && c.n < best.c.n)) best = { c, k };
-  }
-  return best ? best.c : null;
-}
-function highlightTitle(c) {
-  const r = c.riot || {};
-  const h = c.highlight || {};
-  const kills = typeof r.kills === 'number' ? r.kills : Array.isArray(h.kills) ? h.kills.length : 0;
-  const alive = wonAlone(c);
-  const parts = [`Round ${c.n}`];
-  // Named as the replay, the hero and Clips name it (9.1): an ace only where
-  // Riot's feed shows five different enemies, by rating.js aceInFeed through
-  // the preload, else its count. The page keeps no copy of the rule.
-  const api = window.occlara;
-  const ace = kills >= 5 && !!(api && typeof api.aceInFeed === 'function' && api.aceInFeed(Array.isArray(r.feed) ? r.feed : []));
-  if (ace) parts.push('an ace');
-  else if (kills >= 2) parts.push(`${kills}K`);
-  if (alive) parts.push(`won alone against ${r.clutch.vs === 1 ? 'one' : r.clutch.vs}`);
-  else if (kills === 1) parts.push('a kill');
-  return parts.join(', ');
-}
-/*
- * THE ROUND'S HIGHLIGHT IN ITS ROW (9.1): where a highlight's clip was kept,
- * its player under the round's own words, its kills and its cuts marked on
- * the timeline (clip-player.js, 8.17), beside the same line of Riot's facts
- * the hero's card says ("4K", "An ace"). So the best highlight's line at the
- * top, and Clips' way into a round, open a row with its clip in it. Null
- * with none kept.
- */
-/*
- * A CLIP'S PICTURE BEFORE IT PLAYS (9.1): a clip player loads nothing until
- * it is played, so with no picture it is a dark box. Its own picture where
- * it has one (the coach's frame, or the poster the Clips page makes of the
- * clip, main's clipPoster); while that poster is made, the map's art, as
- * Clips shows it, marked so the poster takes its place when it lands
- * (takePosters). Never an empty box.
- */
-function clipPicture(own) {
-  if (typeof own === 'string' && own) return { poster: own, art: false };
-  const map = current && current.game ? current.game.map : null;
-  const art = map && window.occlara && typeof window.occlara.mapArt === 'function' ? window.occlara.mapArt(map) : null;
-  return { poster: art || null, art: !!art };
-}
-function markArt(player, pic) {
-  if (pic && pic.art && player && player.video) player.video.dataset.art = '1';
-}
-function highlightPart(c) {
-  const h = c && c.highlight;
-  if (!h || typeof h.clipUrl !== 'string' || !h.clipUrl || !window.ClipPlayer) return null;
-  const box = el('div', 'v-moment has-clip v-hl-moment');
-  const media = el('div', 'v-media');
-  // A highlight has no frame of the coach's: its picture is its clip's own
-  // poster, else the map's art while that is made (clipPicture).
-  const pic = clipPicture(h.clipPoster);
-  const player = window.ClipPlayer.create({
-    url: h.clipUrl, poster: pic.poster, label: `The highlight of round ${c.n}`, frames: h.clipFrames,
-    kills: Array.isArray(h.kills) ? h.kills : [], cuts: Array.isArray(h.cuts) ? h.cuts : [],
-  });
-  markArt(player, pic);
-  media.append(player.el);
-  const side = el('div', 'v-advice');
-  const tag = el('div', 'v-look-tag');
-  tag.append(el('span', 'gv-fix-label', 'Your highlight'));
-  const words = highlightTitle(c).split(', ').slice(1).join(', ');
-  side.append(tag);
-  if (words) side.append(el('p', 'v-look-what', words.charAt(0).toUpperCase() + words.slice(1)));
-  box.append(media, side);
-  return box;
-}
-const hl = { url: null, user: null, inView: true, watch: null, stall: null };
-const HL_STALL_MS = 8000;
-function paintHighlight(r) {
-  const host = $('v-hl');
-  if (!host) return;
-  const c = r && r.kind === 'valorant' && r.locked !== true && !r.work ? bestHighlight(r) : null;
-  const url = c ? c.highlight.clipUrl : null;
-  $('v-verdict').classList.toggle('has-hl', !!url);
-  const sky = $('v-sky');
-  if (sky) sky.classList.toggle('with-hl', !!url);
-  if (!url) { stopHighlight(); host.hidden = true; return; }
-  host.hidden = false;
-  const title = highlightTitle(c);
-  const go = $('v-hl-round');
-  go.textContent = title;
-  go.dataset.round = String(c.n);
-  go.setAttribute('aria-label', `${title}. Open round ${c.n}`);
-  go.title = `Open round ${c.n}`;
-  const v = $('v-hl-video');
-  if (hl.url !== url) {
-    stopHighlight();
-    hl.url = url;
-    hl.user = null;
-    host.classList.remove('ready');
-    // Where it cannot play by itself, its picture is the first kill, not the walk to it.
-    const first = Array.isArray(c.highlight.kills) && c.highlight.kills.length ? c.highlight.kills[0] / 1000 : null;
-    // A clip that never shows a frame gives the place back to the agent, as one that fails does.
-    clearTimeout(hl.stall);
-    hl.stall = setTimeout(() => { if (hl.url === url && !host.classList.contains('ready') && v.onerror) v.onerror(); }, HL_STALL_MS);
-    v.onloadeddata = () => {
-      clearTimeout(hl.stall);
-      host.classList.add('ready');
-      if (v.paused && first !== null && v.currentTime < 0.05) { try { v.currentTime = Math.max(0, first - 0.3); } catch (e) { /* not seekable yet */ } }
-    };
-    // A clip that will not play takes its card away, and the agent stands there again.
-    v.onerror = () => {
-      stopHighlight();
-      host.hidden = true;
-      $('v-verdict').classList.remove('has-hl');
-      if (sky) sky.classList.remove('with-hl');
-    };
-    v.preload = 'auto';
-    v.setAttribute('src', url);
-  }
-  if (!hl.watch && typeof IntersectionObserver === 'function') {
-    hl.watch = new IntersectionObserver((entries) => {
-      for (const e of entries) hl.inView = e.isIntersecting;
-      syncHighlight();
-    }, { threshold: 0.2 });
-    hl.watch.observe(v);
-  }
-  syncHighlight();
-}
-/** Plays or pauses the highlight by what is allowed now and what the player asked. */
-function syncHighlight() {
-  const host = $('v-hl');
-  const v = $('v-hl-video');
-  if (!host || !v || host.hidden || !hl.url) return;
-  const M = window.Motion;
-  const seen = hl.inView && document.visibilityState !== 'hidden' && !(M && typeof M.still === 'function' && M.still());
-  const auto = !M || typeof M.ambientOn !== 'function' || M.ambientOn();
-  const may = seen && (hl.user === 'play' || (hl.user !== 'pause' && auto));
-  if (may && v.paused && typeof v.play === 'function') { const p = v.play(); if (p && typeof p.catch === 'function') p.catch(() => {}); }
-  else if (!may && !v.paused && typeof v.pause === 'function') v.pause();
-  const playing = may;
-  host.classList.toggle('paused', !playing);
-  const t = $('v-hl-toggle');
-  t.setAttribute('aria-label', playing ? 'Pause the highlight' : 'Play the highlight');
-  t.title = playing ? 'Pause' : 'Play';
-}
-function stopHighlight() {
-  const v = $('v-hl-video');
-  hl.url = null;
-  clearTimeout(hl.stall);
-  if (!v) return;
-  v.onloadeddata = null;
-  v.onerror = null;
-  if (typeof v.pause === 'function') v.pause();
-  if (v.getAttribute('src')) { v.removeAttribute('src'); if (typeof v.load === 'function') v.load(); }
-}
-$('v-hl-toggle').addEventListener('click', () => {
-  const host = $('v-hl');
-  hl.user = host.classList.contains('paused') ? 'play' : 'pause';
-  syncHighlight();
-});
-$('v-hl-round').addEventListener('click', () => { const n = Number($('v-hl-round').dataset.round); if (n) goRound(n); });
-document.addEventListener('visibilitychange', () => {
-  syncHighlight();
-  // A page put away takes its open menu with it (the confirm stays: it is a question asked).
-  if (document.visibilityState === 'hidden' && typeof closeMore === 'function') closeMore(false);
-});
-if (window.Motion && typeof window.Motion.onAmbient === 'function') window.Motion.onAmbient(syncHighlight);
-
-/*
- * THE MOMENT OF ONE RATING EVENT, FOR THE REPLAY (9.1, the owner's item 16):
- * what was kept of it on this PC, or null. The player's death: the round's
- * death clip from just before the death (the coach's look, else a flagged
- * death's), else the look's frame nearest before it. The player's kill: the
- * round's highlight clip at that kill (its nth in the round, on the clip's
- * own timeline). Anything else, or nothing kept: null, and the replay says
- * so. `role` and `nth` are the replay's (rating-view.js roleOf).
- */
-function mediaOf(e, role, nth) {
-  const r = current;
-  if (!r || !e || !Number.isInteger(e.round)) return null;
-  const c = (Array.isArray(r.rounds) ? r.rounds : []).find((x) => x && x.n === e.round);
-  if (!c) return null;
-  const sec = (ms) => (typeof ms === 'number' && Number.isFinite(ms) && ms >= 0 ? ms / 1000 : null);
-  if (role === 'death' && c.died) {
-    const f = c.forensics || null;
-    if (f && f.clipUrl) return { clip: f.clipUrl, at: sec(f.clipDeath), cap: `Round ${c.n}, the clip of your death` };
-    const flag = c.flag || null;
-    if (flag && flag.clipUrl) return { clip: flag.clipUrl, at: sec(flag.clipDeath), cap: `Round ${c.n}, the clip of your death` };
-    const shot = f ? posterOf(shotsOf(f, r.frameData || {})) : null;
-    if (shot) return { frame: shot, cap: `Round ${c.n}, the frame the coach looked at` };
-    return null;
-  }
-  if (role === 'kill') {
-    const h = c.highlight || null;
-    if (h && typeof h.clipUrl === 'string' && h.clipUrl) {
-      const kills = Array.isArray(h.kills) ? h.kills : [];
-      const at = kills.length ? sec(kills[Math.min(Math.max(0, nth || 0), kills.length - 1)]) : null;
-      return { clip: h.clipUrl, at, cap: `Round ${c.n}, from your highlight` };
-    }
-  }
-  return null;
-}
-
 function paintVerdictIcon(host, v) {
   host.replaceChildren();
   const url = v && v.icon && window.VerdictCard && typeof window.VerdictCard.iconUrl === 'function'
@@ -740,17 +353,8 @@ function paintVerdictStat(host, v) {
   host.append(el('span', 'vd-stat-value', s.value), el('span', 'vd-stat-label', s.label));
 }
 
-/**
- * A League mode by its name (shared/display.js lolMode, 9.2.3): "Summoner's
- * Rift", never the API's 'CLASSIC' the review keeps.
- */
-function lolModeName(mode) {
-  const D = window.OcclaraDisplay;
-  return D && typeof D.lolMode === 'function' ? D.lolMode(mode) : (typeof mode === 'string' ? mode : '');
-}
-
 /** League's Verdict, as the Valorant one: the icon and the role, the grade and the standout. */
-function paintLolVerdict(v, game) {
+function paintLolVerdict(v) {
   const host = $('r-verdict');
   host.replaceChildren();
   host.hidden = !v;
@@ -760,15 +364,9 @@ function paintLolVerdict(v, game) {
   const icon = el('span', 'vd-icon');
   paintVerdictIcon(icon, v);
   who.append(icon);
-  // ONE LINE, THE CHAMPION FIRST (9.1): "Ahri · Mid · Summoner's Rift ·
-  // 30:00", the line over it gone while this shows. League keeps no result,
-  // so nothing stands at the right, where the champion ran on from the queue
-  // ("Mid · Summoner's Rift Ahri · 30:00").
-  const g = game || {};
-  const line = [g.champion, g.role, lolModeName(g.mode), g.duration].filter((x) => typeof x === 'string' && x.trim());
-  const meta = line.length ? line.join(' · ') : [v.sub, v.right].filter(Boolean).join(' · ');
-  if (meta) who.append(el('div', 'v-meta', meta));
+  if (v.sub) who.append(el('div', 'v-meta', v.sub));
   top.append(who);
+  if (v.right) top.append(el('span', 'v-result', v.right));
   const main = el('div', 'vd-main');
   const said = el('div', 'vd-said');
   const stat = el('p', 'vd-stat');
@@ -893,25 +491,8 @@ function paintProgress(r) {
   asked.then((p) => {
     if (progressFor !== id || !current || current.id !== id || current.work || !p) return;
     const lines = Array.isArray(p.lines) ? p.lines : [];
-    // ORBIT: the medals main's progress earns, and the change on the last
-    // match beside the grade, its sign in its words and an arrow.
-    // ONCE ON THE PAGE (9.1, Orbit's calm hero): a line a medal says, and the
-    // change on the last match the hero's delta says, are left out of the
-    // strip under it, which says the rest.
-    const said = new Set();
-    if (valorant) {
-      for (const l of paintMedals(r, p) || []) said.add(l);
-      const delta = document.querySelector('#v-grade .vd-delta');
-      const vs = p.vsLast && typeof p.vsLast.delta === 'number' ? p.vsLast.delta : null;
-      if (delta) {
-        delta.hidden = vs === null;
-        delta.className = 'vd-delta ' + (vs > 0 ? 'up' : vs < 0 ? 'down' : 'even');
-        delta.textContent = vs === null ? '' : vs > 0 ? `+${vs} on your last match` : vs < 0 ? `${vs} on your last match` : 'Level with your last match';
-        if (vs !== null) for (const l of lines) if (l && l.kind === 'last') said.add(l);
-      }
-    }
     const focusLine = valorant && r.focus ? lines.find((l) => l && l.kind === 'focus' && l.text) : null;
-    const strip = window.GradeView.progressStrip({ ...p, lines: lines.filter((l) => !said.has(l)) }, { omit: focusLine ? ['focus'] : [] });
+    const strip = window.GradeView.progressStrip(p, { omit: focusLine ? ['focus'] : [] });
     // Replaced, never added to: a review painted twice asks twice.
     host.replaceChildren(...(strip ? [strip] : []));
     host.hidden = !strip;
@@ -1113,32 +694,6 @@ if (window.occlara && window.occlara.onDeathExplained) {
 }
 
 /*
- * A CLIP'S POSTER, LANDED (9.1): main made the still of a clip this review
- * shows after the page was painted (index.js reviewPostersLanded). It goes on
- * that clip's player where it stands, in place of the map's art or of no
- * picture at all, and never over the coach's own frame; the review held here
- * keeps it, so a repaint draws it too. Nothing restarts: a clip being watched
- * plays on.
- */
-function takePosters(m) {
-  if (!m || !current || current.id !== m.id || !Array.isArray(m.posters)) return;
-  for (const p of m.posters) {
-    if (!p || typeof p.url !== 'string' || typeof p.poster !== 'string' || !p.poster.startsWith('data:image/jpeg;base64,')) continue;
-    for (const c of current.rounds || []) {
-      for (const part of [c && c.highlight, c && c.flag, c && c.forensics]) if (part && part.clipUrl === p.url) part.clipPoster = p.poster;
-    }
-    for (const d of current.deathList || []) if (d && d.clipUrl === p.url) d.clipPoster = p.poster;
-    for (const v of document.querySelectorAll('video.v-clip-video')) {
-      if (v.getAttribute('src') !== p.url) continue;
-      if (v.getAttribute('poster') && v.dataset.art !== '1') continue;
-      v.setAttribute('poster', p.poster);
-      delete v.dataset.art;
-    }
-  }
-}
-if (window.occlara && typeof window.occlara.onClipPosters === 'function') window.occlara.onClipPosters(takePosters);
-
-/*
  * FIGHT IT AGAIN (Nov 2026, shared/trainer-replay.js): a death main says the
  * Trainer can replay carries that replay's id (`c.replay`, index.js present),
  * and its row has the button beside Further explain. A click asks main to open
@@ -1163,10 +718,8 @@ function deathExtras(r, c) {
   const box = el('div', 'v-death-extra');
   const lookHasClip = c.forensics && c.forensics.clipUrl;
   if (flag && flag.clipUrl && !lookHasClip) {
-    const pic = clipPicture(flag.clipPoster);
-    const player = window.ClipPlayer.create({ url: flag.clipUrl, poster: pic.poster, label: `The clip of round ${c.n}`,
+    const player = window.ClipPlayer.create({ url: flag.clipUrl, label: `The clip of round ${c.n}`,
       frames: flag.clipFrames, death: flag.clipDeath, screen: !c.verified, stills: [] });
-    markArt(player, pic);
     const media = el('div', 'v-media');
     media.append(player.el);
     box.append(media);
@@ -1316,60 +869,20 @@ function paintRounds(r) {
   host.replaceChildren();
   const rounds = Array.isArray(r.rounds) ? r.rounds : [];
   $('v-rounds-wrap').hidden = !rounds.length;
-  // Every round goes nowhere with no rounds to go to (9.1).
-  $('v-every').hidden = !rounds.length;
   const frames = r.frameData || {};
   const kept = openedFor(r);
   // The two halves headed by their side (8.7): one heading where the half
   // changes, the strip of cells that used to say it gone.
   const half = r.halftimeAfter;
-  const moves = roundMoves(r);
   let lastHalf = 0;
   for (const c of rounds) {
     const h = half && c.n > half ? 2 : 1;
     if (h !== lastHalf && c.side) host.append(el('div', 'v-half-side', c.side));
     lastHalf = h;
     const row = roundRow(r, c, frames);
-    placeMove(row, moves.get(c.n));
     host.append(row);
     if (kept.rounds.has(c.n)) openRow(row);
   }
-}
-
-/*
- * WHAT MOVED THE RATING IN EACH ROUND (9.1, the owner's item 16): on every
- * round's line, the round's move of the match rating on the 100 scale, as
- * the rating's own view counted it (rating.js viewOf: each round's delta is
- * the difference of the two shown numbers, so the rounds add up to the
- * match), and the engine's label of what happened ("4K with the
- * opening kill, then died"). The page works out nothing: a review with no
- * rating, or a round the view has no label for, shows none. Its colour is
- * the move's sign (rating-badge.js wayOf), the sign itself always the text.
- */
-function roundMoves(r) {
-  const v = r && r.ratingView;
-  const out = new Map();
-  if (!v || typeof v.value !== 'number' || !Array.isArray(v.rounds)) return out;
-  for (const x of v.rounds) {
-    if (!x || !Number.isInteger(x.n) || typeof x.delta !== 'string' || !x.delta) continue;
-    const label = typeof x.label === 'string' && x.label ? x.label : null;
-    if (!label) continue;
-    out.set(x.n, { delta: x.delta, label });
-  }
-  return out;
-}
-function placeMove(row, m) {
-  if (!row || !m) return;
-  const head = row.querySelector('.v-round-head');
-  if (!head) return;
-  const way = window.RatingBadge && typeof window.RatingBadge.wayOf === 'function' ? window.RatingBadge.wayOf(m.delta) : null;
-  const box = el('span', 'v-rt-move' + (way ? ` ${way}` : ' even'));
-  box.title = `Match rating ${m.delta} this round: ${m.label}`;
-  box.append(el('span', 'sr-only', 'Match rating '), el('span', 'v-rt-label', m.label), el('span', 'v-rt-d', m.delta));
-  // Before the round's own controls (its eye, its fold), after its words.
-  const before = [...head.children].find((n) => n.classList && (n.classList.contains('log-eye') || n.classList.contains('v-fold')));
-  if (before) head.insertBefore(box, before); else head.append(box);
-  row.classList.add('has-move');
 }
 
 function roundRow(r, c, frames) {
@@ -1393,9 +906,7 @@ function roundRow(r, c, frames) {
   const chain = chainEl(c.chain);
   // A flagged death's clip and Further explain (8.13).
   const extra = deathExtras(r, c);
-  // The round's highlight, where its clip was kept (9.1, highlightPart).
-  const hlPart = highlightPart(c);
-  const row = el('article', 'v-round' + (f || why || killerOnly || chain || extra || hlPart ? '' : ' quiet'));
+  const row = el('article', 'v-round' + (f || why || killerOnly || chain || extra ? '' : ' quiet'));
   row.id = `round-${c.n}`;
   const head = el('div', 'v-round-head');
   // The number is the row's anchor (8.7): a click brings the row into view
@@ -1422,7 +933,7 @@ function roundRow(r, c, frames) {
     head.append(mark);
   }
   row.append(head);
-  if (!f && !why && !killerOnly && !chain && !extra && !hlPart) {
+  if (!f && !why && !killerOnly && !chain && !extra) {
     const facts = factsOf(c, 'span');
     if (facts) head.append(facts);
     return row;
@@ -1439,12 +950,8 @@ function roundRow(r, c, frames) {
     said.append(chain);
     if (plain) said.append(plain);
   }
-  // The flagged clip and Further explain sit under the row's own words, the
-  // round's highlight last.
-  const parts = [said, extra, hlPart].filter(Boolean);
-  // A row whose highlight is all it has folds to its line until asked (9.1):
-  // six open players down the page would bury the rounds.
-  const onlyHl = !said && !extra && !!hlPart;
+  // The flagged clip and Further explain sit under the row's own words.
+  const parts = [said, extra].filter(Boolean);
   /*
    * A ROUND NOT OPEN IS ONE LINE UNTIL ASKED (8.7): served() opens a round
    * with a look or a why, or one of the top mistake's, and the rest of the
@@ -1452,7 +959,7 @@ function roundRow(r, c, frames) {
    * opened by a click anywhere on the line or the chevron's own key. A row
    * served before there was `open` is open.
    */
-  if (c.open === false || onlyHl) {
+  if (c.open === false) {
     const facts = factsOf(c, 'span');
     if (facts) head.append(facts);
     if (eye) head.append(eye);
@@ -1465,7 +972,7 @@ function roundRow(r, c, frames) {
     more.setAttribute('aria-expanded', 'false');
     more.setAttribute('aria-controls', body.id);
     more.setAttribute('aria-label', killerOnly ? `Round ${c.n}, show what killed you`
-      : said ? `Round ${c.n}, show what the coach said` : extra ? `Round ${c.n}, show Further explain` : `Round ${c.n}, show the highlight`);
+      : said ? `Round ${c.n}, show what the coach said` : `Round ${c.n}, show Further explain`);
     head.append(more);
     row.classList.add('fold');
     head.addEventListener('click', (e) => {
@@ -1791,11 +1298,7 @@ function chainEl(ch) {
     p.append(el('span', 'gv-fix-label', label), el('span', 'v-why', text));
     box.append(p);
   };
-  // The label once (9.1, the final critic): evidence that only says the title
-  // again ("First down, not traded (the first one down, not traded)") is left
-  // out; death-chain.js already sends none for its plain kinds.
-  const bare = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\b(the|a|an|one)\b/g, ' ').replace(/\s+/g, ' ').trim();
-  const item = (w) => (w && w.title ? `${w.title}${w.short && bare(w.short) !== bare(w.title) ? ` (${w.short})` : ''}` : null);
+  const item = (w) => (w && w.title ? `${w.title}${w.short ? ` (${w.short})` : ''}` : null);
   if (ch.first && item(ch.first)) line('The first mistake', `${item(ch.first)}.`);
   else if (ch.fair) line('The fight', "A fair duel, by the coach's look.");
   const worse = (Array.isArray(ch.worse) ? ch.worse : []).map(item).filter(Boolean);
@@ -1818,14 +1321,11 @@ function look(c, frames, why, chain) {
     // Its player (8.4.4): the death and the stills marked on its timeline
     // where the card says the death falls in the clip (clipDeath), stepped by
     // the clip's own frames (clipFrames, main's reading of them).
-    // Its picture: the coach's own frame, else the clip's poster, else the map's art meanwhile (clipPicture).
-    const pic = clipPicture(posterOf(shots) || f.clipPoster);
     player = window.ClipPlayer.create({
-      url: f.clipUrl, poster: pic.poster, label: `The clip of round ${c.n}`,
+      url: f.clipUrl, poster: posterOf(shots), label: `The clip of round ${c.n}`,
       frames: f.clipFrames, death: f.clipDeath, screen: f.source === 'screen', stills: shots.map((s) => s.at),
       onStill: (i) => { if (strip) markShown(strip, i); },
     });
-    markArt(player, pic);
     media.append(player.el);
   }
   const gone = !f.clipUrl && f.clipGone ? el('p', 'v-clip-gone', clipGoneText(f.clipGone, 'The frames and facts stay.')) : null;
@@ -1884,7 +1384,6 @@ function look(c, frames, why, chain) {
  * is under it was a line on every death saying what the row already said.
  */
 const CLIP_GONE = {
-  deleted: 'You deleted its clip.',
   space: 'Its clip was cleared to keep your clips under the space set in Settings.',
   cleared: 'Its clip was cleared in Settings.',
 };
@@ -1946,32 +1445,6 @@ function flashTo(card) {
 
 /** Jump to one round's row. */
 function goRound(n) { flashTo(document.getElementById(`round-${n}`)); }
-
-/*
- * THE READ'S ROUNDS ARE LINKS (Nov 2026, as Ask Coach's are): a line of the
- * coach's read naming "round 13", "rounds 4 and 7" or "R5", a round this
- * review has, takes the player to that round's row (goRound). The text is the
- * same, run for run, every run set as text; a line naming none is as before.
- */
-function roundsOfPage(r) {
-  return [...new Set((Array.isArray(r && r.rounds) ? r.rounds : []).map((c) => c && c.n).filter((n) => Number.isInteger(n) && n > 0))];
-}
-function linkedLine(line, cls, rounds) {
-  const L = window.OcclaraChatLinks;
-  const segs = L && rounds.length ? L.roundSegments(String(line || ''), rounds) : null;
-  if (!segs || !segs.some((s) => s.round)) return el('li', cls, line);
-  const li = el('li', cls, '');
-  for (const s of segs) {
-    if (!s.round) { li.append(document.createTextNode(s.text)); continue; }
-    const b = el('button', 'round-link', s.text);
-    b.type = 'button';
-    b.title = `Go to round ${s.round}`;
-    b.setAttribute('aria-label', `${s.text}, go to round ${s.round}`);
-    b.addEventListener('click', () => goRound(s.round));
-    li.append(b);
-  }
-  return li;
-}
 
 /*
  * OPENED AT ONE ROUND (8.7): a Moments row opens its review at the round it
@@ -2129,9 +1602,7 @@ function paintEye(r) {
  */
 const BUILD_STEPS = {
   saved: { label: 'Match saved', note: 'Kept in Matches' },
-  // When Riot publishes is said one way everywhere (9.2.3), the Recording
-  // screen's: "90 seconds to four minutes" (shell.js SEALED_FACTS).
-  riot: { label: "Waiting for Riot's record", note: 'Riot publishes a match 90 seconds to four minutes after it ends' },
+  riot: { label: "Waiting for Riot's record", note: 'Riot publishes a match 1 to 4 minutes after it ends' },
   deaths: { label: 'Checking your deaths against it' },
   look: { label: "The coach's look at your deaths" },
   writing: { label: 'Writing your review' },
@@ -2166,28 +1637,12 @@ function doneMark() {
   return svg;
 }
 
-/*
- * The reveal's sound made ready while the loading screen is up (9.2,
- * shared/sfx.js warm): its context opens the audio device, about 85 ms of
- * this page's main thread, which would otherwise land on the letter's stamp.
- * Only with sounds on and nothing recorded, when the sound could play at all.
- */
-let sfxWarmed = false;
-function warmSound() {
-  const sfx = window.occlaraSfx;
-  if (sfxWarmed || !sfx || typeof sfx.warm !== 'function' || typeof window.occlara.getState !== 'function') return;
-  sfxWarmed = true;
-  const go = () => Promise.resolve(window.occlara.getState()).then((s) => { if (s && s.sounds !== false && s.isCoaching === false) sfx.warm(); }).catch(() => {});
-  if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(go, { timeout: 3000 }); else setTimeout(go, 500);
-}
-
 /** The loading screen for `work`, or none: the review painted, or nothing to paint. */
 function paintBuilding(work) {
   const host = $('building');
   clearInterval(buildTick);
   buildTick = null;
   if (!work) { host.hidden = true; return; }
-  warmSound();
   // Nothing of the review shows behind it, nor the clips of the one before.
   releaseClips($('v-rounds'));
   releaseClips($('r-deaths'));
@@ -2430,15 +1885,11 @@ let reveal = null;
 
 const lessMotion = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/**
- * Once per review, from the branch where its loading screen gave way. With
- * `ready` (Orbit, not under less motion) the review is said ready first and
- * opens out of that card (readyFirst); without, it arrives as it always did.
- */
-function startReveal(r, verdict, ready) {
+/** Once per review, from the branch where its loading screen gave way. */
+function startReveal(r, verdict) {
   if (!r.id || revealed.has(r.id)) return;
   revealed.add(r.id);
-  const mine = { id: r.id, verdict, ready: !!ready, wholeAt: Date.now(), opened: false, started: false, cued: false, stamp: null, done: null, skip: null, t: [] };
+  const mine = { id: r.id, verdict, started: false, cued: false, stamp: null, done: null, skip: null };
   reveal = mine;
   const shown = typeof window.occlaraOnShown === 'function' ? window.occlaraOnShown : (fn) => fn();
   shown(() => runReveal(mine));
@@ -2446,21 +1897,7 @@ function startReveal(r, verdict, ready) {
 
 function runReveal(mine) {
   if (reveal !== mine || !current || current.id !== mine.id || current.work) return;
-  if (!mine.skip) {
-    mine.skip = () => endReveal(mine);
-    document.addEventListener('pointerdown', mine.skip, true);
-    document.addEventListener('keydown', mine.skip, true);
-  }
   mine.started = true;
-  if (mine.ready && !mine.opened && !lessMotion()) {
-    // Motion never costs the reveal: a card that cannot be laid out plays it plain.
-    try { readyFirst(mine); return; } catch (e) { clearReady(); }
-  }
-  playReveal(mine);
-}
-
-/** The count, the stamp, the bars and the chips (8.7), and the letter heard as it lands. */
-function playReveal(mine) {
   const root = $('vreview');
   root.classList.remove('reveal-done');
   const still = lessMotion();
@@ -2473,128 +1910,14 @@ function playReveal(mine) {
   root.classList.add('revealing');
   mine.stamp = setTimeout(() => cueReveal(mine), still ? 0 : STAMP_MS);
   mine.done = setTimeout(() => endReveal(mine), still ? 0 : REVEAL_MS);
-}
-
-/*
- * REVIEW READY (Orbit's signature, Nov 2026, docs/claude/ui.md "Review
- * ready"). As the loading screen gives way to the whole review, the loading
- * screen falls away (ghostBuilding, from the paint), a notification drops in
- * on the gentle spring, "Review ready" with the grade and how it moved on the
- * last match, holds a beat, and opens into the review: the review grows out
- * of the card's corners (a clip-path on #vreview over a ground that fades),
- * and the count, the stamp, the bars and the medals play as before.
- *
- * HONEST. It is said only from the branch where the loading screen gave way,
- * so only once the review is whole (work null: Riot's record laid over and the
- * read rewritten, the link given up, or the screen's own review done), never
- * for a review opened later from the library or Home.
- *
- * NOTHING MID MATCH. It runs inside occlaraOnShown like the reveal it leads,
- * so a review made whole while the next match records waits for the seal to
- * lift and a page to be shown. Under less motion there is no card: the review
- * is painted as it ends. A click or a key ends it all at once (endReveal).
- */
-const READY_IN = 240;    // the card drops in as the loading screen falls away
-const READY_OPEN = 1280; // the beat it holds, then it opens
-const READY_MORPH = 520; // the clip on the drawer curve
-const READY_PLAY = 90;   // the count starts as the window is still opening
-
-function readyFirst(mine) {
-  const root = $('vreview');
-  const card = $('v-ready');
-  if (!card) { playReveal(mine); return; }
-  root.classList.add('ready-pre');
-  $('v-ready-line').replaceChildren(...readyLine(mine.verdict, null));
-  const asked = progressAsked && progressAsked.id === mine.id ? progressAsked.asked : null;
-  if (asked) asked.then((p) => { if (reveal === mine && !mine.opened) $('v-ready-line').replaceChildren(...readyLine(mine.verdict, p)); }).catch(() => {});
-  // Inside the review's own box, so the window it opens into starts at the card.
-  const sheet = root.closest('.sheet') || document.body;
-  const top = root.getBoundingClientRect().top - sheet.getBoundingClientRect().top;
-  card.style.top = `${Math.max(16, Math.round(top + 16))}px`;
-  // When it was made whole, said truly: a review that waited for the seal to
-  // lift or for its page to be opened says how long ago, never "now".
-  const ago = Math.floor((Date.now() - mine.wholeAt) / 60000);
-  $('v-ready-time').textContent = ago < 1 ? 'now' : ago < 60 ? `${ago} min ago` : 'earlier';
-  card.classList.remove('in', 'morphing');
-  card.hidden = false;
-  mine.t.push(setTimeout(() => { if (reveal === mine) card.classList.add('in'); }, READY_IN));
-  mine.t.push(setTimeout(() => openReady(mine), READY_OPEN));
-}
-
-/** The card's line: "Grade 71, up 7 on your last match", or the result and score where nothing is counted. */
-function readyLine(v, p) {
-  const out = [];
-  const vs = p && p.vsLast && typeof p.vsLast.delta === 'number' ? p.vsLast.delta : null;
-  const g = (current && current.game) || {};
-  const result = [g.result, String(g.score || '').split('-').join(' : ')].filter(Boolean).join(' ');
-  const graded = v && Number.isInteger(v.score) ? `Grade ${v.score}` : '';
-  if (vs !== null && vs > 0) out.push(el('i', 'v-ready-up'));
-  const moved = vs === null ? '' : vs > 0 ? `up ${vs} on your last match` : vs < 0 ? `down ${-vs} on your last match` : 'level with your last match';
-  out.push(document.createTextNode([graded, moved || (graded ? result : '')].filter(Boolean).join(', ') || result || 'Your match is graded'));
-  return out;
-}
-
-function openReady(mine) {
-  if (reveal !== mine) return;
-  mine.opened = true;
-  try {
-    const root = $('vreview');
-    const card = $('v-ready');
-    const rr = root.getBoundingClientRect();
-    const cr = card.getBoundingClientRect();
-    root.classList.remove('ready-pre');
-    root.classList.add('ready-open');
-    root.style.transition = 'none';
-    root.style.clipPath = `inset(${Math.max(0, cr.top - rr.top).toFixed(1)}px ${Math.max(0, rr.right - cr.right).toFixed(1)}px ${Math.max(0, rr.bottom - cr.bottom).toFixed(1)}px ${Math.max(0, cr.left - rr.left).toFixed(1)}px round 20px)`;
-    void root.offsetWidth;
-    card.classList.add('morphing');
-    root.style.transition = `clip-path ${READY_MORPH}ms var(--ease-drawer)`;
-    root.style.clipPath = 'inset(0px 0px 0px 0px round 0px)';
-    root.classList.add('ready-opened');
-  } catch (e) { clearReady(); }
-  mine.t.push(setTimeout(() => { if (reveal === mine) playReveal(mine); }, READY_PLAY));
-  mine.t.push(setTimeout(clearReady, READY_MORPH + 80));
-}
-
-/** The card and the window gone, the review as it is: safe at any point and more than once. */
-function clearReady() {
-  const root = $('vreview');
-  root.classList.remove('ready-pre', 'ready-open', 'ready-opened');
-  root.style.clipPath = '';
-  root.style.transition = '';
-  const card = $('v-ready');
-  if (card) { card.classList.remove('in', 'morphing'); card.hidden = true; }
-}
-
-/*
- * The loading screen falling away as the review it waited for is whole: a
- * copy of it laid where it was, fading down and out while the page goes on.
- * Only on screen and with motion; it is gone in under half a second either way.
- */
-function ghostBuilding() {
-  try {
-    const b = $('building');
-    if (lessMotion() || document.visibilityState !== 'visible' || document.documentElement.classList.contains('page-armed')) return;
-    const box = b.getBoundingClientRect();
-    if (!box.height) return;
-    const g = b.cloneNode(true);
-    g.removeAttribute('id');
-    g.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
-    g.querySelectorAll('[aria-live]').forEach((n) => n.removeAttribute('aria-live'));
-    g.setAttribute('aria-hidden', 'true');
-    g.classList.add('b-ghost');
-    Object.assign(g.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
-    (b.closest('.sheet') || document.body).append(g);
-    requestAnimationFrame(() => requestAnimationFrame(() => g.classList.add('b-out')));
-    setTimeout(() => g.remove(), 480);
-  } catch (e) { /* motion never costs a paint */ }
+  mine.skip = () => endReveal(mine);
+  document.addEventListener('pointerdown', mine.skip, true);
+  document.addEventListener('keydown', mine.skip, true);
 }
 
 function unhookReveal(mine) {
   clearTimeout(mine.stamp);
   clearTimeout(mine.done);
-  (mine.t || []).forEach(clearTimeout);
-  mine.t = [];
   if (!mine.skip) return;
   document.removeEventListener('pointerdown', mine.skip, true);
   document.removeEventListener('keydown', mine.skip, true);
@@ -2605,7 +1928,6 @@ function endReveal(mine) {
   if (reveal !== mine) return;
   reveal = null;
   unhookReveal(mine);
-  clearReady();
   const root = $('vreview');
   root.classList.add('reveal-done');
   const score = root.querySelector('.vd-score.counting');
@@ -2642,96 +1964,18 @@ function settleReveal(r) {
     return;
   }
   if (mine) { reveal = null; unhookReveal(mine); }
-  clearReady();
   $('vreview').classList.remove('revealing', 'reveal-done');
 }
 
-/*
- * THE SKY (Orbit, shared/sky.js): the stars and the whole moon, the site's
- * (9.2), behind a Valorant review and its loading screen, the agent standing
- * in front of it. Put up only once the page is on screen (a sealed page never
- * is, so the moon is never set up mid match), the stars drawn again only when
- * the window's size changes, and sliding up at SKY_DRIFT of
- * the page's scroll, so the hero leaves it behind. League keeps the plain
- * ground.
- */
-const SKY_DRIFT = 0.6;
-// The sky's drift at which it has faded out (9.1): past the moon's middle.
-const SKY_FADE = 300;
-let skyAt = '';
-// The moon's first setup, after the page's entrance (paintSky).
-const MOON_LATE_MS = 700;
-let moonUp = false;
-let moonLate = 0;
-function paintSky(on, building) {
-  const host = $('v-sky');
-  if (!host) return;
-  host.hidden = !on;
-  if (!on) return;
-  // 9.1: the moon stands clear of what the page shows, the loading screen's
-  // centred column or the hero's text (review.css .v-moon).
-  host.classList.toggle('building', !!building);
-  const shown = typeof window.occlaraOnShown === 'function' ? window.occlaraOnShown : (fn) => fn();
-  shown(() => {
-    const sky = window.OcclaraSky;
-    if (!sky || host.hidden) return;
-    const key = `${window.innerWidth}x${window.innerHeight}`;
-    if (skyAt !== key) { skyAt = key; sky.stars($('v-stars')); }
-    if (moonUp) { sky.moon($('v-moon')); return; }
-    // THE MOON'S FIRST SETUP WAITS OUT THE PAGE'S ENTRANCE (9.2, measured
-    // by scripts/measure-smooth.js): this page's first WebGL context made as
-    // it came in held every view of the window, the bar's included, for 60 to
-    // 90 ms in the middle of the change. Made once the page is in and the
-    // thread is idle, the moon fades in as it always did, a moment later.
-    clearTimeout(moonLate);
-    moonLate = setTimeout(() => {
-      const put = () => { if (host.hidden || moonUp) return; moonUp = true; window.OcclaraSky.moon($('v-moon')); };
-      if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(put, { timeout: 1000 }); else put();
-    }, MOON_LATE_MS);
-  });
-}
-window.addEventListener('resize', () => { skyAt = ''; const host = $('v-sky'); if (host && !host.hidden) paintSky(true); });
-(() => {
-  const scroller = document.querySelector('main.body');
-  if (!scroller) return;
-  let frame = 0;
-  scroller.addEventListener('scroll', () => {
-    if (frame) return;
-    frame = requestAnimationFrame(() => {
-      frame = 0;
-      const y = scroller.scrollTop * SKY_DRIFT;
-      const host = $('v-sky');
-      // 9.1: only the inner layer slides; the frame and its soft top edge
-      // stay where they are, so what rises under the head fades through it.
-      const layer = $('v-sky-in');
-      if (layer) layer.style.transform = y ? `translate3d(0, ${(-y).toFixed(1)}px, 0)` : '';
-      // And it fades as it goes, so the moon is all but gone before it
-      // reaches the head.
-      if (host) host.style.opacity = y ? String(Math.max(0, 1 - y / SKY_FADE).toFixed(3)) : '';
-      // 9.1: once the page has moved, what scrolls under the head fades out
-      // through a soft edge (review.css .body.scrolled), never a cut.
-      scroller.classList.toggle('scrolled', scroller.scrollTop > 2);
-    });
-  }, { passive: true });
-})();
-
 function paint(r) {
   settleReveal(r);
-  paintSky(!!r && (!!r.work || r.kind === 'valorant'), !!(r && r.work));
   paintEye(r);
   // The share sheet stays open over a new version of the review it was
   // opened on, drawn again; over any other, or none, it closes.
   const sameReview = !!(r && current && r.id && r.id === current.id);
-  // The match's menu, with a saved review that is whole; the menu and the
-  // confirm close over any other review, or none, or one being made again,
-  // the confirm even with its delete still asked of main (closeDelete's
-  // force): it deletes only the review it was opened on (deleteFor).
-  $('more').hidden = !r || !r.id || !!r.work || typeof window.occlara.deleteMatch !== 'function';
-  if (!sameReview || $('more').hidden) { closeMore(false); closeDelete(false, true); }
   $('share').hidden = true;
   if (!r || r.work) { closeShare(false); shareVerdict = null; }
   if (window.RatingView && (!r || r.work || r.kind !== 'valorant' || r.locked === true)) window.RatingView.paint(null);
-  if (!r || r.work || r.kind !== 'valorant' || r.locked === true) paintHighlight(null);
   if (!r) {
     progressFor = null;
     paintBuilding(null);
@@ -2749,8 +1993,6 @@ function paint(r) {
   $('ask').hidden = !r.id || !!r.work;
   if (r.work) { progressFor = null; paintBuilding(r.work); return; }
   const wasBuilding = !$('building').hidden;
-  // Whole at last: the loading screen falls away where it stood (Orbit).
-  if (wasBuilding) ghostBuilding();
   paintBuilding(null);
   // LOCKED (8.7): its numbers and the upgrade card, and nothing else: no
   // Verdict, no progress, no reveal and no sound (paintLocked).
@@ -2776,13 +2018,11 @@ function paint(r) {
     paintProgress(r);
     paintRiot(r);
     // Whole at last, it rises in where the loading screen was.
-    // With motion it is said ready first and opens out of that card (Orbit,
-    // readyFirst); without, it rises in as it always did.
     if (wasBuilding) {
-      const ready = !lessMotion() && !!$('v-ready');
       $('vreview').classList.remove('v-arrive');
-      if (!ready) { void $('vreview').offsetWidth; $('vreview').classList.add('v-arrive'); }
-      startReveal(r, verdict, ready);
+      void $('vreview').offsetWidth;
+      $('vreview').classList.add('v-arrive');
+      startReveal(r, verdict);
     }
     arriveRows();
     jumpIfAsked(r);
@@ -2801,16 +2041,11 @@ function paint(r) {
   const g = r.game || {};
   $('r-champ').textContent = g.champion || 'Your game';
   // The middot the Valorant line carries, so the two agree.
-  const bits = [g.role, lolModeName(g.mode), g.duration].filter(Boolean);
+  const bits = [g.role, g.mode, g.duration].filter(Boolean);
   $('r-meta').textContent = bits.join('  ·  ');
 
-  paintLolVerdict(verdict, g);
-  // SAID ONCE (9.1): the Verdict's line names the champion, the role, the
-  // queue and the length, so the plain line over it goes while it is shown
-  // ("Ahri / Mid, Summoner's Rift, 30:00", then the same again under it).
-  const ident = document.querySelector('#review > .ident');
-  if (ident) ident.hidden = !!verdict;
-  paintScores(r.scoreline || {}, g.durationSec);
+  paintLolVerdict(verdict);
+  paintScores(r.scoreline || {});
   paintCommon(r, { grade: $('r-scores') }, verdict);
   paintProgress(r);
   $('r-death-head').textContent = (r.deaths || {}).headline || '';
@@ -2893,9 +2128,9 @@ function paintLocked(r) {
     resetSections();
     const g = r.game || {};
     $('r-champ').textContent = g.champion || 'Your game';
-    $('r-meta').textContent = [g.role, lolModeName(g.mode), g.duration].filter(Boolean).join('  ·  ');
+    $('r-meta').textContent = [g.role, g.mode, g.duration].filter(Boolean).join('  ·  ');
     paintLolVerdict(null);
-    paintScores(r.scoreline || {}, g.durationSec);
+    paintScores(r.scoreline || {});
     for (const id of ['r-death-wrap', 'r-deaths-wrap', 'r-moments-wrap', 'r-obj-wrap', 'r-skills-wrap', 'r-next-wrap']) $(id).hidden = true;
     $('r-deaths').replaceChildren();
     $('r-scores').after(card);
@@ -2923,12 +2158,9 @@ function paintLockedValorant(r) {
   $('v-focus-wrap').hidden = true;
   $('v-focus').textContent = '';
   paintVerdictStat($('v-stat'), null);
-  // A locked review judges nothing: no agent floating, no medal.
-  paintVerdictAgent($('v-agent'), null);
-  paintMedals(null, null);
   $('v-verdict').classList.remove('graded');
   const resultEl = $('v-result');
-  resultEl.textContent = g.result ? g.result : 'Match review';
+  resultEl.textContent = g.result ? g.result.toUpperCase() : 'MATCH REVIEW';
   resultEl.className = 'v-result' + (g.result === 'Victory' ? ' win' : g.result === 'Defeat' ? ' loss' : '');
   const score = String(g.score || '').split('-');
   $('v-score').textContent = score.length === 2 ? `${score[0]} : ${score[1]}` : '';
@@ -2942,8 +2174,6 @@ function paintLockedValorant(r) {
   // is Riot's numbers against Riot's numbers, no grade in it.
   for (const id of ['v-summary-wrap', 'v-rounds-wrap', 'v-study-wrap', 'v-refused-wrap', 'v-rating-wrap']) $(id).hidden = true;
   $('v-rounds').replaceChildren();
-  // With the rounds hidden, Every round has nowhere to go (9.1).
-  $('v-every').hidden = true;
 }
 
 $('lk-upgrade').addEventListener('click', () => { if (typeof window.occlara.openUpgrade === 'function') window.occlara.openUpgrade(); });
@@ -3033,16 +2263,11 @@ for (const b of $('share-sheet').querySelectorAll('.sh-opt')) {
 }
 $('share').addEventListener('click', () => (shareOpen() ? closeShare(false) : openShare()));
 $('sh-close').addEventListener('click', () => closeShare(true));
-// Save hands the image over and Windows asks where to keep it (verdict-card.js
-// save, true once handed over): that dialog is what the player sees next, so
-// nothing here says Saved (9.2.3). It said Saved as the dialog opened, before
-// anything was written, and still after a cancel, and a screen reader heard
-// it either way. An image that could not be made says so.
 $('sh-save').addEventListener('click', () => {
   const v = shareVerdict;
   if (!v || !window.VerdictCard) return;
   Promise.resolve(window.VerdictCard.save(v, { size: share.size, paper: share.paper }))
-    .then((done) => { if (!done) sayOn($('sh-save'), 'Could not save'); });
+    .then((done) => sayOn($('sh-save'), done ? 'Saved' : 'Could not save'));
 });
 $('sh-copy').addEventListener('click', () => {
   const v = shareVerdict;
@@ -3052,195 +2277,15 @@ $('sh-copy').addEventListener('click', () => {
 });
 
 let current = null;
-// A page of the main window has no window of its own to close: the bar's
-// links, the back arrow and the mouse's back button are how a player leaves it.
+// A page of the main window has no window of its own to close: the sidebar
+// and All matches are how a player leaves it.
 const closeWindow = () => { if (!(window.occlaraEmbedded && window.occlaraEmbedded())) window.occlara.close(); };
 $('close').addEventListener('click', closeWindow);
-
-/*
- * THE WAY BACK (9.1, the owner's item 7): the arrow at the head's left goes
- * back to where the player came from, the app's own history (shell-nav.js
- * createHistory through the bridge's `history`), with Matches when there is
- * nothing behind this page (opened from a toast, or the window made again).
- * It says where it goes: "Matches", "Home", "Clips", by the history's
- * backLabel, kept current by its pushes. "All matches" is gone: this is it.
- */
-const BACK_FALLBACK = 'matches';
-const BACK_DEFAULT = 'Matches';
-const historyApi = () => (window.occlara && window.occlara.history && typeof window.occlara.history.back === 'function' ? window.occlara.history : null);
-function backTo(s) {
-  const label = s && s.back === true && typeof s.backLabel === 'string' && s.backLabel.trim() ? s.backLabel.trim() : BACK_DEFAULT;
-  $('back-label').textContent = label;
-  $('back').setAttribute('aria-label', `Back to ${label}`);
-  $('back').title = `Back to ${label}`;
-}
-function goBack() {
-  const h = historyApi();
-  if (h) { Promise.resolve(h.back({ fallback: BACK_FALLBACK })).catch(() => {}); return; }
-  if (typeof window.occlara.openMatches === 'function') window.occlara.openMatches();
-}
-$('back').addEventListener('click', goBack);
-{
-  const h = historyApi();
-  if (h && typeof h.state === 'function') Promise.resolve(h.state()).then(backTo).catch(() => {});
-  if (h && typeof h.onChange === 'function') h.onChange(backTo);
-}
-
-/*
- * THE MATCH'S MENU AND DELETE MATCH (9.1, the owner's item 18). The menu
- * under the head's three dots holds Delete match; it opens on a press, or
- * the down arrow with the focus on its first row, and closes on Escape, Tab,
- * a press outside it or a row chosen. Delete match asks first, plainly, Keep
- * it focused; Delete match then asks main (MATCH_DELETE), which removes the
- * review, its clips and its frames and takes this page back where the player
- * came from, or to Matches. Main refuses mid match and while the review is
- * still being built, and the confirm says why.
- */
-const DELETE_SAID = {
-  match: 'You can delete it once your match is over.',
-  working: 'This review is still being made. You can delete it once it is whole.',
-  gone: 'This match was already deleted.',
-  bad: 'This match could not be deleted.',
-  failed: 'This match could not be deleted. Try again.',
-  // Main deletes all of it or keeps the match (9.2.2, index.js deleteMatch).
-  held: 'Another program has a file of this match open, so it was kept. Close it and try again.',
-};
-const DELETE_BODY = 'Its review, its clips and the frames kept of it are removed from this PC. This cannot be undone.';
-const DELETE_IMPORT = ' Your video file is kept, and the game it used is not given back.';
-const menuOpen = () => !$('more-menu').hidden;
-const deleteOpen = () => !$('del-scrim').hidden;
-let menuOutside = null;
-function openMore(focusFirst) {
-  if ($('more').hidden) return;
-  $('more-menu').hidden = false;
-  $('more').setAttribute('aria-expanded', 'true');
-  if (focusFirst) $('delete-match').focus();
-  if (!menuOutside) {
-    menuOutside = (e) => { if (!e.target || !e.target.closest || !e.target.closest('.v-more-wrap')) closeMore(false); };
-    document.addEventListener('pointerdown', menuOutside, true);
-  }
-}
-function closeMore(refocus) {
-  if (menuOutside) { document.removeEventListener('pointerdown', menuOutside, true); menuOutside = null; }
-  if (!menuOpen()) return;
-  $('more-menu').hidden = true;
-  $('more').setAttribute('aria-expanded', 'false');
-  if (refocus) $('more').focus();
-}
-// Opened from the keyboard (Enter or Space: a click with no pointer, detail
-// 0), the menu takes the focus onto its first row, as the arrows do.
-$('more').addEventListener('click', (e) => (menuOpen() ? closeMore(false) : openMore(!!e && e.detail === 0)));
-$('more').addEventListener('keydown', (e) => {
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); openMore(true); }
-});
-$('more-menu').addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMore(true); return; }
-  if (e.key === 'Tab') { closeMore(false); return; }
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') { e.preventDefault(); $('delete-match').focus(); }
-});
-$('delete-match').addEventListener('click', () => askDelete());
-
-function askDelete() {
-  closeMore(false);
-  if (!current || !current.id || typeof window.occlara.deleteMatch !== 'function') return;
-  // One confirm at a time: a menu reached behind it from the keyboard (its
-  // buttons disabled while main deletes let the focus go) opens no second
-  // over it, and a match whose delete is still asked is not asked again.
-  if (deleteOpen() || deletesAsked.has(current.id)) return;
-  deleteFor = current.id;
-  $('del-said').hidden = true;
-  $('del-said').textContent = '';
-  // What goes, as Matches says it: an import's own video file stays (9.1).
-  $('del-body').textContent = DELETE_BODY + (current.imported ? DELETE_IMPORT : '');
-  $('del-go').disabled = false;
-  $('del-go').textContent = 'Delete match';
-  $('del-keep').disabled = false;
-  $('del-scrim').hidden = false;
-  $('del-keep').focus();
-}
-/*
- * A DELETE UNDER WAY IS NOT KEPT (9.2.3, Matches' rule). While main deletes
- * (a file another program holds is tried again for about four seconds),
- * Keep it, Escape and the backdrop used to close the confirm as if the match
- * were kept: main deleted it all the same and took the page back, or wrote
- * its refusal into the closed confirm. Now the confirm waits for the answer,
- * Keep it disabled with Delete, and the answer closes it or says why.
- *
- * AND IT DELETES THE REVIEW IT WAS OPENED ON (9.2.3, `deleteFor`), never the
- * one painted when Delete is pressed. Main pushes every review it shows to
- * this page, so while a held file was tried the player could open another
- * (Matches by the bar, Home, Ctrl+Shift+E): the confirm, kept up by the rule
- * above, said main's refusal over that one with Delete live, and a press
- * deleted the review on screen, which nobody had asked to delete. So another
- * review painted, or none, or work begun on this one, closes the confirm
- * whatever is under way (`force`, as before 9.2.3), and an answer coming back
- * to a confirm closed so is dropped: it is about a match the page no longer
- * shows (main takes the page back only from the review it deletes).
- */
-let deleteFor = null;            // the id the open confirm asks about (askDelete)
-const deletesAsked = new Set();  // the ids this page asked main to delete, until each answers
-function closeDelete(refocus, force) {
-  if (!deleteOpen()) return;
-  // The player's own closes (Keep it, Escape, the backdrop) wait for the answer.
-  if (!force && deletesAsked.has(deleteFor)) return;
-  $('del-scrim').hidden = true;
-  deleteFor = null;
-  if (refocus && !$('more').hidden) $('more').focus();
-}
-async function doDelete() {
-  const id = deleteFor;
-  if (!id || deletesAsked.has(id) || $('del-go').disabled) return;
-  deletesAsked.add(id);
-  $('del-go').disabled = true;
-  $('del-keep').disabled = true;
-  $('del-go').textContent = 'Deleting';
-  let got = null;
-  try { got = await window.occlara.deleteMatch(id); } catch { got = null; }
-  deletesAsked.delete(id);
-  // Closed meanwhile (another review painted, or none, or work begun on this
-  // one): the answer has no confirm to be said in. Nor is an open one this
-  // delete's: askDelete opens none for a match whose delete is still asked.
-  if (deleteFor !== id) return;
-  $('del-go').disabled = false;
-  $('del-keep').disabled = false;
-  $('del-go').textContent = 'Delete match';
-  // Main has taken the page back already; the dialog goes with it.
-  if (got && got.ok) { closeDelete(false); return; }
-  const why = (got && got.error) || 'failed';
-  if (why === 'gone') { closeDelete(false); goBack(); return; }
-  $('del-said').textContent = DELETE_SAID[why] || DELETE_SAID.failed;
-  $('del-said').hidden = false;
-  // Kept: the keyboard back on Keep it, should the disabled buttons have let it go.
-  if (deleteOpen() && !$('del-dialog').contains(document.activeElement)) $('del-keep').focus();
-}
-$('del-keep').addEventListener('click', () => closeDelete(true));
-$('del-go').addEventListener('click', () => { doDelete(); });
-$('del-scrim').addEventListener('pointerdown', (e) => { if (e.target === $('del-scrim')) closeDelete(true); });
-// The confirm keeps the keyboard: Tab between its two buttons, Escape keeps the match.
-$('del-scrim').addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeDelete(true); return; }
-  if (e.key !== 'Tab') return;
-  const btns = [$('del-keep'), $('del-go')].filter((b) => !b.disabled);
-  if (!btns.length) return;
-  e.preventDefault();
-  const i = btns.indexOf(document.activeElement);
-  btns[(i + (e.shiftKey ? -1 : 1) + btns.length) % btns.length].focus();
-});
-
+$('matches').addEventListener('click', () => window.occlara.openMatches());
 $('ask').addEventListener('click', () => { if (current && current.id) window.occlara.askAbout(current.id); });
-// Every round (Orbit): down to the rounds, smoothly unless asked for less motion.
-$('v-every').addEventListener('click', () => {
-  const to = $('v-rounds-wrap');
-  if (!to || typeof to.scrollIntoView !== 'function') return;
-  const calm = !!(window.Motion && window.Motion.reduced());
-  to.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
-});
-// Esc closes what is open over the page first, the confirm, then the menu,
-// then the share sheet, and only with none open the page.
+// Esc closes the share sheet first, and only with none open the page.
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
-  if (deleteOpen()) { closeDelete(true); return; }
-  if (menuOpen()) { closeMore(true); return; }
   if (shareOpen()) { closeShare(true); return; }
   closeWindow();
 });
@@ -3256,15 +2301,9 @@ if (window.occlara.onReviewWork) {
     if (!m || !current || !current.id || m.id !== current.id) return;
     if (m.work) {
       current = { ...current, work: m.work };
-      paintHighlight(null);
-      paintSky(true, true);
       $('ask').hidden = true;
       closeShare(false);
       $('share').hidden = true;
-      $('more').hidden = true;
-      closeMore(false);
-      // As paint closes it over a review being made again, a delete asked or not.
-      closeDelete(false, true);
       paintBuilding(m.work);
       return;
     }

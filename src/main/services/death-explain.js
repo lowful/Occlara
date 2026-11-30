@@ -15,7 +15,6 @@
  */
 
 const { satOutCard } = require('../../shared/valorant-review');
-const { savedOwnSide } = require('../../shared/valorant-verify');
 
 const MAX_FRAMES = 5;
 const TEXT_MAX = 700;
@@ -34,29 +33,11 @@ function answerOf(data, at) {
 /** What is known of the death, without its pictures. */
 function factsOf(card) {
   const r = card.riot || {};
-  // Dead to their own hand or a teammate's: no enemy killed them (the review
-  // truth audit). A review saved before kept the player's own agent as the
-  // killer, "not traded" and the fall as the round's first death: read by
-  // today's rule, the card's deathBy or its feed's own entry (savedOwnSide).
-  const own = savedOwnSide(r, card.died) || {};
   return {
-    n: card.n, side: card.sideKey || null, sec: r.sec, killer: own.deathBy ? null : r.killer, weapon: r.weapon,
-    firstDeath: !!own.firstDeath, traded: own.deathBy ? null : r.traded, alive: r.alive,
-    ...(own.deathBy ? { deathBy: own.deathBy } : {}),
-    ...(own.deathBy && r.deathSpike === true ? { deathSpike: true } : {}),
+    n: card.n, side: card.sideKey || null, sec: r.sec, killer: r.killer, weapon: r.weapon,
+    firstDeath: !!r.firstDeath, traded: r.traded, alive: r.alive,
     planted: !!card.planted, afterPlant: !!r.afterPlant, spot: card.spot || null,
     ...(typeof r.place === 'string' ? { place: r.place } : {}),
-    // The round before the death (the context audit, Nov 2026), as the card
-    // keeps it: the kill feed, the plant and how the round ended, so the
-    // answer is told the half minute that led to it (server round-situation.js).
-    ...(Array.isArray(r.feed) && r.feed.length ? { feed: r.feed } : {}),
-    ...(typeof r.plantSec === 'number' ? { plantSec: r.plantSec } : {}),
-    ...(typeof r.plantSite === 'string' && r.plantSite ? { plantSite: r.plantSite } : {}),
-    ...(r.mate === 'close' || r.mate === 'far' ? { mate: r.mate } : {}),
-    ...(typeof r.end === 'string' && r.end ? { end: r.end } : {}),
-    // A side short of five in the round, or not ruled out (9.2.3, the card's
-    // record): the answer is told no standing of it. `alive` above stays.
-    ...(r.uneven === true ? { uneven: true } : {}),
   };
 }
 
@@ -94,10 +75,7 @@ function createDeathExplain(deps) {
       ...(deps.rankBand() ? { rankBand: deps.rankBand() } : {}),
       death: { ...factsOf(card), frames: pics.frames, ...(pics.frameAt ? { frameAt: pics.frameAt } : {}),
         ...(pics.framesFrom ? { framesFrom: pics.framesFrom } : {}) },
-      // The look's judgement of the fight and what it changes too (9.2), so
-      // the answer agrees with the look shown right above it.
-      look: f && f.cause ? { cause: f.cause, what: f.what || null, better: f.better || null,
-        ...(typeof f.fight === 'string' ? { fight: f.fight } : {}), ...(typeof f.change === 'string' ? { change: f.change } : {}) } : null,
+      look: f && f.cause ? { cause: f.cause, what: f.what || null, better: f.better || null } : null,
       why: card.why || null,
       flagged: !!(r.deathFlags && (r.deathFlags.rounds || []).some((x) => x.n === n)),
     };

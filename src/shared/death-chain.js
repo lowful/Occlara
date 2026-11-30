@@ -44,8 +44,6 @@
 
 const { CAUSES, isAvoidable, recordCause, answeredKill } = require('./death-causes');
 const { satOut } = require('./sat-out');
-const { savedOwnSide } = require('./valorant-verify');
-const { carried, oursWhole, aheadOf } = require('./uneven');
 
 const fin = (v) => typeof v === 'number' && Number.isFinite(v);
 const lower = (s) => String(s == null ? '' : s).toLowerCase();
@@ -57,21 +55,15 @@ const lower = (s) => String(s == null ? '' : s).toLowerCase();
  * `cause` kinds may be a chain's first mistake; the others are what a death
  * cost or what made it worse, never its first mistake.
  */
-/*
- * `plain`: the title already says all the evidence does, so a chain shows
- * the title alone (9.1, the final critic: "First down, not traded (the first
- * one down, not traded)" said one thing twice). The kinds whose short adds a
- * fact (the second, the score standing, the place, the killer) keep it.
- */
 const KINDS = {
-  'untradeable':    { one: 'Nobody close to trade', cause: true, plain: true, gerund: 'dying where no teammate was close enough to trade' },
+  'untradeable':    { one: 'Nobody close to trade', cause: true, gerund: 'dying where no teammate was close enough to trade' },
   'early-attack':   { one: 'Early death on attack', cause: true, gerund: 'dying in the first 30 seconds on attack with the whole team still up' },
-  'no-utility':     { one: 'No ability used', cause: false, plain: true, gerund: 'taking fights with no ability used that round' },
+  'no-utility':     { one: 'No ability used', cause: false, gerund: 'taking fights with no ability used that round' },
   'repeat-spot':    { one: 'Same spot again', cause: true, gerund: 'dying at a spot you had already died at twice' },
-  'first-death':    { one: 'First down, not traded', cause: false, plain: true, gerund: 'being the first one down with nobody trading it' },
+  'first-death':    { one: 'First down, not traded', cause: false, gerund: 'being the first one down with nobody trading it' },
   'gave-advantage': { one: 'Advantage given back', cause: false, gerund: 'dying with your team up in numbers in a round it then lost' },
   'same-killer':    { one: 'Same enemy again', cause: false, gerund: 'dying to an enemy who had already killed you twice' },
-  'untraded-close': { one: 'Close teammate, no trade', cause: false, plain: true, gerund: 'dying near a teammate with nobody trading it' },
+  'untraded-close': { one: 'Close teammate, no trade', cause: false, gerund: 'dying near a teammate with nobody trading it' },
 };
 /** The look's avoidable causes, in a chain by their own key. */
 const LOOK_KINDS = Object.keys(CAUSES).filter((k) => isAvoidable(k));
@@ -127,27 +119,7 @@ function ordinal(n) {
 const COUNT = ['no', 'one', 'two', 'three', 'four', 'five'];
 const roundsWord = (ns) => (ns.length === 1 ? `round ${ns[0]}` : `rounds ${ns.slice(0, -1).join(', ')} and ${ns[ns.length - 1]}`);
 const timesWord = (n) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
-/*
- * A WHOLE SITE IS NO PLACE, NOR ANY OTHER AREA THE LOCATOR WIDENS TO (9.2.3,
- * the deep hunt, as insights.js isArea): "Mid", "Attacker Side" and "Defender
- * Side" are the map data's super regions, as wide as "A site", and "You died
- * at Mid 4 times" was a repeat no enemy learned. "Mid Top" stays a place. The
- * server's copy is match-memory.js isSite, held equal by test:deathchain.
- */
-let WIDE_AREAS = null;
-function wideAreas() {
-  if (WIDE_AREAS) return WIDE_AREAS;
-  WIDE_AREAS = new Set();
-  try {
-    for (const g of Object.values(require('./valorant-data.generated.json').mapGeometry || {})) {
-      for (const c of (g && Array.isArray(g.callouts) ? g.callouts : [])) {
-        if (c && typeof c.s === 'string' && c.s && !/^[abc]$/i.test(c.s)) WIDE_AREAS.add(c.s.toLowerCase());
-      }
-    }
-  } catch { /* no data, no area known */ }
-  return WIDE_AREAS;
-}
-const isSite = (p) => { const t = String(p || '').trim(); return /^[abc] site$/i.test(t) || wideAreas().has(t.toLowerCase()); };
+const isSite = (p) => /^[abc] site$/i.test(String(p || ''));
 const secsWord = (gap) => {
   const s = Math.round(gap * 10) / 10;
   return s <= 1 ? 'a second' : `${s} seconds`;
@@ -176,13 +148,6 @@ function rowOf(r) {
   const f = r.forensics && r.forensics.cause ? (card ? r.forensics : recordCause(r.forensics, r)) : null;
   const plantSec = card ? (rr && fin(rr.plantSec) ? rr.plantSec : null)
     : (fin(r.riotPlantMs) ? Math.round(r.riotPlantMs / 100) / 10 : null);
-  // A card saved before the review truth audit (Nov 2026) keeps the player's
-  // own agent or a teammate's as the killer of a fall or a teammate's molly,
-  // "not traded" over it, and an old server's first kill and death: read
-  // again from its feed's own entry (valorant-verify.js savedOwnSide), so the
-  // memory never says "Raze killed you" of the player's own satchel. A ledger
-  // row is reconcile's, already read so.
-  const own = card && rr ? savedOwnSide(rr, r.died) : null;
   return {
     n: r.n,
     side,
@@ -192,17 +157,13 @@ function rowOf(r) {
     out: satOut(r) || satOut(rr),
     early: !!r.early,
     sec: rr ? (fin(card ? rr.sec : r.deathSec) ? (card ? rr.sec : r.deathSec) : null) : null,
-    killer: own ? own.killer : rr ? (r.killerAgent || null) : null,
+    killer: rr ? ((card ? rr.killer : r.killerAgent) || null) : null,
     place: rr ? ((card ? rr.place : r.riotSpot) || null) : null,
     mate: rr ? ((card ? rr.mate : r.mateNear) === 'close' ? 'close' : (card ? rr.mate : r.mateNear) === 'far' ? 'far' : null) : null,
-    traded: own ? own.traded : rr && typeof rr.traded === 'boolean' ? rr.traded : null,
+    traded: rr && typeof rr.traded === 'boolean' ? rr.traded : null,
     alive: alive && fin(alive.mates) && fin(alive.enemies) ? { mates: alive.mates, enemies: alive.enemies } : null,
-    // Its five a side standing is proved wrong or cannot be ruled out (9.2.3,
-    // riot-rounds.js unevenRounds), and which side may be short: no kind says
-    // its numbers, and none is read off a side that may be (uneven.js).
-    uneven: false, ...carried(rr),
-    firstDeath: own ? own.firstDeath : !!(rr && rr.firstDeath),
-    firstKill: own ? own.firstKill : !!(rr && rr.firstKill),
+    firstDeath: !!(rr && rr.firstDeath),
+    firstKill: !!(rr && rr.firstKill),
     feed: rr && Array.isArray(rr.feed) ? rr.feed : null,
     afterPlant: !!(rr && rr.afterPlant),
     plantSec,
@@ -251,11 +212,7 @@ function escapeOf(x) {
 function found(x, rows) {
   const out = new Map();
   const look = x.look && x.look.cause;
-  // The teammates alive, never where our side may have been short of five
-  // (9.2.3, uneven.js), whose five a side count is one too many after a
-  // teammate left. The last one alive is read as the counts read it: five a
-  // side never makes one where there was none.
-  const mates = x.alive && oursWhole(x) ? x.alive.mates - 1 : null;
+  const mates = x.alive ? x.alive.mates - 1 : null;
   const lastAlive = !!(x.alive && x.alive.mates <= 1);
   const placeAt = x.place ? ` at ${x.place}` : '';
   // The look's avoidable cause, its own words.
@@ -302,7 +259,7 @@ function found(x, rows) {
       out.set('no-utility', { short: 'no ability cast that round', text: "Riot's record has no ability cast by you that round.", from: 'record' });
     }
   }
-  if (x.side === 'attacking' && x.early && !x.afterPlant && x.alive && oursWhole(x) && x.alive.mates === 5 && x.traded === false && fin(x.sec)) {
+  if (x.side === 'attacking' && x.early && !x.afterPlant && x.alive && x.alive.mates === 5 && x.traded === false && fin(x.sec)) {
     out.set('early-attack', {
       short: `dead ${x.sec} seconds in on attack with all four teammates up`,
       text: `You died ${x.sec} seconds in on attack, before any plant, with all four teammates still up.`,
@@ -310,18 +267,12 @@ function found(x, rows) {
     });
   }
   if (x.firstDeath && x.traded === false) {
-    // What it left the team is said only of a round that stood five a side:
-    // with an enemy gone the round was level after it (9.2.3, uneven).
-    out.set('first-death', { short: 'the first one down, not traded',
-      text: `You were the first one down and nobody traded it${x.uneven ? '.' : ', so your team played the round a player down.'}`, from: 'record' });
+    out.set('first-death', { short: 'the first one down, not traded', text: 'You were the first one down and nobody traded it, so your team played the round a player down.', from: 'record' });
   }
-  // In an uneven round only a lead that is certain (the enemy alone may be
-  // short), and never by its numbers, theirs one too many (9.2.3).
-  if (x.result === 'lost' && x.traded !== true && aheadOf(x.alive, x) === true) {
-    const up = x.uneven ? 'up in numbers' : `up ${x.alive.mates} against ${x.alive.enemies}`;
+  if (x.alive && x.alive.mates > x.alive.enemies && x.result === 'lost' && x.traded !== true) {
     out.set('gave-advantage', {
-      short: `your team was ${up} and lost the round`,
-      text: `Your team was ${up} when you died, and the round was lost.`,
+      short: `your team was up ${x.alive.mates} against ${x.alive.enemies} and lost the round`,
+      text: `Your team was up ${x.alive.mates} against ${x.alive.enemies} when you died, and the round was lost.`,
       from: 'record',
     });
   }
@@ -411,9 +362,7 @@ function chainIn(x, all, opts = {}) {
   const kinds = found(x, all);
   const fair = !!(x.look && x.look.cause === 'lost-duel');
   const firstKey = fair ? null : FIRST_ORDER.find((k) => kinds.has(k) && firstAllowed(k, x)) || null;
-  // A plain kind's evidence is its title said again: the title alone (KINDS `plain`).
-  const item = (k) => ({ kind: k, title: (KINDS[k] || CAUSES[k]).one, short: KINDS[k] && KINDS[k].plain ? null : kinds.get(k).short,
-    text: kinds.get(k).text, from: kinds.get(k).from });
+  const item = (k) => ({ kind: k, title: (KINDS[k] || CAUSES[k]).one, short: kinds.get(k).short, text: kinds.get(k).text, from: kinds.get(k).from });
   // No first mistake the record or the look can name, and no fair fight: what
   // the death cost is no chain of mistakes, so none is said (a close teammate
   // with no trade, or the first one down, on their own, are not the player's

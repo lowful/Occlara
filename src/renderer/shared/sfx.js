@@ -72,22 +72,6 @@ function audio() {
   return ctx;
 }
 
-/**
- * THE CONTEXT MADE AHEAD OF ITS FIRST SOUND (9.2, measured by
- * scripts/measure-smooth.js): making it opens the audio device, and on
- * Windows that held the page's main thread for about 85 ms, so Start's
- * press froze the Recording screen as it came up (an 87 ms frame). A page
- * that will make a sound calls this while it is idle: the context is made
- * then and suspended at once, so no audio stream runs before a sound is
- * asked for, and play() resumes it, off the main thread, as it always has
- * for a context made before any gesture.
- */
-function warm() {
-  if (ctx) return;
-  const c = audio();
-  if (c && c.state !== 'closed') { try { void c.suspend(); } catch { /* resumed by play() */ } }
-}
-
 /** One voice: an oscillator through its own envelope. */
 function tone(at, freq, dur, type, peak) {
   const c = audio();
@@ -224,5 +208,5 @@ function play(kind, volume) {
   }
 }
 
-  return { play, warm };
+  return { play };
 }));

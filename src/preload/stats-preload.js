@@ -3,9 +3,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 const C = require('../shared/channels');
 const I18N = require('../shared/i18n');
-const RankTiers = require('../shared/rank-tiers');
-const { iconOf } = require('../shared/agent-icons');
-const { pageMotion, subnav } = require('./page-motion');
+const { pageMotion } = require('./page-motion');
 
 /**
  * Stats dashboard bridge: read the assembled dashboard, refresh tracker
@@ -15,8 +13,6 @@ const { pageMotion, subnav } = require('./page-motion');
 contextBridge.exposeInMainWorld('occlara', {
   // Moving between pages (shared/embed.js).
   ...pageMotion(ipcRenderer),
-  // The sub switch at the page's head (Orbit, shared/subnav.js).
-  subnav,
   // i18n: the catalogue is required here (preloads have Node) and handed to the
   // renderer as a plain translator, so no surface needs Node access to be
   // translated. Read at call time, so a language change repaints correctly.
@@ -26,29 +22,10 @@ contextBridge.exposeInMainWorld('occlara', {
     hasUi: (code) => I18N.hasUi(code),
   },
 
-  // The Riot ID the page opens for, so the first change of it heard is a change (onState).
-  getState:        () => ipcRenderer.invoke(C.STATE_GET),
   getDashboard:    (mode, force) => ipcRenderer.invoke(C.STATS_DASHBOARD, mode, force),
   refreshMatches:  (mode) => ipcRenderer.invoke(C.STATS_REFRESH, mode),
   matchesFor:      (mode) => ipcRenderer.invoke(C.STATS_MATCHES, mode),
   rankHistory:     (force) => ipcRenderer.invoke(C.STATS_RANK_HISTORY, force),
-  // 9.1, the owner's item 10: the tier's own bundled icon (sync:rankicons),
-  // or null for a name the ladder does not know; and the way to the next tier
-  // from a rank history point (rank-tiers.js), the RR as the game shows it.
-  rankIcon:        (tier) => { const f = RankTiers.iconFile(tier); return f ? `../../../assets/${f}` : null; },
-  // An agent's bundled icon (npm run sync:agenticons), as the shell's: Top
-  // agents draws at once and offline, never from valorant-api.com, and a name
-  // the game data does not know is null (the page's letter badge).
-  agentArt:        (name) => { const r = iconOf('valorant', name); return r ? `../../../assets/${r}` : null; },
-  rankProgress:    (tier, elo) => {
-    // An elo of 0 is a rank only at Iron 1, 0 RR (9.1); an unrated point carries 0 too.
-    const place = RankTiers.placeOf(tier);
-    if (place === null || typeof elo !== 'number' || !Number.isFinite(elo) || elo < 0 || (elo === 0 && place !== 0)) return null;
-    // Below Immortal the RR is the elo's last two digits, as Home reads it (home-model.js inTier).
-    const capped = RankTiers.capped(tier);
-    const rr = capped ? Math.round(elo) % 100 : RankTiers.rrOf(tier, elo);
-    return rr === null ? null : { rr, next: RankTiers.nextOf(tier), capped };
-  },
   // What the page was opened to show, taken once: 'journey' from Home's Rank
   // journey, else null (8.4.1).
   openedFor:       () => ipcRenderer.invoke(C.STATS_OPENED_FOR),

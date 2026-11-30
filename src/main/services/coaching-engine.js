@@ -19,7 +19,6 @@ const MAX_IN_FLIGHT = 4;
 // that long.
 const READ_TIMEOUT_MS = 12000;
 const spectate = require('../../shared/spectate-tells');
-const { weaponWord, mapWord, placeWord, seenWord } = require('../../shared/log-words');
 const { RoundLedger, clockSeconds, isBuyPhase, BUY_MAX_LEFT, ROUND_SECONDS } = require('../../shared/valorant-rounds');
 const { MatchEndWatch, isFinalScore } = require('../../shared/match-end');
 const { ReadCadence } = require('../../shared/read-cadence');
@@ -156,14 +155,6 @@ class CoachingEngine extends EventEmitter {
     // resumed match loses nothing.
     this.endedMatch = null;
     this.afterEnd = [];
-    // A match a new one closed into the library (closeUnendedMatch), with its
-    // own ledger. Set after that close's own beginMatch, so it is kept through
-    // the match that closed it, until the next beginMatch (that match's end,
-    // another new match or another close) or a Start: the save of its review
-    // (match-ended, index.js onValorantMatchEnded) reads when the screen saw
-    // it start off its own rounds (watchedFrom), and the ledger in hand is
-    // the new match's by then. Never resumed, unlike endedMatch.
-    this.closedMatch = null;
     // The look for the match's agent on the player's own HUD (lookForAgent),
     // and this frame's spectate read, which the look weighs.
     this.agentLook = freshLook();
@@ -242,7 +233,6 @@ class CoachingEngine extends EventEmitter {
     this.matchStartedAt = Date.now();
     this.endedMatch = null;
     this.afterEnd = [];
-    this.closedMatch = null;
     // No agent is asked for at Start: it is read off the player's own HUD as
     // the match is played (lookForAgent).
     this.agentLook = freshLook();
@@ -428,12 +418,8 @@ class CoachingEngine extends EventEmitter {
       && !spectate.KILLED_BY_PLAYER.test(String(u.killFeed || '')) && !hud.spectating;
     if (sameRound && soon && ownHud) {
       const c = this.matchContext;
-      // No read's words in the log (9.2.3, log-words.js): a tell quotes the
-      // screen, a teammate's name in SPECTATING, a killer's in KILLED BY, and
-      // players share debug.log. What fired and what it changed, as numbers
-      // and the game data's own words.
       console.log(`[engine] death withdrawn: the next read is the player's own HUD again, ${u.playerHp} health`
-        + ` and ${weaponWord(u.playerWeapon)}, as before the death on a weak tell`);
+        + ` and ${u.playerWeapon} (the death read "${t.tell}")`);
       t.withdrawn = true;
       if (t.seen) t.seen.died = false;
       // The ledger as it stood before that frame, the frame filed again as no
@@ -561,16 +547,12 @@ class CoachingEngine extends EventEmitter {
   closeUnendedMatch(ctx) {
     const enough = this.ledger.size() >= this.endWatch.minRounds;
     const snap = enough ? this.matchSnapshot('next-match', ctx) : null;
-    const ledger = this.ledger;
     console.log(`[engine] the last match was never seen ending: `
       + (snap ? `reviewing its ${snap.rounds.length} rounds` : 'too short to review'));
     this.endWatch.reset();
     this.endedMatch = null;
     this.afterEnd = [];
     this.beginMatch(true);
-    // Its own rounds beside its snapshot, for the save (closedMatch, above):
-    // the new match's ledger is the one in hand from here.
-    if (snap) this.closedMatch = { snap, ledger };
     if (snap) this.requestMatchReview(snap);
   }
 
@@ -618,7 +600,6 @@ class CoachingEngine extends EventEmitter {
    */
   beginMatch(resetAgent) {
     this.ledger = new RoundLedger();
-    this.closedMatch = null;
     this.matchStartedAt = Date.now();
     this.playerNotes = [];
     this.matchMemory = [];
@@ -1413,7 +1394,7 @@ class CoachingEngine extends EventEmitter {
     const fits = this.labelCandidates();
     if (fits.length && MAP_LABEL_INDEX[v.toLowerCase()] && !fits.includes(v.toLowerCase())) {
       if (!same(this.lastRefusedMap, v)) {
-        console.log(`[engine] map read ${mapWord(v)} refused: the printed labels (${labelWords(this.seenLabels)}) fit only ${fits.join(', ')}`);
+        console.log(`[engine] map read ${v} refused: the printed labels (${this.seenLabels.join(', ')}) fit only ${fits.join(', ')}`);
       }
       this.lastRefusedMap = v;
       return;
@@ -1428,7 +1409,7 @@ class CoachingEngine extends EventEmitter {
         this.mapDoubt = 0;
         this.labelDoubt = 0;
         this.matchContext.mapUncertain = false;
-        console.log(`[engine] map locked: ${mapWord(v)}`);
+        console.log(`[engine] map locked: ${v}`);
       } else {
         this.pendingMap = v;
       }
@@ -1437,7 +1418,7 @@ class CoachingEngine extends EventEmitter {
 
     // Locked and this read agrees: clear any pending doubt.
     if (same(this.matchContext.map, v)) {
-      if (this.mapDoubt) console.log(`[engine] map doubt cleared, still ${mapWord(this.matchContext.map)}`);
+      if (this.mapDoubt) console.log(`[engine] map doubt cleared, still ${this.matchContext.map}`);
       this.mapDoubt = 0;
       this.mapChallenger = null;
       this.matchContext.mapUncertain = false;
@@ -1454,7 +1435,7 @@ class CoachingEngine extends EventEmitter {
     }
 
     if (this.mapDoubt >= 2) {
-      console.log(`[engine] map corrected: ${mapWord(this.matchContext.map)} -> ${mapWord(v)} (2 agreeing contradictions)`);
+      console.log(`[engine] map corrected: ${this.matchContext.map} -> ${v} (2 agreeing contradictions)`);
       this.matchContext.map = v;
       this.mapDoubt = 0;
       this.mapChallenger = null;
@@ -1468,7 +1449,7 @@ class CoachingEngine extends EventEmitter {
       this.remember(`Map corrected to ${v}`);
     } else {
       this.matchContext.mapUncertain = true;
-      console.log(`[engine] map in doubt: locked ${mapWord(this.matchContext.map)}, read ${mapWord(v)} (callouts suppressed)`);
+      console.log(`[engine] map in doubt: locked ${this.matchContext.map}, read ${v} (callouts suppressed)`);
     }
   }
 
@@ -1500,7 +1481,7 @@ class CoachingEngine extends EventEmitter {
     if (id.confident && id.map) {
       if (this.matchContext.map !== id.map) {
         console.log(`[engine] map identified from printed labels as ${id.map}`
-          + ` (was ${this.matchContext.map ? mapWord(this.matchContext.map) : 'unknown'}), labels: ${labelWords(this.seenLabels)}`);
+          + ` (was ${this.matchContext.map || 'unknown'}), labels: ${this.seenLabels.join(', ')}`);
         this.matchContext.map = id.map;
         this.matchContext.playerSpot = null;
         this.matchContext.playerSpotVerified = false;
@@ -1551,8 +1532,8 @@ class CoachingEngine extends EventEmitter {
     if (maps.includes(locked)) { this.labelDoubt = 0; return; }
     this.labelDoubt = (this.labelDoubt || 0) + 1;
     if (this.labelDoubt < 2) return;
-    console.log(`[engine] map lock released: ${mapWord(this.matchContext.map)} has no "${placeWord(label)}"`
-      + ` (labels: ${labelWords(this.seenLabels)})`);
+    console.log(`[engine] map lock released: ${this.matchContext.map} has no "${label}"`
+      + ` (labels: ${this.seenLabels.join(', ')})`);
     this.matchContext.map = null;
     this.pendingMap = null;
     this.mapDoubt = 0;
@@ -1919,7 +1900,7 @@ class CoachingEngine extends EventEmitter {
           || (mid && now - mid.buyEnd >= MID_HOLD_MS);
         if (this.scoreboardChallenge === sig && mid && !confirmsMid) {
           console.log(`[engine] score step to ${updates.teamScore}-${updates.enemyScore} held: read in the round `
-            + `the buy phase at ${prevTeam}-${prevEnemy} opened (${left === null ? 'no clock' : updates.clock})`);
+            + `the buy phase at ${prevTeam}-${prevEnemy} opened (${updates.clock || 'no clock'})`);
           delete updates.roundNumber;
           delete updates.teamScore;
           delete updates.enemyScore;
@@ -2069,9 +2050,7 @@ class CoachingEngine extends EventEmitter {
         && !stepped && sameRound && this.lastDeathAt > 0 && !this.onTrial) {
       if (!this.returnHeld) {
         this.returnHeld = true;
-        console.log('[engine] holding a return from the dead for a second read: alive'
-          + `${typeof updates.playerHp === 'number' ? ` at ${updates.playerHp} health` : ''}${updates.phase ? `, ${updates.phase}` : ''}`
-          + `, ${leftNow} s on the round clock, which carries on the clock at the death`);
+        console.log(`[engine] holding a return from the dead for a second read: "${String(updates.aliveTell || '').slice(0, 50)}"`);
         delete updates.playerAlive;
         if (updates.phase === 'active' || updates.phase === 'postplant') {
           heldPhase = updates.phase;
@@ -2157,8 +2136,7 @@ class CoachingEngine extends EventEmitter {
     // the weak ones, a gun changed and the model's own "dead", do not.
     if ((updates.playerAlive === false || updates.phase === 'dead') && hud.confidence !== 'strong'
         && spectate.countsSpectators(updates.aliveTell)) {
-      console.log('[engine] ignoring a dead read on the spectator counter, with no strong sign beside it: '
-        + `${[updates.playerAlive === false ? 'alive false' : null, updates.phase === 'dead' ? 'phase dead' : null].filter(Boolean).join(' and ')} dropped`);
+      console.log(`[engine] ignoring a dead read on the spectator counter: "${String(updates.aliveTell).slice(0, 60)}"`);
       delete updates.playerAlive;
       if (updates.phase === 'dead') delete updates.phase;
       this.matchContext.spectateSuspected = false;
@@ -2220,7 +2198,7 @@ class CoachingEngine extends EventEmitter {
         && !spectate.countsSpectators(tell);
       this.aliveFalseStreak = (this.aliveFalseStreak || 0) + 1;
       if (proven) {
-        if (this.aliveFalseStreak === 1) console.log(`[engine] death seen on one frame: its tell names the death, ${updates.playerHp == null ? 'no health read' : 'health 0'}`);
+        if (this.aliveFalseStreak === 1) console.log(`[engine] death seen on one frame: "${tell}"`);
       } else if (this.aliveFalseStreak < 2 && prevAlive !== false) {
         // Unproven, wait for a second read: the phase as much as the flag.
         delete updates.playerAlive;
@@ -2234,6 +2212,7 @@ class CoachingEngine extends EventEmitter {
         this.lastLiveClock = { at: now, left: liveLeft };
       }
     }
+    if (updates.aliveTell) this.lastAliveTell = String(updates.aliveTell).slice(0, 60);
 
     // NOBODY DIES IN A BUY PHASE. The barriers are up, and what a dead read
     // there sees is the COMBAT REPORT of the round before ("KILLED BY Reyna" in
@@ -2317,8 +2296,8 @@ class CoachingEngine extends EventEmitter {
       this.lastRoundClock = { at: now, left: clockLeft, phase: updates.phase };
     }
     if (inBuy && (updates.playerAlive === false || updates.phase === 'dead')) {
-      console.log('[engine] ignoring a dead read in the buy phase, it is the combat report of the round before:'
-        + ` alive kept${updates.phase === 'dead' ? ', the phase taken as buy' : ''}`);
+      console.log('[engine] ignoring a dead read in the buy phase, it is the combat report of the round before'
+        + (updates.aliveTell ? ` ("${String(updates.aliveTell).slice(0, 50)}")` : ''));
       updates.playerAlive = true;
       if (updates.phase === 'dead') updates.phase = 'buy';
       this.matchContext.spectateSuspected = false;
@@ -2365,7 +2344,7 @@ class CoachingEngine extends EventEmitter {
       if (v === null || v === undefined) continue;
       if (spectatingNow && SPECTATOR_OWNED.includes(key)) {
         if (this.matchContext[key] !== v) {
-          console.log(`[engine] ignoring ${key}="${seenWord(key, v)}" while spectating (it belongs to the spectated player)`);
+          console.log(`[engine] ignoring ${key}="${v}" while spectating (it belongs to the spectated player)`);
         }
         continue;
       }
@@ -2410,7 +2389,7 @@ class CoachingEngine extends EventEmitter {
         this.matchContext.teamReadAt = now;
         if (prevRead && String(prevRead).toLowerCase() !== String(v).toLowerCase()) {
           this.remember(`Team plan changed: ${v}`);
-          console.log('[engine] team plan changed');
+          console.log(`[engine] team plan changed: "${prevRead}" -> "${v}"`);
         }
         continue;
       }
@@ -2464,7 +2443,7 @@ class CoachingEngine extends EventEmitter {
       // until the next read (judgeTrial), with what it is about to change.
       const tell = String(updates.aliveTell || '');
       const trial = {
-        frame: this.analyzedFrames, at: now,
+        frame: this.analyzedFrames, at: now, tell: tell.slice(0, 60),
         team: this.matchContext.teamScore | 0, enemy: this.matchContext.enemyScore | 0,
         hp: this.matchContext.playerHp, weapon: this.matchContext.playerWeapon, phase: prevPhase,
         consecutiveDeaths: this.matchContext.consecutiveDeaths, consecutiveWins: this.matchContext.consecutiveWins,
@@ -2503,7 +2482,8 @@ class CoachingEngine extends EventEmitter {
         note(`Player has died ${this.matchContext.consecutiveDeaths} rounds in a row`);
       }
       console.log(`[engine] death registered via ${diedByPhase ? 'phase' : 'alive flag'}`
-        + (this.onTrial ? ', on a weak tell: the next read can withdraw it' : ', on the death screen'));
+        + (this.lastAliveTell ? ` ("${this.lastAliveTell}")` : '')
+        + (this.onTrial ? ', on a weak tell: the next read can withdraw it' : ''));
     }
     // Back alive: a new round started for this player.
     if ((updates.phase === 'active' && prevPhase === 'dead')
@@ -3025,9 +3005,6 @@ const MAP_LABEL_INDEX = (() => {
     return {};
   }
 })();
-
-/** The printed labels seen so far as a line of the log may say them (log-words.js). */
-const labelWords = (labels) => (labels || []).map(placeWord).join(', ');
 
 /**
  * A printed label as the index stores it.

@@ -30,8 +30,6 @@
  */
 
 const { iconOf } = require('./agent-icons');
-// A League mode by its name, never the API's 'CLASSIC' (9.2.3).
-const { lolMode } = require('./display');
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + 's')}`;
 const times = (n) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
@@ -173,22 +171,16 @@ function valorantStandout(r) {
   const rows = (Array.isArray(r.rounds) ? r.rounds : []).filter((x) => x && x.riot && typeof x.n === 'number');
   const killsOf = (x) => (typeof x.riot.kills === 'number' ? x.riot.kills : 0);
   const top = rows.reduce((m, x) => Math.max(m, killsOf(x)), 0);
-  // Every round at the most, so a second one is never hidden behind the first,
-  // said so it cannot be read as the kills spread over the rounds (9.1, the
-  // final critic: "Four kills in rounds 11 and 17" read as four across both).
-  const killsIn = (k, word) => {
+  // Every round at the most, so a second one is never hidden behind the first.
+  const where = (k) => {
     const ns = rows.filter((x) => killsOf(x) === k).map((x) => x.n);
-    return ns.length === 1 ? `${word} kills in round ${ns[0]}`
-      : ns.length === 2 ? `${word} kills in each of rounds ${ns[0]} and ${ns[1]}`
-        : `${word} kills in each of ${ns.length} rounds`;
+    return ns.length === 1 ? `round ${ns[0]}` : ns.length === 2 ? `rounds ${ns[0]} and ${ns[1]}` : `each of ${ns.length} rounds`;
   };
   // A Sage revive can make six: the count is said as it was, never rounded down to five.
   // It can also make five kills that are not all five enemies, so a round is an
   // ace only when its kill feed shows the player killing five different enemy
   // agents (va, valorant-verify.js killFeedOf). A round without that proof is
-  // its count, 5K, never an ace by its number alone. The replay, Clips and
-  // the highlights hold the same rule and the same names (9.1, rating.js
-  // aceInFeed and killsName; this file stays pure of them, test:verdict).
+  // its count, 5K, never an ace by its number alone.
   const isAce = (x) => {
     const feed = Array.isArray(x.riot.feed) ? x.riot.feed : (Array.isArray(x.feed) ? x.feed : []);
     const victims = new Set(feed.filter((k) => k && k.by === 'me' && k.on === 'enemy' && typeof k.va === 'string' && k.va)
@@ -197,17 +189,13 @@ function valorantStandout(r) {
   };
   if (top >= 5) {
     const ace = rows.some((x) => killsOf(x) === top && isAce(x));
-    return { value: ace ? 'Ace' : `${top}K`, label: killsIn(top, top === 5 ? 'Five' : String(top)) };
+    return { value: ace ? 'Ace' : `${top}K`, label: `${top === 5 ? 'Five' : top} kills in ${where(top)}` };
   }
-  if (top === 4) return { value: '4K', label: killsIn(4, 'Four') };
-  // A clutch won ALIVE (9.1, the AI audit; insights.js clutchWonAlive): the
-  // player left last who died before the spike won the round won it for the
-  // team, not as the last one standing, and is no standout.
-  const clutch = rows.filter((x) => x.riot.clutch && x.riot.clutch.won === true && num(x.riot.clutch.vs) !== null && x.riot.clutch.vs >= 1
-    && x.died === false)
+  if (top === 4) return { value: '4K', label: `Four kills in ${where(4)}` };
+  const clutch = rows.filter((x) => x.riot.clutch && x.riot.clutch.won === true && num(x.riot.clutch.vs) !== null && x.riot.clutch.vs >= 1)
     .reduce((best, x) => (!best || x.riot.clutch.vs > best.riot.clutch.vs ? x : best), null);
   if (clutch) return { value: `1v${clutch.riot.clutch.vs}`, label: `Clutch won in round ${clutch.n}` };
-  if (top === 3) return { value: '3K', label: killsIn(3, 'Three') };
+  if (top === 3) return { value: '3K', label: `Three kills in ${where(3)}` };
   const first = rows.filter((x) => x.riot.firstKill === true).length;
   if (first >= 2) return { value: String(first), label: 'First kills of the round' };
   return null;
@@ -291,7 +279,7 @@ function of(review) {
     stats: statsOf(lol
       ? [['K/D/A', kda], ['CS', num(sl.cs)], ['CS at 10', num(sl.csAt10)], ['Ward', num(sl.ward)]]
       : [['K/D/A', kda], ['ACS', num(sl.acs)], ['ADR', num(sl.adr)], ['HS', hs !== null ? `${hs}%` : null]]),
-    sub: join(lol ? [game.role, lolMode(game.mode)] : [game.agent, game.mode]),
+    sub: join(lol ? [game.role, game.mode] : [game.agent, game.mode]),
     // The character the player used, as a path under assets/ the image draws
     // (agent-icons.js), or null, and the image leaves the slot out.
     icon: iconOf(lol ? 'lol' : 'valorant', lol ? game.champion : game.agent),

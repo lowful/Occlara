@@ -109,8 +109,6 @@ function timelineOf(recs) {
     segments: timeline.segments(recs).map((s) => ({
       from: s.from, to: s.to, map: s.map, confirmed: s.confirmed,
       byModel: s.byModel, byLabel: s.byLabel, labels: s.labels,
-      // A stretch at the Range, no match, so the viewer counts matches alone.
-      range: !!s.range,
     })),
     // Every death, not just the ones the coach spoke about. The two differ by
     // design, since the engine caps review tips and then goes quiet, so the
@@ -374,13 +372,10 @@ function scopeFor(entry, kept, finished) {
  * Keep only the most recent session folders.
  *
  * Deliberately NOT built on dirs(), which skips folders with no log.json. A
- * session a crash ends before its first read leaves exactly such a folder, and
- * so does an import a quit or a crash cuts short, every frame it read with it.
- * A prune that cannot see them never removes them, so they pile up forever in
- * a directory whose whole point is to stay bounded. Empty ones go first, then
- * the oldest of the rest. An index with no record in it, which a Start stopped
- * before any read left until 9.2.3, is empty too since then (holdsRecords
- * below).
+ * session that is started and closed before a single frame is captured leaves
+ * exactly such a folder, and a prune that cannot see them never removes them, so
+ * they pile up forever in a directory whose whole point is to stay bounded.
+ * Empty ones go first, then the oldest of the rest.
  *
  * `live` is the session being recorded right now, and it MUST be excluded.
  * A live session has no log.json until its first frame lands, so without this
@@ -393,97 +388,24 @@ function scopeFor(entry, kept, finished) {
  *
  * `live` may be a list (8.12): the session being recorded and any imported
  * recording still being read or reviewed.
- *
- * At once, and only at a Start (index.js pruneAiLog), where the next session's
- * folder is about to be made. Between sessions it is pruneIdle's.
  */
 function prune(root, keep, live) {
   try {
     if (!root || !fs.existsSync(root)) return;
-    for (const f of pastKeep(root, keep, live)) fs.rmSync(path.join(root, f), { recursive: true, force: true });
+    const held = new Set((Array.isArray(live) ? live : [live]).filter(Boolean));
+    const all = fs.readdirSync(root)
+      .filter((f) => /^session-/.test(f))
+      .filter((f) => !held.has(f))
+      .map((f) => ({ f, t: fs.statSync(path.join(root, f)).mtimeMs, has: fs.existsSync(path.join(root, f, 'log.json')) }));
+    const empty = all.filter((d) => !d.has);
+    const real = all.filter((d) => d.has).sort((a, b) => b.t - a.t);
+    // The live session counts against the budget even though it is not a
+    // candidate for removal, or starting one always keeps keep+1 on disk.
+    const room = Math.max(0, keep - held.size);
+    for (const d of [...empty, ...real.slice(room)]) {
+      fs.rmSync(path.join(root, d.f), { recursive: true, force: true });
+    }
   } catch {}
-}
-
-/** The folders a prune takes, by name, in that order, and nothing touched: every empty one, then the rest past `keep`, the oldest first. */
-function pastKeep(root, keep, live) {
-  const held = new Set((Array.isArray(live) ? live : [live]).filter(Boolean));
-  const all = fs.readdirSync(root)
-    .filter((f) => /^session-/.test(f))
-    .filter((f) => !held.has(f))
-    .map((f) => ({ f, t: fs.statSync(path.join(root, f)).mtimeMs, has: holdsRecords(path.join(root, f)) }));
-  const empty = all.filter((d) => !d.has);
-  const real = all.filter((d) => d.has).sort((a, b) => b.t - a.t);
-  // The live session counts against the budget even though it is not a
-  // candidate for removal, or starting one always keeps keep+1 on disk.
-  const room = Math.max(0, keep - held.size);
-  return [...empty, ...real.slice(room).reverse()].map((d) => d.f);
-}
-
-/*
- * THE SAME PRUNE BETWEEN SESSIONS, OFF MAIN'S THREAD (9.2.3, index.js
- * pruneAiLogIdle): a little after launch and as an import is done, while the
- * player is in the app. A folder holds up to 1500 frames, and deleted at once
- * each held main from the first file to the last, and the first launch after
- * the update for all of them in one block (15 s for two of them on a busy PC).
- * Which folders go is decided at once, as prune decides it, and they go one
- * after another, each deleted off main's thread.
- *
- * A FOLDER LEAVES THE LOG BEFORE IT IS DELETED, renamed out of the sessions'
- * names (GOING). Deleted in place it would be half a session for as long as
- * that takes, its frames gone and its index still there: the eye would offer
- * it, and a Start's prune in that time would read it as the NEWEST session,
- * since a delete moves its folder's time, and take an older session's frames
- * in its place. One a quit or a crash cut short is found by that name and goes
- * first the next time. One that will not be renamed (open in another program)
- * stays whole for the next prune.
- *
- * `stop` is asked before each, and says a session has started: that Start
- * pruned, and what is left is its to take. Resolves to how many went.
- */
-const GOING = 'going-';
-async function pruneIdle(root, keep, live, { stop = () => false, gone = () => {} } = {}) {
-  let names = [];
-  try {
-    if (!root || !fs.existsSync(root)) return 0;
-    names = [...fs.readdirSync(root).filter((f) => f.startsWith(`${GOING}session-`)), ...pastKeep(root, keep, live)];
-  } catch { return 0; }
-  let n = 0;
-  for (const f of names) {
-    if (stop()) break;
-    const to = f.startsWith(GOING) ? f : `${GOING}${f}`;
-    try {
-      if (to !== f) { fs.renameSync(path.join(root, f), path.join(root, to)); gone(f); }
-      await fs.promises.rm(path.join(root, to), { recursive: true, force: true });
-      n += 1;
-    } catch { /* held open: the next prune takes it */ }
-  }
-  return n;
-}
-
-/*
- * A FOLDER IS A SESSION ONCE ITS INDEX HOLDS A RECORD (9.2.3). No log.json is
- * no session, and neither is one with `records: []`: builds before 9.2.3
- * wrote that at a Stop before any frame (a look at the Recording screen,
- * every read refused), and the prune kept each such folder as a session in
- * place of an older one with frames: four of the six on the owner's PC, so an
- * older match's eye went to gone after two real sessions. A Stop with no frame
- * leaves no folder now (index.js endAiLog), and those already on disk go first
- * with the other empty ones. Nothing reads such a session's frames, since a
- * match is found by its records. Only a small index is read: every writer
- * writes a few fields and its records, one record alone is hundreds of bytes,
- * so one past EMPTY_INDEX_BYTES has records. An index that will not parse
- * still counts as a session, as every index did.
- */
-const EMPTY_INDEX_BYTES = 4096;
-function holdsRecords(dir) {
-  const file = path.join(dir, 'log.json');
-  let size = 0;
-  try { size = fs.statSync(file).size; } catch { return false; }
-  if (size > EMPTY_INDEX_BYTES) return true;
-  try {
-    const recs = JSON.parse(fs.readFileSync(file, 'utf8')).records;
-    return !(Array.isArray(recs) && recs.length === 0);
-  } catch { return true; }
 }
 
 /**
@@ -495,4 +417,4 @@ function removeImported(root, id) {
   try { fs.rmSync(path.join(root, id), { recursive: true, force: true }); return true; } catch { return false; }
 }
 
-module.exports = { dirs, sessions, read, served, serve, askAbout, matchRecords, prune, pruneIdle, removeImported, startedAt, placeOf, matchesIn, locate, scopeFor, END_GAP_MS, HOLD_MAX_MS };
+module.exports = { dirs, sessions, read, served, serve, askAbout, matchRecords, prune, removeImported, startedAt, placeOf, matchesIn, locate, scopeFor, END_GAP_MS, HOLD_MAX_MS };

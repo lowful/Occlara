@@ -23,8 +23,7 @@
  * again for a newest rated match Riot had not put in it yet (rrWaiting).
  */
 
-const { noSemicolons, practiceSpelling } = require('./plain-text');
-const Tiers = require('./rank-tiers');
+const { noSemicolons } = require('./plain-text');
 
 const TREND = 5;
 const RECENT = 5;
@@ -91,29 +90,7 @@ function rowOf(r) {
     // 'kept', 'gone', or null when nothing was recorded (shared/log-eye.js).
     aiLog: r.aiLog === 'kept' || r.aiLog === 'gone' ? r.aiLog : null,
     work: workOfRow(r),
-    // Why a recent row has no grade, as Matches says it (9.1, GradeView
-    // whyUngraded): saved with no games left, or stopped before the end.
-    game: r.game || null,
-    locked: r.locked === true,
-    stoppedLive: !!r.stoppedLive,
   };
-}
-
-/*
- * EACH RECENT ROW'S CHANGE (9.1, the owner's item 11: Home's rows are the
- * Matches row): the grade's change on the graded match before it in the
- * whole library, 'first' for the oldest graded one, null for a row with no
- * grade or one still being built. The same arithmetic as the Matches list
- * (matches.js load), over the same rows, so the two pages agree on a match.
- */
-function changesOf(list) {
-  const graded = list.filter((r) => !workOfRow(r) && r.grade && Number.isFinite(Number(r.grade.score)));
-  const out = new Map();
-  graded.forEach((r, i) => {
-    const older = graded[i + 1];
-    out.set(r.id, older ? Number(r.grade.score) - Number(older.grade.score) : 'first');
-  });
-  return out;
 }
 
 /**
@@ -139,10 +116,6 @@ function homeModel({ rows, patterns, review, previous }) {
     // of game numbers) fills: none while the review is still being built,
     // since its numbers are not whole yet.
     kd: workOfRow(newest) ? null : kdOf(whole && whole.scoreline),
-    // 9.1, the owner's item 1: a newest match with no grade (a recording
-    // stopped after two rounds) says so plainly, and why, where its grade
-    // would be. Null for a graded match and one still being built.
-    noGrade: noGradeOf(newest, whole),
   } : null;
 
   // Out of the RECORDED matches the patterns counted it in: a match graded
@@ -155,56 +128,31 @@ function homeModel({ rows, patterns, review, previous }) {
     trend: first.trend || null,
   } : null;
   // Progress v3: the four most repeated, each with how often it happened
-  // (its total over the recorded matches) and in how many of them. 9.1, the
-  // owner's item 4: and which way it is going (patterns.js trendOf, the newer
-  // half of the recorded matches against the older), with the words its
-  // arrow's tooltip says.
-  const recorded = Number.isFinite(p.recorded) ? p.recorded : null;
+  // (its total over the recorded matches) and in how many of them.
   const mistakes = (Array.isArray(p.mistakes) ? p.mistakes : []).slice(0, 4)
     .filter((m) => m && typeof m.title === 'string' && m.title)
-    .map((m) => {
-      const way = WAYS[m.trend] || null;
-      return { title: m.title, total: Number.isFinite(m.total) ? m.total : null, matches: Number.isFinite(m.matches) ? m.matches : null,
-        trend: way, trendWords: way ? mistakeTrendWords(m, way, recorded) : null };
-    });
+    .map((m) => ({ title: m.title, total: Number.isFinite(m.total) ? m.total : null, matches: Number.isFinite(m.matches) ? m.matches : null }));
 
   const grades = Array.isArray(p.grades) ? p.grades : [];
-  const changes = changesOf(list);
-  // 9.1: each point carries what the shared trend chart's tooltip says (the
-  // agent, the map, the result and the score, a provisional grade).
   const trend = grades.slice(0, TREND).reverse().map((g) => {
     const row = list.find((r) => r.id === g.id);
-    return { id: g.id, score: g.score, at: g.at, provisional: !!g.provisional, map: row ? row.map || null : null,
-      agent: row ? row.title || null : null, result: row ? row.result || null : null, scoreline: row ? row.score || null : null };
+    return { id: g.id, score: g.score, letter: g.letter, at: g.at, map: row ? row.map || null : null };
   });
 
   // THE FIX NEVER LEAVES THE PAGE (8.7): while the newest review is still
   // being written, the last whole review's fix stands in, and says so
-  // (focusPrevious), rather than Home opening on nothing to do. 9.1: and
-  // when the newest match has no grade and so no fix (a recording stopped
-  // after two rounds), the last graded match's fix stands in the same way.
+  // (focusPrevious), rather than Home opening on nothing to do.
   const ownFocus = whole && typeof whole.focus === 'string' && whole.focus.trim() ? whole.focus : null;
-  const stands = last && (last.work || last.noGrade);
-  const prevFocus = !ownFocus && stands && previous && typeof previous.focus === 'string' && previous.focus.trim()
+  const prevFocus = !ownFocus && last && last.work && previous && typeof previous.focus === 'string' && previous.focus.trim()
     ? previous.focus : null;
 
   return {
     last,
-    // The model's words: no semicolons, and Practice spelt so (9.1).
-    focus: practiceSpelling(noSemicolons(ownFocus || prevFocus)),
+    focus: noSemicolons(ownFocus || prevFocus),
     focusPrevious: !!prevFocus,
-    // Why the fix is an older one's: 'writing' (the newest is still being
-    // built) or 'ungraded' (the newest has no grade), or null.
-    focusFrom: prevFocus ? (last.work ? 'writing' : 'ungraded') : null,
-    // And that older review's id, for the hero's button under its fix (9.1
-    // fix): the fix shown is that review's, so the button opens that one.
-    focusId: prevFocus && previous && typeof previous.id === 'string' ? previous.id : null,
-    // 9.1, the owner's item 4: the grade's way over the last matches, for
-    // the trend card's arrow and its tooltip, or null below four grades.
-    gradeTrend: gradeTrendOf(grades),
     top,
     mistakes,
-    recorded,
+    recorded: Number.isFinite(p.recorded) ? p.recorded : null,
     trend,
     average: grades.length >= 2 && typeof p.average === 'number' ? p.average : null,
     // The newest match's first progress line (8.7, progress.js libraryProgress),
@@ -213,7 +161,7 @@ function homeModel({ rows, patterns, review, previous }) {
     // Each recent row's marks (8.7, progress.js libraryProgress marks[id]),
     // the badges the library draws, "Best in 23", "First A", "3 in a row":
     // read whole, as main counted them, and [] where it counted none.
-    recent: list.slice(0, RECENT).map((r) => ({ ...rowOf(r), marks: marksOf(p.progress, r.id), delta: changes.has(r.id) ? changes.get(r.id) : null })),
+    recent: list.slice(0, RECENT).map((r) => ({ ...rowOf(r), marks: marksOf(p.progress, r.id) })),
   };
 }
 
@@ -233,89 +181,6 @@ function kdOf(scoreline) {
   if (!whole(s.kills) || !whole(s.deaths)) return null;
   const ratio = s.deaths > 0 ? s.kills / s.deaths : s.kills;
   return { kills: s.kills, deaths: s.deaths, ratio: ratio.toFixed(2) };
-}
-
-/*
- * WHY THE NEWEST MATCH HAS NO GRADE (9.1, the owner's item 1). The owner's
- * Home said "Your last match is graded." over a two round Haven recording
- * that had none. A grade needs enough of the match to speak (grade.js
- * finish), so a recording stopped after a few rounds has none: it says how
- * many rounds were recorded, from the review's own count. Riot's record
- * having the player sit out every round says that. Anything else, plainly,
- * that too little was seen. Null for a graded match or one still being
- * built, whose grade is on its way.
- */
-const FEW_ROUNDS = 6;
-function noGradeOf(row, review) {
-  if (!row || row.grade || workOfRow(row)) return null;
-  const w = review && review.watched && typeof review.watched === 'object' ? review.watched : null;
-  const n = w && Number.isInteger(w.rounds) && w.rounds >= 0 ? w.rounds : null;
-  if (n !== null && n <= FEW_ROUNDS) {
-    return { rounds: n, text: n === 0 ? 'No round was recorded, so there is nothing to grade.'
-      : `Only ${n} round${n === 1 ? ' was' : 's were'} recorded, too few to grade.` };
-  }
-  const notes = review && review.grade && Array.isArray(review.grade.notes) ? review.grade.notes : [];
-  const said = notes.find((s) => typeof s === 'string' && /nothing to grade/.test(s));
-  return { rounds: n, text: said || 'Too little of this match was seen to grade it.' };
-}
-
-/*
- * WHICH WAY A REPEATED MISTAKE IS GOING (9.1, the owner's item 4): patterns.js
- * trendOf compares how many of the newer half of the recorded matches it
- * showed up in with the older half ('rising' is more often lately). An arrow
- * up is getting worse, down getting better, a flat line steady, and its
- * tooltip says exactly what was compared. A cause's trend is counted over the
- * matches the coach looked at with one prompt (patterns.js), and a key some
- * match could not count over the others (`trendOver`, 9.2.3), so their words
- * give no counts that are not their own.
- */
-const WAYS = { rising: 'up', falling: 'down', steady: 'flat' };
-function mistakeTrendWords(m, way, n) {
-  const lead = way === 'up' ? 'Getting worse' : way === 'down' ? 'Getting better' : 'Steady';
-  const newer = Number.isInteger(m.newer) ? m.newer : null;
-  const older = Number.isInteger(m.older) ? m.older : null;
-  const ofSome = String(m.key || '').startsWith('cause:') || Number.isInteger(m.trendOver);
-  if (ofSome || !Number.isInteger(n) || n < 4 || newer === null || older === null) {
-    return way === 'up' ? `${lead}: it shows up in more of your newer recorded matches than the ones before.`
-      : way === 'down' ? `${lead}: it shows up in fewer of your newer recorded matches than the ones before.`
-        : `${lead}: it shows up as often in your newer recorded matches as in the ones before.`;
-  }
-  const a = Math.ceil(n / 2), b = Math.floor(n / 2);
-  const now = `in ${newer} of your ${a} newest recorded matches`;
-  if (way === 'up') return `${lead}: ${now}, up from ${older} of the ${b} before them.`;
-  if (way === 'down') return `${lead}: ${now}, down from ${older} of the ${b} before them.`;
-  return `${lead}: ${now}, and ${older} of the ${b} before them.`;
-}
-
-/*
- * WHICH WAY THE GRADE IS GOING (9.1, the owner's item 4), for the trend card:
- * the average of the grades its line draws (the last TREND) against the
- * average of the TREND before them, with two or more of those; else, with
- * four or more drawn, the newer half of the line against the older half.
- * Three points either way is steady: one match moves a grade more than that.
- * Null below four grades, where no direction is honest. `words` is the
- * arrow's tooltip, saying exactly what was compared.
- */
-const GRADE_STEADY = 3;
-function gradeTrendOf(grades) {
-  const g = (Array.isArray(grades) ? grades : []).map((x) => Number(x && x.score)).filter((v) => Number.isFinite(v));
-  const avg = (xs) => Math.round(xs.reduce((s, v) => s + v, 0) / xs.length);
-  const shown = g.slice(0, TREND);
-  let a, b, said;
-  if (g.length - shown.length >= 2) {
-    const before = g.slice(TREND, TREND * 2);
-    a = avg(shown); b = avg(before);
-    said = `your last ${shown.length} graded matches average ${a}, the ${before.length} before them ${b}.`;
-  } else if (shown.length >= 4) {
-    const k = Math.ceil(shown.length / 2);
-    const newer = shown.slice(0, k), older = shown.slice(k);
-    a = avg(newer); b = avg(older);
-    said = `your newest ${newer.length} graded matches average ${a}, the ${older.length} before them ${b}.`;
-  } else return null;
-  const delta = a - b;
-  const way = delta >= GRADE_STEADY ? 'up' : delta <= -GRADE_STEADY ? 'down' : 'flat';
-  const lead = way === 'up' ? 'Getting better' : way === 'down' ? 'Getting worse' : 'Steady';
-  return { way, delta, recent: a, before: b, words: `${lead}: ${said}` };
 }
 
 /** One row's marks as main counted them: [{ kind, text }], never one without its text. */
@@ -350,15 +215,8 @@ const GAME_RR = 60;
 
 const pointsOf = (history) => (history && !history.error && Array.isArray(history.points)
   ? history.points.filter((p) => p && typeof p === 'object') : []);
-/*
- * IRON 1 AT 0 RR IS A RANK (9.1). Its elo is 0 (place 0 times 100 plus 0 RR),
- * the same number an unrated point carries, and read as unrated the card
- * showed the game before it: "+19 RR" after a game that cost 19. An elo of 0
- * is rated only where its tier says Iron 1, the one tier it can be.
- */
-const eloRated = (p) => typeof p.elo === 'number' && Number.isFinite(p.elo) && (p.elo > 0 || (p.elo === 0 && Tiers.placeOf(p.tier) === 0));
-const isRated = (p) => eloRated(p) && typeof p.tier === 'string' && !!p.tier && !UNRATED.test(p.tier);
-const gameRR = (p) => eloRated(p) && Number.isFinite(p.change) && Math.abs(p.change) <= GAME_RR;
+const isRated = (p) => typeof p.elo === 'number' && p.elo > 0 && typeof p.tier === 'string' && !!p.tier && !UNRATED.test(p.tier);
+const gameRR = (p) => typeof p.elo === 'number' && p.elo > 0 && Number.isFinite(p.change) && Math.abs(p.change) <= GAME_RR;
 
 /**
  * The rank card, or null without a rated point (no Riot ID, no rated game, a
@@ -370,10 +228,7 @@ const gameRR = (p) => eloRated(p) && Number.isFinite(p.change) && Math.abs(p.cha
  *   oldest first, and empty below two points, because one point draws no line
  */
 function inTier(p) {
-  if (!p || typeof p.elo !== 'number') return null;
-  // From Immortal 1 the RR is not capped at 100 (9.1, rank-tiers.js): the
-  // RR over the tier's own base, as the game shows it, or nothing.
-  if (/immortal|radiant/i.test(String(p.tier || ''))) return Tiers.rrOf(p.tier, p.elo);
+  if (!p || typeof p.elo !== 'number' || /immortal|radiant/i.test(String(p.tier || ''))) return null;
   const rr = p.elo % 100;
   return Number.isInteger(rr) && rr >= 0 && rr < 100 ? rr : null;
 }
@@ -396,15 +251,9 @@ function rankModel(history) {
     games: journey.length,
     from: journey[0].tier,
     // The RR inside the tier (Progress v3, the rank card's bar): Riot's elo
-    // is the tier's place times 100 plus the RR, so below Immortal the RR is
-    // its last two digits; from Immortal 1 it is the RR over the tier's base,
-    // uncapped (9.1).
+    // is the tier's place times 100 plus the RR, so the RR is its last two
+    // digits, and only below Immortal, where the RR is not capped at 100.
     rr: inTier(rated[rated.length - 1]),
-    // 9.1, the owner's item 10: the tier after it ("Diamond 2"), null at
-    // Radiant, and whether the RR runs in steps of 100 (below Immortal), so
-    // the card shows the way to the next rank only where there is a fixed one.
-    next: Tiers.nextOf(rated[rated.length - 1].tier),
-    capped: Tiers.capped(rated[rated.length - 1].tier),
   };
 }
 
@@ -560,56 +409,4 @@ function rrWaitingFor(row, rr, now) {
   return typeof end === 'number' && Number.isFinite(end) && now - end <= RR_WAIT_MS;
 }
 
-/*
- * THE FIX CARD'S PICTURE (moved here from home-preload.js, 9.2.3): the first
- * death the coach looked at in the newest whole review that left something to
- * see, its picture the still nearest the death from before it (as the
- * review's player shows it, review.js posterOf), and whether its clip is still
- * on disk. Null when no look kept a clip or a still: the card then falls back
- * to the map. ONE RULE FOR BOTH ENDS: the preload draws the card with it, and
- * main sends Home what it picks alone (fixPick, index.js getReview,
- * REVIEW_GET), its one frame and its one clip's frame times, where it sent
- * every frame the review kept as data URLs, up to 50 of them, every kept
- * clip's poster and every clip's frame times, on every Home paint.
- *
- * `frameOf(name)` gives a frame's data URL or nothing; without it, the
- * review's own frameData is read. Null, or { c, f, shot, clip }: the round's
- * card and its look, the still ({ name, src, at }, null for none), and whether
- * the look's clip is on disk.
- */
-function fixPick(review, frameOf) {
-  if (!review || !Array.isArray(review.rounds)) return null;
-  const data = review.frameData && typeof review.frameData === 'object' ? review.frameData : {};
-  const frame = typeof frameOf === 'function' ? frameOf : (name) => data[name];
-  for (const c of review.rounds) {
-    const f = c && c.forensics;
-    if (!f || !Number.isInteger(c.n)) continue;
-    const names = Array.isArray(f.frames) ? f.frames : [];
-    const at = Array.isArray(f.frameAt) && f.frameAt.length === names.length ? f.frameAt : null;
-    const shots = names.map((name, i) => ({ name, src: frame(name), at: at ? at[i] : null })).filter((x) => typeof x.src === 'string' && x.src.startsWith('data:image/'));
-    const before = shots.filter((x) => typeof x.at === 'number' && x.at < 0);
-    const shot = before.length ? before[before.length - 1] : shots[0] || null;
-    const clip = typeof f.clipUrl === 'string' && !!f.clipUrl;
-    if (!shot && !clip) continue;
-    return { c, f, shot, clip };
-  }
-  return null;
-}
-
-/** The fix card's picture and clip, for Home to draw (home-preload.js getHome). */
-function fixClipOf(review, frameOf) {
-  const p = fixPick(review, frameOf);
-  if (!p) return null;
-  const { c, f, shot, clip } = p;
-  // PLAYED ON HOME (9.0, the player's ask): the clip's URL (main's,
-  // occlara-clip://, as REVIEW_GET presents it), the death's place in it
-  // and its frames, for the review's own clip player (clip-player.js).
-  const url = clip && /^occlara-clip:\/\/review\/[^/\s]+\/[^/\s]+$/.test(f.clipUrl) ? f.clipUrl : null;
-  const death = typeof f.clipDeath === 'number' && Number.isFinite(f.clipDeath) ? f.clipDeath : null;
-  const timed = f.clipFrames && typeof f.clipFrames === 'object' && Array.isArray(f.clipFrames.times) ? f.clipFrames : null;
-  return { round: c.n, place: typeof c.spot === 'string' && c.spot ? c.spot : null, poster: shot ? shot.src : null, clip, gone: !clip && !!f.clipGone,
-    url, death, frames: timed };
-}
-
-module.exports = { homeModel, kdOf, winLoss, rankModel, rrForRows, pointForMatch, rrWaiting, rrWaitingFor, noGradeOf, gradeTrendOf, mistakeTrendWords,
-  fixClipOf, fixPick, TREND, RECENT, RR_WINDOW_MS, RR_EXACT_MS, RR_WAIT_MS };
+module.exports = { homeModel, kdOf, winLoss, rankModel, rrForRows, pointForMatch, rrWaiting, rrWaitingFor, TREND, RECENT, RR_WINDOW_MS, RR_EXACT_MS, RR_WAIT_MS };

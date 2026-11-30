@@ -159,14 +159,10 @@ const STORE_DEFAULTS = {
   liveRound:       true,
   // THE LIVE RATING (the owner's second exception, 2026-11-26): the rating on
   // the Recording screen while a match is played, and its stream widget. OFF
-  // until the player turns it on. Since 28 Nov 2026 (the owner) no warning
-  // and no confirm: the player is asked once, in onboarding or, onboarded
-  // before that, on Home between matches (liveRatingAsked, main's alone,
-  // services/live-rating-ask.js). The widget's token (made once per install)
-  // and its port are main's.
+  // until the player turns it on, past a warning and a confirm. The widget's
+  // token (made once per install) and its port are main's.
   liveRating:        false,
   liveRatingStream:  false,
-  liveRatingAsked:   false,
   ratingWidgetToken: '',
   ratingWidgetPort:  0,
   sounds:          true,         // the interface sounds: recording armed, stood down, the flag key heard

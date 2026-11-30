@@ -1,415 +1,231 @@
-/* The shell: the main window's top bar, account menu and Recording screen.
-   ORBIT'S TOP BAR (27 Nov 2026): 56px on the sky, the moon and Occlara
-   at the left, the four links as plain words with one dot that glides to the
-   current one, then Start (the bar's size, the loudest word), the profile
-   button and the window's buttons. No pill and no container. The page under
-   the bar is a view of its own laid over #page-host at the sizes
-   main-window.js uses: SIDEBAR_W 0 and TOP_H 56. Change one and change both.
-   Tokens only; the accent only in the rules check:palette names. */
+/* The shell: the main window's top bar, account drawer and Recording screen.
+   TOP NAVIGATION (Progress v3): the sidebar went for a bar across the top,
+   the pages as pill tabs, the game switch, the record controls, the avatar
+   that opens the drawer and the window's buttons. The page under the bar is
+   a view of its own laid over #page-host, at the sizes main-window.js uses:
+   SIDEBAR_W 0 and TOP_H 64, the same with the account menu open, which
+   floats over it in a view of its own. Change one and change both. Tokens only, no gradient, no glow. */
 
 html, body { width: 100%; height: 100%; background: var(--bg); overflow: hidden; }
 
-.app { position: relative; display: flex; flex-direction: column; height: 100%; isolation: isolate; }
-
-/* ── The sky ────────────────────────────────────────────────────────────────
-   Behind everything (shared/sky.js). Only the bar's strip of it is ever seen
-   outside a match, and only on Home, where Home's own sky carries on under
-   the bar with no seam; mid match the whole of it is behind the Recording
-   screen, the moon resting low. It never moves mid match. The moon is the
-   site's (9.2): --moon-view names which of its views this host shows, Home's
-   limb here, the site's rising disc behind the Recording screen. */
-.sky { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; opacity: 0; transition: opacity 420ms var(--ease-out); }
-.app.home-page .sky, .app.is-sealed .sky, .app.rec-view .sky { opacity: 1; }
-.sky-stars { position: absolute; inset: 0; width: 100%; height: 100%; }
-.sky-moon {
-  --moon-view: limb;
-  position: absolute; left: 42.5%; top: 0; width: 130%; aspect-ratio: 1;
-  transform: translateY(-71.5%);
-}
-.sky-moon-img { display: block; width: 100%; height: 100%; opacity: 0; transition: opacity 1.2s var(--ease-out); -webkit-user-drag: none; }
-.sky-moon-img.ready { opacity: 1; }
-/* Mid match, or held: the moon rests low behind the Recording screen, the
-   top of the disc rising at the window's foot, lit from the upper left as
-   the site's closing section has it (its rise view: the shader lights it, so
-   no CSS turn), quiet. Put there at once: nothing here travels. */
-.app.is-sealed .sky-moon, .app.rec-view .sky-moon { --moon-view: rise; transform: translate(-44%, calc(100vh - 9.5%)); opacity: 0.38; }
+.app { display: flex; flex-direction: column; height: 100%; }
 
 /* ── The bar ────────────────────────────────────────────────────────────── */
 .bar {
-  position: relative; z-index: 2;
-  flex: 0 0 56px; height: 56px;
+  position: relative;
+  flex: 0 0 64px; height: 64px;
   display: flex; align-items: center; gap: var(--space-5);
-  padding: 0 0 0 22px;
-  background: transparent;
+  padding: 0 var(--space-2) 0 var(--space-6);
+  background: var(--bg);
 }
-.brand { flex: none; display: flex; align-items: center; gap: 7px; height: 40px; padding: 0 6px 0 2px; }
-.brand .mark { width: 22px; height: 22px; flex: none; }
-.brand .name { font-size: var(--t-title); font-weight: 700; letter-spacing: -0.05em; line-height: 1; padding-bottom: 2px; }
+.brand { flex: none; display: flex; align-items: center; gap: 9px; }
+.brand .mark { color: var(--text); }
+.brand .name { font-size: 15px; font-weight: 600; letter-spacing: -0.02em; }
 
-/* The four links: plain words in the grey, the current one in the ink with
-   the dot under it. Positioned, so the dot is laid against the row. */
-.nav { position: relative; flex: none; display: flex; align-items: center; gap: 2px; margin-left: 6px; }
+/* The pages as pill tabs: words dim until chosen, the current one on the
+   marker's pill. Positioned, so the marker under them is laid against it. */
+.nav { position: relative; flex: none; display: flex; align-items: center; gap: 4px; }
 .nav .nav-item {
   position: relative;
-  height: 36px; padding: 0 12px;
+  height: 32px; padding: 0 14px;
   display: inline-flex; align-items: center;
-  border: 0; border-radius: var(--r-control);
-  background: transparent; color: var(--text-2);
-  font: 500 15px var(--font); letter-spacing: var(--track-body); white-space: nowrap; cursor: pointer;
-  transition: color var(--dur-hover-out) var(--ease-out), opacity 300ms var(--ease-out), transform var(--dur-spring) var(--spring-gentle);
+  border: 0; border-radius: var(--r-pill);
+  background: transparent; color: var(--text-mute);
+  font: 500 13.5px var(--font); white-space: nowrap; cursor: pointer;
+  transition: color var(--t-fast) var(--ease);
 }
 .nav .nav-item > svg { display: none; }
-.nav .nav-item:hover:not(:disabled) { color: var(--text); transition-duration: var(--dur-hover-in), 300ms, var(--dur-spring); }
-.nav .nav-item:active:not(:disabled) { transform: scale(0.97); transition-duration: var(--dur-press); transition-timing-function: var(--ease-out); }
+.nav .nav-item:hover:not(:disabled) { color: var(--text); }
+.nav .nav-item:active:not(:disabled) { transform: scale(0.97); transition-duration: var(--t-press); }
 .nav .nav-item[aria-current="page"] { color: var(--text); }
-.nav .nav-item:focus-visible { outline: 2px solid var(--accent-2); outline-offset: -2px; border-radius: var(--r-control); }
-/* Mid match: dimmed to 35%, plainly not a way anywhere, the lock beside them. */
-.nav .nav-item:disabled { cursor: not-allowed; color: var(--text-2); opacity: 0.35; }
-/* THE DOT: one 4px dot for the whole row, under the current link, moved by
-   a transform alone and played from link to link on the smooth spring over
-   420ms (shell.js placeMarker). Only its fade is a transition here. */
+.nav .nav-item:focus-visible { outline: 2px solid rgba(var(--cyan-rgb), 0.55); outline-offset: -2px; border-radius: var(--r-pill); }
+/* Sealed: still readable, plainly not a way anywhere. */
+.nav .nav-item:disabled { cursor: default; color: var(--text-mute); opacity: 0.55; }
+/* THE MARKER (8.2): one pill for the whole bar, under the tabs, moved with
+   a transform, so it slides from tab to tab. */
 .nav-marker {
   position: absolute; top: 0; left: 0;
-  width: 4px; height: 4px; border-radius: 50%;
-  background: var(--text);
+  width: 0; height: 0;
+  border-radius: var(--r-pill);
+  background: var(--s3);
+  box-shadow: var(--rim-2);
   opacity: 0;
   pointer-events: none;
-  transform-origin: 50% 50%;
+  /* Its glide is shell.js placeMarker's (8.9.2): a transform played from the
+     old tab to the new one, scaled from its left edge. Only the fade is a
+     transition here; a width tween laid it out every frame. */
+  transform-origin: 0 50%;
   transition: opacity var(--t-fast) var(--ease);
 }
 .nav-marker.on { opacity: 1; }
 .nav-marker.still { transition: opacity var(--t-fast) var(--ease); }
-.sealed-note { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 1.4; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sealed-note svg { flex: none; }
-.sealed-note span { overflow: hidden; text-overflow: ellipsis; }
+.sealed-note { flex: 0 1 auto; min-width: 0; font-size: 12px; line-height: 1.4; color: var(--text-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sealed-note[hidden] { display: none; }
 
 /* THE NOTICE LINE (8.3): one line, cut with an ellipsis and whole in its
-   title, between the links and the bar's end, and nothing otherwise. Only the
+   title, between the tabs and the bar's end, and nothing otherwise. Only the
    text is out of the drag region. */
 .top-notice {
   flex: 0 1 auto; min-width: 0; margin-left: auto;
-  font-size: 13px; font-weight: 500; line-height: 1.4; color: var(--text-dim);
+  font-size: 12px; font-weight: 500; line-height: 1.4; color: var(--text-dim);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* A notice from main, the licence ending above all, reads in full white;
+   paused, the record controls' own state, stays dim. */
 .top-notice.system { color: var(--text); }
-/* Empty, it gives back the bar's gap it would stand in. */
+/* Empty, it gives back the bar's gap it would stand in, so the sealed note
+   beside it reads whole at the default width. */
 .top-notice:empty { margin-left: auto; margin-right: calc(-1 * var(--space-5)); width: 0; }
-/* On Home the line crosses the moon's lit limb: there it stands on the bar's
-   own glass, a 36px pill like the controls beside it, never faint text on
-   the art (9.1, the owner's item 2). */
-.app.home-page .top-notice:not(:empty) {
-  min-height: 36px; padding: 6px 14px; -webkit-box-pack: center;
-  border: 1px solid var(--line); border-radius: 14px;
-  background: var(--glass-fill-2);
-  -webkit-backdrop-filter: blur(var(--glass-blur)); backdrop-filter: blur(var(--glass-blur));
-}
 
-.bar-end { flex: none; display: flex; align-items: center; gap: 10px; height: 100%; }
+.bar-end { flex: none; display: flex; align-items: center; gap: var(--space-3); }
 
-/* THE BAR'S OWN GLASS (9.1, the owner's item 2). Every control in the bar's
-   right group stands 36px tall on the dense glass the profile button is, a
-   12px blur under it: over the moon's lit limb the clear glass washed out and
-   the update line read faint, so nothing here is drawn on the clear glass. */
-.bar-pill {
-  background: var(--glass-fill-2); border-color: var(--line);
-  -webkit-backdrop-filter: blur(var(--glass-blur)); backdrop-filter: blur(var(--glass-blur));
-}
-.bar-pill:where(:not(:disabled)):hover { background: color-mix(in srgb, var(--glass-fill-2), var(--text) 7%); border-color: var(--line-2); }
-/* An item of the right group arriving (the pills, Start leaving Home): it
-   rises out of a small blur once, on the smooth spring. A keyframe, as a one
-   shot moment, a beat after the others start to make room for it, so it
-   never rises over one still gliding away; its leaving is shell.js's
-   (showBarItem). */
-@keyframes barIn { from { opacity: 0; transform: scale(0.94); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
-.bar-in { animation: barIn var(--dur-enter) var(--spring-smooth) 120ms both; }
-@media (prefers-reduced-motion: reduce) { .bar-in, .rec:not(.recording) { animation: none; } }
-
-/* WHAT'S NEW (9.1): the update line as a pill in the bar, on the bar's own
-   glass: the spark and "What's new in 9.1.0" in the ink, the version a step
-   quieter, the arrow sliding in under the pointer (ui.css .btn). Narrower,
-   the version goes, then the words: the spark alone, its words in the title. */
-.btn.news { gap: 0; padding: 0 14px 0 12px; font-size: 13px; }
-.news[hidden] { display: none; }
-.news .btn-label { gap: 7px; }
-.news-spark { flex: none; width: 15px; height: 15px; color: var(--text); }
-.news-text { white-space: nowrap; }
-.news-ver { color: var(--text-2); font-weight: 500; font-variant-numeric: tabular-nums; }
-.news-ver:empty { display: none; }
-
-/* THE UPDATER IN THE BAR (9.1, the owner's item 22): green, a download.
-   Downloading, a 36px round control: the arrow, and the download's progress
-   drawn round it as the edge (the arc, its percent from main). Ready, the
-   same control opens into "Restart to update", the ring gone and the green
-   hairline its edge. Its colour is the outcome green's, the one green in the
-   app, tinted into the bar's dense glass so it holds over the moon. Never on
-   the bar mid match (shell.js paintUpdate). */
-.btn.upd {
-  justify-content: flex-start; gap: 0; padding: 0; min-width: 36px;
-  border-radius: 18px;
-  color: var(--good);
-  background: color-mix(in srgb, var(--good) 10%, var(--glass-fill-2));
-  border-color: transparent;
-  -webkit-backdrop-filter: blur(var(--glass-blur)); backdrop-filter: blur(var(--glass-blur));
-  transition-property: background-color, border-color, color, transform, opacity, padding;
-  transition-duration: var(--dur-hover-out), var(--dur-select), var(--dur-hover-out), var(--dur-spring), var(--dur-hover-out), var(--dur-enter);
-  transition-timing-function: var(--ease-out), var(--ease-out), var(--ease-out), var(--spring-gentle), var(--ease-out), var(--spring-smooth);
-}
-.upd[hidden] { display: none; }
-.upd-ico { flex: none; display: grid; place-items: center; width: 34px; height: 34px; }
-.upd-ico svg { display: block; overflow: visible; }
-.upd-track { stroke: rgba(var(--good-rgb), 0.24); stroke-width: 1.75; transition: opacity var(--dur-select) var(--ease-out); }
-.upd-arc {
-  stroke: var(--good); stroke-width: 2; stroke-linecap: round;
-  stroke-dasharray: 100 100; stroke-dashoffset: calc(100 - var(--p, 0));
-  transform: rotate(-90deg); transform-origin: 17px 17px;
-  transition: stroke-dashoffset 420ms var(--ease-out), opacity var(--dur-select) var(--ease-out);
-}
-.upd-arrow { stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
-/* No percent yet (a differential download may say none): a quarter of the
-   ring turning, slowly. Never on the bar while recording; still all the same
-   with the app's other loops (html.rec-still). */
-.upd.unsure .upd-arc { stroke-dasharray: 24 76; stroke-dashoffset: 0; animation: updTurn 1.4s linear infinite; }
-@keyframes updTurn { to { transform: rotate(270deg); } }
-html.rec-still .upd.unsure .upd-arc, html.ambient-off .upd.unsure .upd-arc { animation-play-state: paused; }
-@media (prefers-reduced-motion: reduce) { .upd.unsure .upd-arc { animation: none; stroke-dasharray: 100 100; stroke-dashoffset: 75; } }
-/* Downloading there is nothing to press: it says what it is doing in its title. */
-.upd[aria-disabled="true"] { cursor: default; }
-.upd[aria-disabled="true"]:active { transform: none; }
-.upd[aria-disabled="true"]:hover { border-color: transparent; }
-/* "Restart to update" opens out of the control on the smooth spring: the
-   word's column grows from nothing (a grid track, so the bar's other controls
-   glide with it), the word fades in after it. */
-.upd-word { display: grid; grid-template-columns: 0fr; transition: grid-template-columns var(--dur-enter) var(--spring-smooth); }
-.upd-label {
-  min-width: 0; overflow: hidden; white-space: nowrap;
-  margin-left: -2px; font-size: 14px; font-weight: 600; letter-spacing: -0.01em;
-  color: color-mix(in srgb, var(--good) 40%, var(--text));
-  opacity: 0; transition: opacity var(--dur-hover-out) var(--ease-out);
-}
-.upd.ready, .upd.installing { padding-right: 15px; border-color: rgba(var(--good-rgb), 0.42); background: color-mix(in srgb, var(--good) 16%, var(--glass-fill-2)); }
-.upd.ready .upd-word, .upd.installing .upd-word { grid-template-columns: 1fr; }
-.upd.ready .upd-label, .upd.installing .upd-label { opacity: 1; transition-delay: 120ms; }
-.upd.ready .upd-track, .upd.ready .upd-arc, .upd.installing .upd-track, .upd.installing .upd-arc { opacity: 0; }
-.upd.ready:hover { background: color-mix(in srgb, var(--good) 26%, var(--glass-fill-2)); border-color: rgba(var(--good-rgb), 0.62); transition-duration: var(--dur-hover-in), var(--dur-hover-in), var(--dur-hover-in), var(--dur-spring), var(--dur-hover-in), var(--dur-enter); }
-.upd.ready:hover .upd-label { color: var(--text); }
-.upd.installing { cursor: progress; opacity: 0.75; }
-@media (prefers-reduced-motion: reduce) { .upd, .upd-word { transition: none; } }
-
-/* The game picker: the shared segmented control, one square per game, on the
-   bar's glass at the controls' 36px (1 + 3 + 28 + 3 + 1), its thumb the
-   lighter glass so the game in use reads over the dense glass. */
-.game-seg.seg-slide {
-  padding: 3px;
-  background: var(--glass-fill-2);
-  -webkit-backdrop-filter: blur(var(--glass-blur)); backdrop-filter: blur(var(--glass-blur));
-}
-.game-seg .seg-thumb { background: var(--glass); box-shadow: inset 0 0 0 1px var(--line-2); border-radius: 9px; }
+/* The game picker: one capsule (shared/seg.js occlaraSeg, ui.css .seg-slide),
+   one square per game, each its own logo (shared/game-logos.js) with the full
+   name as its title. A game coming soon is dimmed, never picked, with a
+   popup on hover or focus (shell.js paintGames). */
 .game-seg button {
-  flex: 0 0 auto; width: 30px; height: 28px; padding: 0; border-radius: 9px;
+  flex: 0 0 auto; width: 30px; height: 30px; padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
   white-space: nowrap;
 }
 .game-seg button .game-logo { width: var(--icon-sm); height: var(--icon-sm); flex: none; }
-.game-seg button.named { width: auto; padding: 0 var(--space-3); font: 600 13px var(--font); }
-.game-seg button:disabled { cursor: default; opacity: 0.5; }
-/* Static, so its popup is laid against the control rather than the button:
-   it says "Coming soon" INSIDE the bar, to its left, since anything hung below
-   the bar is under the page's view (8.9.1). */
+.game-seg button.named { width: auto; padding: 0 var(--space-3); font: 500 13px var(--font); }
+.game-seg button:disabled { cursor: default; opacity: 0.55; }
+/* Static, so its popup is laid against the capsule (.seg-slide is relative)
+   rather than the button: the popup says "Coming soon" INSIDE the bar, to the
+   capsule's left, since the bar is TOP_H tall and anything hung below it is
+   under the page's view, which cut it to a sliver (8.9.1). */
 .game-seg button.soon { position: static; cursor: default; }
 .game-seg button.soon .game-logo { opacity: 0.6; }
 .game-seg button.soon .soon-pop {
   position: absolute; top: 50%; right: calc(100% + 8px); transform: translateY(-50%);
-  padding: 6px 10px; border-radius: var(--r-control);
-  background: var(--raised); box-shadow: var(--rim-2); color: var(--text); font: 500 12px var(--font); white-space: nowrap;
+  padding: 6px 10px; border-radius: var(--r-btn);
+  background: var(--s3); box-shadow: var(--rim-2); color: var(--text); font: 500 12px var(--font); white-space: nowrap;
   pointer-events: none; opacity: 0; z-index: 20;
   transition: opacity var(--t-fast) var(--ease);
 }
 .game-seg button.soon:hover .soon-pop, .game-seg button.soon:focus-visible .soon-pop { opacity: 1; }
 
 /* ── The record controls, at the bar's end ──────────────────────────────── */
-/* Start is .btn-rec's (ui.css) at the bar's size, 36px, its label 15px 700;
-   over the moon's lit limb the half clear glass washed out, so the bar's
-   Start is the denser --btn-bar. Not drawn on Home before Start, whose hero
-   carries the big one: it fades and settles away rather than vanishing.
-   Recording, Start is Stop (ui.css .btn-rec.active) beside the pause button;
-   mid match Stop is the Recording screen's own. */
-.rec { position: relative; display: flex; align-items: center; transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out), visibility 0s linear 0s; }
+/* Start is .btn-rec's (ui.css), the one saturated fill in the bar, 40px; it
+   is not drawn on Home, whose Start strip carries the big one (.home-page).
+   Recording, Start is Stop: the dark capsule with its stop icon in the
+   signal, and mid match the large capsule (.sealed-live). */
+.rec { position: relative; display: flex; align-items: center; }
 .rec[hidden] { display: none; }
 .rec-controls { display: flex; align-items: center; gap: var(--space-2); }
-.toggle { height: 36px; padding: 0 14px; border-radius: var(--r-control); gap: 9px; white-space: nowrap; }
-/* Centred at rest: the hidden arrow and its gap take 25px on the right, so
-   the icon and word sit half of that, 12.5px, right of where they end. */
-.toggle:has(> .btn-arrow) > .btn-label { transform: translateX(12.5px); }
-.toggle:where(:not(:disabled)):is(:hover, :focus-visible) > .btn-label, .toggle.ended > .btn-label { transform: none; }
-/* Reduced motion: nothing moves (ui.css), but the 12.5px above outranks its
-   reset, so the label jumped left under the pointer. Here the arrow is not
-   drawn at all, so the toggle's one child is the label: no arrow's 16px, no
-   9px gap, nothing to split, and transform none is centred at rest and under
-   the pointer alike. */
-@media (prefers-reduced-motion: reduce) {
-  .toggle > .btn-arrow { display: none; }
-  .toggle:has(> .btn-arrow) > .btn-label, .toggle:where(:not(:disabled)):is(:hover, :focus-visible) > .btn-label { transform: none; }
+.toggle {
+  height: 40px; padding: 0 var(--space-5);
+  font-size: 15px; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap;
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
 }
-.bar .btn-rec:not(.active):not(.ended) { background: var(--btn-bar); }
-.bar .btn-rec:hover:not(:disabled):not(.active) { background: var(--btn-bar-h); }
+.app.sealed-live .toggle { height: 44px; padding: 0 var(--space-6); font-size: 16px; font-weight: 600; }
 .toggle.ended { font-size: 13px; line-height: 1.2; letter-spacing: 0; font-weight: 600; }
-.toggle .t-ico { display: inline-grid; }
-.toggle.ended .t-ico, .toggle.ended + #pause, .toggle.ended .btn-arrow { display: none; }
-.toggle:disabled { opacity: 0.5; cursor: default; }
-.toggle.ended:disabled { opacity: 1; filter: none; background: transparent; border: 1px solid var(--line-2); color: var(--text-dim); -webkit-backdrop-filter: none; backdrop-filter: none; }
-/* The pause button on the bar's dense glass in the ink, as the profile
-   button stands: over the moon on Home the clear glass and grey icon of
-   .icon-btn all but vanished (9.1). */
-#pause {
-  flex: none; width: 36px; height: 36px;
-  background: var(--glass-fill-2); color: var(--text);
-  -webkit-backdrop-filter: blur(var(--glass-blur)); backdrop-filter: blur(var(--glass-blur));
-}
-#pause:where(:not(:disabled)):hover { background: color-mix(in srgb, var(--glass-fill-2), var(--text) 7%); }
-#pause svg { width: var(--icon-sm); height: var(--icon-sm); }
-/* 9.1: the resume mark is the app's centred play mark (moments.js PLAY_PATH),
-   rounder and tighter in its box than the old triangle: at 19px it stands the
-   size that one did at 15, its centre still the button's. */
-#pause svg.ico-play { width: 19px; height: 19px; }
+.toggle .t-ico:empty { display: none; }
+.toggle .t-ico { display: inline-flex; align-items: center; }
+.toggle .t-ico svg { width: 13px; height: 13px; }
+.toggle.active { background: var(--s2); border: 1px solid var(--line-2); color: var(--text); box-shadow: var(--hi), var(--drop); }
+.toggle.active:hover { background: var(--s3); box-shadow: var(--hi), var(--drop-hover); }
+.toggle.active:active { box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5); }
+/* THE RECORDING SCREEN MOVES NO MORE THAN IT DID (8.9.2): ui.css took every
+   press to .97 over 160ms; mid match Stop keeps the press it had, .985 over
+   --t-press, so nothing on that screen moves more than before. */
+.app.sealed-live .toggle:where(:not(:disabled)):active { transform: translateY(0) scale(0.985); transition-duration: var(--t-press); }
+@media (prefers-reduced-motion: reduce) { .app.sealed-live .toggle:where(:not(:disabled)):active { transform: none; } }
+.toggle.active .t-ico { color: var(--red); }
+.toggle:disabled { opacity: 0.55; cursor: default; filter: grayscale(0.35); }
+.toggle.ended:disabled { opacity: 1; filter: none; background: transparent; border: 1px solid var(--line-2); color: var(--text-dim); box-shadow: none; }
+.icon-btn.lg { flex: none; width: 40px; height: 40px; }
+.icon-btn.lg svg { width: var(--icon-md); height: var(--icon-md); }
 .icon-btn[disabled] { opacity: 0.3; cursor: default; pointer-events: none; }
 /* Not recording, the pause button is not drawn at all. */
-.rec:not(.recording) #pause { display: none; }
-/* On Home, not recording, Start is the page's own (its hero): the bar's is
-   not drawn and gives its room back (9.1: kept laid out but unseen, it left a
-   gap that set the game picker floating mid bar), the controls beside it
-   gliding into place (shell.js flipBar). Back on another page it arrives
-   again, once (barIn). */
+.rec:not(.recording) #pause, .toggle.ended + #pause { display: none; }
+/* On Home, not recording, Start is the page's own (its Start strip). */
 .app.home-page .rec:not(.recording) { display: none; }
-.rec:not(.recording) { animation: barIn var(--dur-enter) var(--spring-smooth) 120ms both; }
-/* Mid match Stop is the Recording screen's (#live-stop); the bar keeps the
-   pause button. So on the Recording view Start opens (9.1). */
-.app.sealed-live .toggle { display: none; }
-.app.rec-view .toggle { display: none; }
-/* BACK TO THE RECORDING VIEW (9.1): recording between matches with a page
-   open, the still recording dot and the word, on the bar's dense glass as
-   What's new is (.bar-pill): as a grey word on the clear bar it all but
-   vanished over the moon's lit limb on Home. */
-.rec-back {
-  display: inline-flex; align-items: center; gap: 8px;
-  height: 36px; padding: 0 14px 0 12px;
-  border: 1px solid var(--line); border-radius: var(--r-control);
-  background: var(--glass-fill-2);
-  -webkit-backdrop-filter: blur(var(--glass-blur)); backdrop-filter: blur(var(--glass-blur));
-  font: 500 13px var(--font); letter-spacing: var(--track-body); color: var(--text); white-space: nowrap; cursor: pointer;
-  transition: border-color var(--dur-hover-out) var(--ease-out), background-color var(--dur-hover-out) var(--ease-out);
-}
-.rec-back[hidden] { display: none; }
-.rec-back:hover { background: color-mix(in srgb, var(--glass-fill-2), var(--text) 7%); border-color: var(--line-2); transition-duration: var(--dur-hover-in); }
-.rec-back:focus-visible { outline: 2px solid var(--accent-2); outline-offset: -2px; }
-.rec-back-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--signal); }
 
-/* The profile button: a raised circle that opens the account menu, squished
-   by a press. */
+/* The avatar: a ringed circle that opens the drawer. */
 .avatar-btn {
   flex: none; width: 36px; height: 36px;
   display: grid; place-items: center;
-  border: 1px solid var(--line); border-radius: 50%;
-  background: var(--raised); color: var(--text-dim);
+  border: 0; border-radius: 50%;
+  background: var(--s3); box-shadow: var(--rim); color: var(--text-dim);
   cursor: pointer;
-  transition: color var(--dur-hover-out) var(--ease-out), border-color var(--dur-hover-out) var(--ease-out), opacity 300ms var(--ease-out), transform 420ms var(--spring-gentle);
+  transition: color var(--t-fast) var(--ease), background var(--t-fast) var(--ease), transform var(--dur-press) var(--ease-out);
 }
-.avatar-btn:hover, .avatar-btn[aria-expanded="true"] { color: var(--text); border-color: var(--line-2); }
-.avatar-btn:active { transform: scale(0.86); transition-duration: var(--dur-hover-in), var(--dur-hover-in), 300ms, var(--dur-press); }
+.avatar-btn:hover, .avatar-btn[aria-expanded="true"] { color: var(--text); background: var(--s4); }
+/* A press lands (8.9.2): down to .97 over --dur-press, eased out, and not at
+   all under reduced motion. */
+.avatar-btn:active { transform: scale(0.97); }
 @media (prefers-reduced-motion: reduce) { .avatar-btn:active { transform: none; } }
-/* It arrives once as the window first opens outside a match (shell.js). */
-.avatar-btn.pop-in { animation: avatarIn var(--dur-enter) var(--spring-smooth) both; }
-@keyframes avatarIn { from { opacity: 0; transform: scale(0.9); } to { opacity: 1; transform: none; } }
+/* It pops in once as the window first opens outside a match (shell.js), from
+   scale(0.96) and nothing over --dur-base: the one round thing in the bar
+   arriving last. */
+.avatar-btn.pop-in { animation: avatarIn var(--dur-base) var(--ease-out) both; }
+@keyframes avatarIn { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .avatar-btn.pop-in { animation: none; } }
-.avatar-btn:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+.avatar-btn:focus-visible { outline: 2px solid rgba(var(--cyan-rgb), 0.55); outline-offset: 2px; }
 
-/* The window's buttons: the bar's full height, 46px wide, the grey until the
-   pointer is on one; the close takes Windows' own red. */
-.win-controls { display: flex; height: 100%; margin-left: 4px; }
+.win-controls { display: flex; gap: 2px; }
 .win-btn {
-  width: 46px; height: 100%; display: inline-flex; align-items: center; justify-content: center;
-  border: 0; border-radius: 0; background: transparent; color: var(--text-2); cursor: pointer;
-  transition: background-color var(--dur-hover-out) var(--ease-out), color var(--dur-hover-out) var(--ease-out);
+  width: 40px; height: 32px; display: inline-flex; align-items: center; justify-content: center;
+  border: 0; border-radius: var(--r-control); background: transparent; color: var(--text-mute); cursor: pointer;
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
 }
-.win-btn:hover { background: var(--glass-q); color: var(--text); transition-duration: 0s; }
-.win-btn:active { background: var(--glass-q-h); }
-.win-btn:focus-visible { outline: 2px solid var(--accent-2); outline-offset: -2px; }
-.win-btn.close:hover { background: var(--close); color: var(--text); }
-/* ON HOME THE MOON'S LIT SURFACE IS BEHIND THEM (9.2, the site's moon, lit
-   from the upper left where 9.1's was lit from behind and dark here), so they
-   stand on the bar's own glass as the rest of its right group does (THE
-   BAR'S OWN GLASS above): one 36px pill behind the three, in the ink, each
-   one's hover and press drawn inside it, the pill ending 6px short of the
-   window's edge as the bar's other pills stand apart, the three marks moved
-   3px left so they sit evenly in it. Every button keeps the bar's full
-   height and width to be pressed, the close in the window's corner. */
-.app.home-page:not(.is-sealed):not(.rec-view) .win-controls { position: relative; isolation: isolate; }
-.app.home-page:not(.is-sealed):not(.rec-view) .win-controls::before {
-  content: ''; position: absolute; inset: 10px 6px 10px 0; z-index: -1; pointer-events: none;
-  border: 1px solid var(--line); border-radius: 14px;
-  background: var(--glass-fill-2);
-  -webkit-backdrop-filter: blur(var(--glass-blur)); backdrop-filter: blur(var(--glass-blur));
-}
-.app.home-page:not(.is-sealed):not(.rec-view) .win-btn { position: relative; color: var(--text); }
-.app.home-page:not(.is-sealed):not(.rec-view) .win-btn > svg { transform: translateX(-3px); }
-.app.home-page:not(.is-sealed):not(.rec-view) .win-btn:hover,
-.app.home-page:not(.is-sealed):not(.rec-view) .win-btn:active { background: transparent; }
-.app.home-page:not(.is-sealed):not(.rec-view) .win-btn::after {
-  content: ''; position: absolute; inset: 11px 0; z-index: -1; pointer-events: none;
-  transition: background-color var(--dur-hover-out) var(--ease-out);
-}
-.app.home-page:not(.is-sealed):not(.rec-view) .win-btn:first-child::after { left: 1px; border-radius: 13px 0 0 13px; }
-.app.home-page:not(.is-sealed):not(.rec-view) .win-btn:last-child::after { right: 7px; border-radius: 0 13px 13px 0; }
-.app.home-page:not(.is-sealed):not(.rec-view) .win-btn:hover::after { background: var(--glass-q); transition-duration: 0s; }
-.app.home-page:not(.is-sealed):not(.rec-view) .win-btn:active::after { background: var(--glass-q-h); }
-.app.home-page:not(.is-sealed):not(.rec-view) .win-btn.close:hover::after { background: var(--close); }
+.win-btn:hover { background: rgba(255, 255, 255, 0.055); color: var(--text); }
+.win-btn:active { background: rgba(255, 255, 255, 0.09); transition-duration: var(--t-press); }
+.win-btn:focus-visible { outline: 2px solid rgba(var(--cyan-rgb), 0.55); outline-offset: -2px; border-radius: var(--r-control); }
+.win-btn.close:hover { background: rgba(var(--red-rgb), 0.16); color: var(--red); }
 
-/* ── Under the bar: the menu's layout and the page host ─────────────────── */
-.main { position: relative; z-index: 1; flex: 1 1 auto; min-height: 0; display: flex; }
-.page-host { position: relative; flex: 1 1 auto; min-width: 0; background: transparent; }
+/* ── Under the bar: the drawer and the page host ────────────────────────── */
+.main { position: relative; flex: 1 1 auto; min-height: 0; display: flex; }
+.page-host { position: relative; flex: 1 1 auto; min-width: 0; background: var(--bg); }
 
-/* THE ACCOUNT MENU (a dropdown since 8.9.1): hung under the profile button at
-   the window's right, drawn over the page by a view of its own. The raised
-   fill and the stronger hairline, radius 16, the shadow of something
-   lifted; it comes down out of the bar on the smooth spring. */
+/* THE ACCOUNT MENU (a dropdown since 8.9.1): what the sidebar's foot held, a
+   popover hung under the avatar at the window's right, 280px and its 16px
+   margin, drawn over the page by a view of its own (below). Solid like every open list (dropdown.css), the
+   ground a step up with a control's hairline and the shadow of something
+   lifted; it comes down out of the bar in 160ms, eased out, and theme.css
+   collapses that under reduced motion. */
 .drawer {
   position: absolute; top: var(--space-2); right: 0; z-index: 30;
   width: 280px; max-height: calc(100% - var(--space-6));
-  display: flex; flex-direction: column; gap: 6px;
-  margin: 0 var(--space-4) 0 0; padding: 6px;
-  border: 1px solid var(--line-2); border-radius: 16px;
-  background: var(--raised); box-shadow: 0 16px 36px -14px rgba(0, 0, 0, 0.9);
+  display: flex; flex-direction: column; gap: var(--space-2);
+  margin: 0 var(--space-4) 0 0; padding: var(--space-2);
+  border: 1px solid var(--line-2); border-radius: var(--r-panel);
+  background: var(--bg-2); box-shadow: var(--hi), var(--lift);
   overflow-y: auto; outline: none;
   transform-origin: top right;
-  animation: menuIn 260ms var(--spring-smooth) both;
+  animation: menuIn 160ms var(--ease-out) both;
 }
 .drawer[hidden] { display: none; }
 /* THE MENU FLOATS OVER THE PAGE (8.9.1): the shell's own #drawer is laid out
-   but never painted; the menu's view draws its rows (shell.js syncMenu). */
+   but never painted. Its rows are drawn by the menu's own view, laid over the
+   page at this rectangle (shell.js syncMenu, src/renderer/menu), so it is
+   held still here, where it is measured. */
 #drawer { visibility: hidden; animation: none; }
-@keyframes menuIn { from { opacity: 0; transform: translateY(-4px) scale(0.96); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes menuIn { from { opacity: 0; transform: translateY(-6px) scale(0.98); } to { opacity: 1; transform: none; } }
 .foot { display: flex; flex-direction: column; gap: 2px; }
 .drawer .nav-item {
   position: relative;
-  display: flex; align-items: center; gap: 10px;
-  width: 100%; min-height: 36px; padding: 0 10px;
+  display: flex; align-items: center; gap: var(--space-3);
+  width: 100%; min-height: 38px; padding: 0 var(--space-3);
   border: 0; border-radius: var(--r-control);
   background: transparent; color: var(--text-dim);
   font: 500 14px var(--font); text-align: left; cursor: pointer;
-  transition: color var(--dur-hover-out) var(--ease-out), background-color var(--dur-hover-out) var(--ease-out);
+  transition: color var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
 }
-.drawer .nav-item:hover:not(:disabled), .drawer .nav-item:focus-visible { color: var(--text); background: var(--glass-q); transition-duration: 0s; }
-.drawer .nav-item > svg { flex: none; color: var(--text-2); }
+.drawer .nav-item:hover:not(:disabled), .drawer .nav-item:focus-visible { color: var(--text); background: rgba(255, 255, 255, 0.05); }
+.drawer .nav-item > svg { flex: none; color: var(--text-mute); }
 .drawer .nav-item:hover:not(:disabled) > svg, .drawer .nav-item[aria-current="page"] > svg { color: var(--text); }
-.drawer .nav-item[aria-current="page"] { color: var(--text); background: var(--glass-q); }
-.drawer .nav-item:focus-visible { outline: 2px solid var(--accent-2); outline-offset: -2px; }
-.drawer .nav-item:disabled { cursor: not-allowed; color: var(--text-mute); }
+.drawer .nav-item[aria-current="page"] { color: var(--text); background: var(--s2); }
+.drawer .nav-item:focus-visible { outline: 2px solid rgba(var(--cyan-rgb), 0.55); outline-offset: -2px; }
+.drawer .nav-item:disabled { cursor: default; color: var(--text-mute); }
 /* The games left (8.7): the label's size, quiet, one line. */
-.rail-games { padding: var(--space-1) 10px 0; font-size: 12px; line-height: 1.4; color: var(--text-mute); text-wrap: pretty; }
+.rail-games { padding: var(--space-1) var(--space-3) 0; font-size: 12px; line-height: 1.4; color: var(--text-mute); text-wrap: pretty; }
 .rail-games[hidden] { display: none; }
 .account {
   display: flex; align-items: center; gap: var(--space-2);
-  min-height: 34px; padding: 0 10px;
+  min-height: 32px; padding: 0 var(--space-3);
   border: 0; border-radius: var(--r-control); background: transparent;
   font: 500 13px var(--font); color: var(--text-dim); text-align: left; cursor: pointer;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -419,23 +235,32 @@ html.rec-still .upd.unsure .upd-arc, html.ambient-off .upd.unsure .upd-arc { ani
 .account::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--text-mute); }
 .account.on::before { background: var(--good); }
 
-/* Narrower windows: the links draw in, and under 1100 the brand keeps its
-   moon alone. */
+/* Eight tabs at the window's default width: drawn in a little, so the notice
+   line beside them keeps room to say its line. */
+@media (max-width: 1280px) {
+  .nav { gap: 2px; }
+  .nav .nav-item { padding: 0 10px; }
+}
+/* A narrow window: the brand keeps its crescent alone. */
 @media (max-width: 1100px) {
   .brand .name { display: none; }
   .bar { gap: var(--space-3); }
-  .nav .nav-item { padding: 0 10px; }
-}
-@media (max-width: 1040px) {
-  .bar { gap: var(--space-2); padding-left: var(--space-4); }
-  .nav { gap: 0; }
   .nav .nav-item { padding: 0 9px; }
+}
+/* Eight tabs (Practice, then the Trainer) beside the game switch, Start and
+   the window's buttons at the window's least width (960): the tabs and the
+   bar draw in, the tabs to 7px a side with no gap between them, which leaves
+   the last one clear of the game switch. */
+@media (max-width: 1040px) {
+  .bar { gap: var(--space-2); padding-left: var(--space-5); }
+  .nav { gap: 0; }
+  .nav .nav-item { padding: 0 7px; }
 }
 
 /* ── The Recording screen: what the window shows during a match ────────── */
 /* The pages go at once when the seal comes on (main-window.js); this screen
-   then rises in where they were, over the sky. Nothing on it moves but its
-   arrival. */
+   then rises in where they were. The crescent, one calm line and the three
+   facts as ruled rows: no box, and nothing on it moves but its arrival. */
 .sealed {
   position: absolute; inset: 0;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -444,16 +269,15 @@ html.rec-still .upd.unsure .upd-arc, html.ambient-off .upd.unsure .upd-arc { ani
 }
 .sealed-quiet { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-4); text-align: center; width: 100%; }
 .sealed-mark { color: var(--text); margin-bottom: var(--space-4); }
-/* THE LIVE DOT (8.6): one still dot in the accent before "Recording". It
-   never pulses or loops: nothing on this screen moves but its arrival. Held,
-   the stop that ended the recording took the dot with it, and a game that is
-   not recorded (a League one the player is not found in) has none. */
-.sealed h1 { display: inline-flex; align-items: center; gap: var(--space-3); font-size: 26px; font-weight: 700; letter-spacing: var(--track-display); line-height: var(--lh-display); }
+/* THE LIVE DOT (8.6): one still dot in the signal before "Recording", the
+   screen's only colour. It never pulses or loops: nothing on this screen
+   moves but its arrival. Held, the stop that ended the recording took the
+   dot with it and the crescent goes to ink-3. */
+.sealed h1 { display: inline-flex; align-items: center; gap: var(--space-3); font-size: 24px; font-weight: 600; letter-spacing: var(--track-display); line-height: var(--lh-display); }
 .sealed h1::before { content: ''; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--signal); }
 .sealed.held h1::before { display: none; }
-.sealed.unread h1::before { display: none; }
 .sealed.held .sealed-mark { color: var(--text-mute); }
-.sealed-sub { max-width: 480px; font-size: 15px; line-height: 1.5; color: var(--text-dim); }
+.sealed-sub { max-width: 480px; font-size: 14px; line-height: 1.5; color: var(--text-dim); }
 .sealed-facts { list-style: none; width: 100%; max-width: 520px; margin-top: var(--space-6); display: flex; flex-direction: column; text-align: left; }
 .sealed-facts li {
   display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: baseline; gap: var(--space-4);
@@ -462,219 +286,110 @@ html.rec-still .upd.unsure .upd-arc, html.ambient-off .upd.unsure .upd-arc { ani
   font-size: 14px; line-height: 1.5; color: var(--text);
 }
 .sealed-facts li:last-child { border-bottom: 1px solid var(--line); }
-.sealed-facts b { font-family: var(--font-mono); font-size: 11px; font-weight: 500; letter-spacing: var(--track-eyebrow); text-transform: uppercase; color: var(--text-mute); }
+.sealed-facts b { font-size: 12px; font-weight: 500; color: var(--text-mute); }
 
-/* ── THE LIVE STATUS, ORBIT'S RECORDING SCREEN ─────────────────────────────
+/* ── THE LIVE STATUS (Progress v3) ────────────────────────────────────────
    The owner's choice, a deliberate reversal of 8.0's rule
-   (docs/claude/screen-silence.md): mid a Valorant match, one centred column
-   over the sky: since when it records, the agent and the map, the score at
-   136px, the round and the round tape the score has drawn (each only while
-   its switch is on), Stop, and the line that the review opens when the match
-   ends. No HP, positions, economy, enemy, advice, tip or review content.
-   Nothing on it moves but its arrival and the facts changing: the dot never
-   pulses, no clock ticks, Stop's glow is still. */
-.live-status { display: flex; flex-direction: column; align-items: center; text-align: center; width: 100%; padding-bottom: var(--space-8); }
-.live-head { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 15px; color: var(--text-2); }
-.live-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--signal); box-shadow: 0 0 0 4px rgba(var(--accent-rgb), 0.18); }
-.live-word { font-weight: 500; color: var(--text-2); }
-.live-since { color: var(--text-2); font-variant-numeric: tabular-nums; margin-left: -6px; }
-.live-chip { margin-left: 4px; font-size: 13px; color: var(--text-mute); }
-.live-chip:empty { display: none; }
-.live-wait { margin-top: 44px; max-width: 440px; display: flex; flex-direction: column; align-items: center; gap: 10px; font-size: 15px; line-height: 1.5; color: var(--text-dim); }
-.live-wait[hidden] { display: none; }
-/* THE WAITING STATE (9.1): where Start lands before the match is seen, its
-   one line as the screen's title, Onest at the card title's weight. */
-.live-wait-title { font-size: 30px; font-weight: 700; letter-spacing: var(--track-display); line-height: 1.15; color: var(--text); }
-.live-wait-sub { font-size: 15px; color: var(--text-2); }
-.live-wait-lr { display: inline-flex; align-items: center; gap: 8px; margin-top: 8px; padding: 7px 14px; white-space: nowrap; border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--glass-q); font-size: 13px; color: var(--text-2); }
-.live-wait-lr[hidden] { display: none; }
-.live-wait-lr-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--text-2); }
-.quiet-stop { margin-top: 28px; }
-.quiet-stop[hidden] { display: none; }
-.live-main { display: flex; flex-direction: column; align-items: center; margin-top: 44px; }
-.live-who-row { display: flex; align-items: center; gap: 12px; font-size: 15px; color: var(--text-2); }
-.live-who-row[hidden], .live-who:empty { display: none; }
-.live-who b { color: var(--text); font-weight: 600; }
-.live-face { flex: none; width: 40px; height: 40px; border-radius: 50%; overflow: hidden; background: var(--raised); border: 1px solid var(--line); }
+   (docs/claude/screen-silence.md): mid a Valorant match the Recording
+   screen is a card over the map's art with the four facts the player's own
+   HUD shows (map, agent, score, round), each only while its switch is on,
+   the round tape the score has drawn, and beside it the review, locked.
+   No HP, positions, economy, enemy, advice, tip or review content. Nothing
+   on it moves but its arrival and the facts changing: the live dot never
+   pulses and no clock ticks. */
+.sealed:has(.live-status:not([hidden])) { align-items: stretch; justify-content: stretch; padding: var(--space-4) var(--space-8) var(--space-8); }
+.live-status { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--space-4); }
+.live-card {
+  --text-mute: var(--text-dim);
+  position: relative; overflow: hidden; min-height: 0;
+  border-radius: var(--r-panel); background: var(--s1); box-shadow: var(--rim);
+}
+.live-art { position: absolute; inset: 0; pointer-events: none; }
+.live-art-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 45%; }
+.live-art-scrim { position: absolute; inset: 0; background: var(--scrim); }
+.live-in { position: relative; height: 100%; display: flex; flex-direction: column; padding: var(--space-6) var(--space-8); text-align: left; }
+.live-head { display: flex; align-items: center; gap: var(--space-3); }
+.live-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--signal); }
+.live-word { font-size: 18px; font-weight: 600; letter-spacing: -0.02em; }
+.live-since { font-family: var(--font-mono); font-size: 12px; color: var(--text-mute); }
+.live-chip {
+  display: inline-flex; align-items: center; height: 26px; padding: 0 11px;
+  border-radius: var(--r-pill); background: var(--scrim-chip); box-shadow: var(--rim-2);
+  font: inherit; font-size: 12px; font-weight: 500; color: var(--text); white-space: nowrap;
+}
+.live-head .live-chip { margin-left: auto; }
+.live-wait { margin: auto 0; max-width: 340px; font-size: 14px; line-height: 1.5; color: var(--text-dim); }
+.live-main { margin: auto 0; display: flex; align-items: center; gap: var(--space-8); min-width: 0; }
+.live-face { flex: none; width: 96px; height: 96px; border-radius: 50%; overflow: hidden; background: var(--s3); box-shadow: var(--rim-2); }
 .live-face img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.live-score-block { display: flex; flex-direction: column; align-items: center; margin-top: 26px; }
-.live-score { display: flex; align-items: center; gap: 26px; }
-.live-score b { min-width: 1.2ch; font-size: 136px; font-weight: 700; line-height: 0.8; letter-spacing: -0.06em; font-variant-numeric: tabular-nums; }
-#live-team { text-align: right; }
-#live-enemy { text-align: left; color: var(--text-dim); }
-.live-colon { font-size: var(--t-display); font-weight: 700; line-height: 1; color: var(--text-3); transform: translateY(-6px); }
-.live-sides { display: flex; gap: 96px; margin-top: 14px; font-size: 13px; color: var(--text-2); }
-.live-score[hidden] + .live-sides { display: none; }
-.live-tape-block { display: flex; flex-direction: column; align-items: center; gap: 16px; margin-top: 30px; }
-.live-tape-head { font-size: 15px; color: var(--text-2); }
-.live-round-block b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
-.live-label { color: var(--text-2); }
-/* THE ROUND TAPE: one bar a round, a round won the near white bar, lost the
-   clay one, of unknown order the hairline, still to come the empty one, the
-   round under way outlined in the accent (the selected round's place), and
-   the halves parted by a gap. */
-.live-tape { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-end; gap: 5px; max-width: 760px; }
-.pip { flex: none; display: block; width: 10px; height: 32px; border-radius: 5px; background: var(--todo-bar); }
-.pip.won { background: var(--won-bar); }
-.pip.lost { background: var(--lost-bar); }
-.pip.unknown { background: var(--line-2); }
-.pip.now { background: transparent; box-shadow: inset 0 0 0 1.5px var(--accent-2); }
-.pip.half { margin-left: 14px; }
-.live-stop { margin-top: 48px; height: 58px; min-width: 216px; border-radius: 16px; font-size: 15px; }
-.live-review { margin-top: 16px; font-size: 13px; color: var(--text-2); }
-.live-review-title { font-weight: 400; color: inherit; }
-/* What shows while recording: the player's own choice, quiet, at the foot. */
-.live-choose { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-2); margin-top: 28px; }
-/* THE LIVE RATING (the owner's second exception, with its switch on,
-   docs/claude/screen-silence.md "The live rating"), drawn as Orbit glass: one
-   quiet glass row under the score, the badge (shared/rating-badge.css) as a
-   glass tile with its tier as a hairline rim and a small dot rather than the
-   replay's tier fill, its move and the engine's label, the line so far, and
-   "Live, provisional". The count and the move run once on a change; nothing
-   else moves and nothing on it is a control. */
-.live-rating {
-  display: flex; align-items: center; gap: 18px;
-  width: min(600px, 100%); margin-top: 30px; padding: 12px 20px 12px 12px;
-  border: 1px solid var(--line); border-radius: 20px;
-  background: var(--glass-q);
-  -webkit-backdrop-filter: blur(var(--glass-blur)); backdrop-filter: blur(var(--glass-blur));
-  text-align: left; min-width: 0;
-}
+.live-score-block { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.live-who, .live-label { font-size: 12px; font-weight: 500; color: var(--text-dim); }
+.live-score { display: flex; align-items: center; gap: var(--space-4); }
+.live-score b { font-size: 96px; font-weight: 600; line-height: 1; letter-spacing: -0.06em; font-variant-numeric: tabular-nums; }
+.live-colon { font-size: 44px; font-weight: 500; line-height: 1; color: var(--text-mute); }
+.live-round-block { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-2); }
+.live-round-block b { font-size: 44px; font-weight: 600; line-height: 1; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+/* THE LIVE RATING (the owner's second exception, with its switch on): one
+   ruled row under the score, the badge (shared/rating-badge.css) smaller than
+   the replay's, its move and the engine's label, the line so far. The count
+   and the move run once on a change; nothing else moves. */
+.live-rating { display: flex; align-items: center; gap: var(--space-5); margin-bottom: var(--space-6); padding-top: var(--space-4); border-top: 1px solid var(--line); min-width: 0; }
 .live-rating[hidden] { display: none; }
-.live-rating-off { gap: 12px; align-items: baseline; flex-wrap: wrap; padding: 16px 20px; }
-.lr-off-text { font-size: 15px; font-weight: 600; color: var(--text-2); }
-.live-rating-off .live-note { flex-basis: 100%; }
-.lr-badge {
-  flex: none; min-width: 92px; padding: 10px 14px;
-  border-radius: 14px; background: var(--glass); color: var(--text);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rt-tier, var(--line-2)) 55%, transparent);
-}
-.lr-num { font-size: 44px; line-height: 0.9; }
-.lr-num::after { color: var(--text); }
-.lr-side { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.lr-head { display: flex; align-items: center; gap: 10px; font-size: 13px; }
-.lr-head .live-label::before {
-  content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 8px; vertical-align: 1px;
-  border-radius: 50%; background: var(--rt-tier, var(--text-3));
-}
-.lr-prov { font-size: 12px; color: var(--text-mute); }
-.lr-move { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
-.lr-delta { min-width: 3.5ch; font-size: 16px; }
-.lr-delta:empty { display: none; }
-.lr-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); }
-.lr-low { font-size: 12px; }
-.lr-line { flex: none; width: 150px; height: 40px; overflow: visible; }
+.live-rating-off { gap: var(--space-3); align-items: baseline; flex-wrap: wrap; }
+.lr-off-text { font-size: 16px; font-weight: 600; color: var(--text-dim); }
+.lr-low { flex-basis: 100%; }
+.lr-badge { flex: none; min-width: 112px; padding: var(--space-2) var(--space-4); border-radius: var(--r-card); }
+.lr-num { font-size: 52px; }
+.lr-side { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.lr-head { display: flex; align-items: center; gap: var(--space-3); }
+.lr-move { display: flex; align-items: baseline; gap: var(--space-3); min-width: 0; }
+.lr-delta { min-width: 3.5ch; font-size: 20px; }
+.lr-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); }
+.lr-line { flex: none; width: 200px; height: 48px; overflow: visible; }
 .lr-base { stroke: var(--line-2); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.lr-path { fill: none; stroke: var(--text-2); stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
-@media (max-width: 1100px) { .lr-line { display: none; } }
-/* With the rating's row in the column, the rest draws in so the whole column
-   still fits the window (the score a little smaller, the gaps closer). */
-.live-status.rated .live-main { margin-top: 30px; }
-.live-status.rated .live-score-block { margin-top: 18px; }
-.live-status.rated .live-score b { font-size: 112px; }
-.live-status.rated .live-rating { margin-top: 24px; }
-.live-status.rated .live-tape-block { margin-top: 24px; gap: 12px; }
-.live-status.rated .live-stop { margin-top: 32px; }
-.live-status.rated .live-choose { margin-top: 18px; }
-@media (max-height: 760px) {
-  .live-status.rated .live-main { margin-top: 18px; }
-  .live-status.rated .live-score b { font-size: 92px; }
-  .live-status.rated .live-sides { margin-top: 8px; }
-  .live-status.rated .live-stop { margin-top: 22px; height: 50px; }
-  .live-status.rated .lr-low { display: none; }
-}
+.lr-path { fill: none; stroke: var(--text); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.live-foot { display: flex; flex-direction: column; gap: var(--space-4); }
+.live-tape-head { display: flex; align-items: baseline; gap: var(--space-3); margin-bottom: var(--space-3); }
 .live-note { font-size: 12px; color: var(--text-mute); }
-.live-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.live-chips .live-chip { margin: 0; }
-.live-chip.chip-toggle {
-  display: inline-flex; align-items: center; height: 26px; padding: 0 10px;
-  border: 1px solid var(--line); border-radius: var(--r-control); background: var(--glass-q);
-  font: 500 12px var(--font); color: var(--text-dim); cursor: default;
-}
+.live-tape-head .live-note { margin-left: auto; }
+.live-tape { display: flex; flex-wrap: wrap; gap: 4px; }
+.pip { flex: none; display: block; overflow: visible; width: 16px; height: 16px; }
+.pip .pip-shape { fill: none; stroke: var(--text); stroke-opacity: 0.5; stroke-width: 1.6; }
+.pip.won .pip-shape { fill: var(--text); stroke: none; }
+.pip.now .pip-shape, .pip.unknown .pip-shape { stroke-opacity: 0.35; }
+.pip .pip-half { fill: var(--text); }
+.pip.unknown .pip-half { fill-opacity: 0.5; }
+.pip.next .pip-shape { stroke-opacity: 0.16; stroke-width: 1.4; }
+.live-choose { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.live-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.live-chip.chip-toggle { cursor: default; }
 .live-chip.chip-toggle:disabled { opacity: 1; }
 .live-chip.chip-toggle:not(:disabled) { cursor: pointer; }
-.live-chip.chip-toggle[aria-pressed="false"] { background: transparent; color: var(--text-mute); text-decoration: line-through; }
+.live-chip.chip-toggle[aria-pressed="false"] { background: transparent; color: var(--text-mute); box-shadow: inset 0 0 0 1px var(--line-2); text-decoration: line-through; }
 .live-choose-btn {
-  padding: var(--space-1) 0;
+  margin-left: auto; padding: var(--space-1) 0;
   border: 0; background: none; font: inherit; font-size: 12px; color: var(--text-dim);
-  text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; cursor: pointer;
+  text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
 }
 .live-choose-btn:hover { color: var(--text); }
-@media (max-height: 700px) {
-  .live-main, .live-wait { margin-top: 28px; }
-  .live-score b { font-size: 112px; }
-  .live-stop { margin-top: 32px; }
+.live-review {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-3);
+  padding: var(--space-6); text-align: center;
+  border-radius: var(--r-panel); background: var(--s1); box-shadow: var(--rim);
+}
+.live-dial { position: relative; width: 150px; height: 150px; color: var(--text-mute); }
+.live-dial svg { position: absolute; inset: 0; }
+.live-dial .tick { stroke: var(--text); stroke-opacity: 0.2; stroke-width: 2.2; stroke-linecap: round; }
+.live-dial .live-lock { inset: 0; margin: auto; }
+.live-review-title { font-size: 16px; font-weight: 600; }
+.live-review-sub { max-width: 220px; font-size: 13px; line-height: 1.5; color: var(--text-mute); }
+@media (max-width: 860px) {
+  .live-status { grid-template-columns: minmax(0, 1fr); }
+  .live-review { display: none; }
 }
 /* Mid match the game cannot be switched (its buttons are disabled while
-   recording), so the bar gives its room back. */
-.app.sealed-live .game-seg, .app.rec-view .game-seg { display: none; }
-.app.sealed-live .avatar-btn { opacity: 0.35; }
+   recording), so the bar gives its room to Stop and keeps the window's
+   buttons in view. */
+.app.sealed-live .game-seg { display: none; }
 .bar-end { min-width: 0; }
 .nav { flex-shrink: 0; }
-/* What's new and the updater are never on the bar mid match or on the
-   Recording view: shell.js hides them, and so does this. */
-.app.is-sealed .news, .app.is-sealed .upd, .app.rec-view .news, .app.rec-view .upd { display: none; }
-/* Narrower windows: What's new keeps its words, then its spark and one word,
-   "New" (9.1: a bare spark in a circle never said what it opens). The
-   sentence stays whole in its title, which names the button too. Beside a
-   notice it keeps its spark alone, or waits (THE BAR GIVES WAY, below). */
-@media (max-width: 1180px) { .news-ver { display: none; } }
-.news-short { display: none; white-space: nowrap; }
-@media (max-width: 1040px) {
-  .btn.news { padding: 0 14px 0 12px; }
-  .news .news-text, .news .btn-arrow { display: none; }
-  .news .news-short { display: inline; }
-  .btn.news:has(> .btn-arrow) > .btn-label { transform: none; }
-}
-.bar.has-notice .news .news-short, .bar.tight .news .news-short, .bar.snug .news .news-short { display: none; }
-/* Snug (shell.js fitBar): the word alone ran past, so the spark keeps its circle. */
-.bar.snug .btn.news { width: 36px; padding: 0; border-radius: 18px; }
-
-/* ── THE BAR GIVES WAY (9.1) ──────────────────────────────────────────────
-   At the window's least width with everything shown (the licence ended,
-   What's new and an update ready) the right group ran past the window and
-   cut the close button off, and the notice line saying why Start is locked
-   got nothing. Now the notice comes first and the controls give way:
-   - a notice with words (shell.js paintNotice, .bar.has-notice): What's new
-     keeps its spark, the updater its round icon and back to recording its
-     dot, their words whole in their titles;
-   - recording, the game cannot be switched (its buttons are disabled), so
-     the picker gives its room back, as it does mid match;
-   - under 1040px with a notice, What's new waits for the notice to go (it
-     counts as seen only once drawn, shell.js newsOnScreen), and the ended
-     button goes, the notice saying it in full;
-   - and if the group still runs past the window (a longer word in another
-     language), shell.js fitBar marks the bar tight and all of those give way
-     at once. The window's buttons are never cut. */
-.bar.has-notice .btn.news { width: 36px; padding: 0; border-radius: 18px; }
-.bar.has-notice .news .news-text, .bar.has-notice .news .btn-arrow { display: none; }
-.bar.has-notice .btn.news:has(> .btn-arrow) > .btn-label { transform: none; }
-.bar.has-notice .upd .upd-word { display: none; }
-.bar.has-notice .upd.ready, .bar.has-notice .upd.installing { padding-right: 0; }
-.bar.has-notice .rec-back { width: 36px; padding: 0; justify-content: center; border-radius: 18px; }
-.bar.has-notice .rec-back-word { display: none; }
-.app.is-recording .game-seg { display: none; }
-@media (max-width: 1040px) {
-  .bar.has-notice .news { display: none; }
-  .bar .toggle.ended { display: none; }
-}
-.bar.tight .news, .bar.tight .game-seg, .bar.tight .toggle.ended { display: none; }
-.bar.tight .upd .upd-word, .bar.tight .rec-back-word { display: none; }
-.bar.tight .upd.ready, .bar.tight .upd.installing { padding-right: 0; }
-.bar.tight .rec-back { width: 36px; padding: 0; justify-content: center; border-radius: 18px; }
-/* The screen takes the keyboard as Start brings it up (shell.js paintNav):
-   no ring for that, the next Tab rings Stop. */
-.sealed:focus { outline: none; }
-/* The notice wraps to a second line before it is cut (9.1): at 960 it has
-   about 200px, and one line of that said "The coaching server could not..."
-   with the rest only in its title. Two lines fit the 56px bar. */
-.top-notice:not(:empty) {
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
-  white-space: normal; line-height: 1.3; text-wrap: pretty;
-}
-/* The ended button stood clear on the bar, faint over the moon on Home:
-   the bar's dense glass under it, as every other control in the group. */
-.bar .toggle.ended:disabled {
-  background: var(--glass-fill-2);
-  -webkit-backdrop-filter: blur(var(--glass-blur)); backdrop-filter: blur(var(--glass-blur));
-}

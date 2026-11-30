@@ -17,6 +17,7 @@
 
 const SITE = 'https://occlara.app';
 const BUY_PATH = '/buy';
+const GIFT_PATH = '/gift/';
 const OFFER_IDS = Object.freeze(['pro_monthly', 'pro_yearly', 'max_monthly', 'max_yearly']);
 const CODE = /^[0-9a-hjkmnp-tv-z]{26}$/;
 const LINK = /^https:\/\/occlara\.app\/gift\/[0-9a-hjkmnp-tv-z]{26}$/;
@@ -131,6 +132,6 @@ function boughtState(state) {
 }
 
 module.exports = {
-  SITE, BUY_PATH, OFFER_IDS, CODE, LINK,
+  SITE, BUY_PATH, GIFT_PATH, OFFER_IDS, CODE, LINK,
   isGiftOffer, giftBuyUrl, isGiftBuyUrl, isGiftLink, normalizeCode, giftName, redeemSentence, boughtState,
 };

@@ -84,11 +84,7 @@ function paintPartners(h) {
       if (!confirm) { confirm = true; rm.textContent = 'Remove and delete what we shared'; return; }
       rm.disabled = true;
       const r = await call('remove', p.username);
-      $('du-partner-said').textContent = (r && r.line) || W.said.failed || '';
-      // An answer with the page's state repaints it; one without (offline, a
-      // server fault, no answer) leaves the button free again, still asked.
-      if (r && r.state) paint(r.state);
-      else rm.disabled = false;
+      if (r) { $('du-partner-said').textContent = r.line || ''; if (r.state) paint(r.state); }
     });
     const report = button('btn btn-link sm', 'Report', () => toggleReport(li, p.username));
     const block = button('btn btn-link sm', 'Block', async () => {
@@ -197,13 +193,9 @@ function paintFound(h) {
     const acts = el('span', 'du-acts');
     if (h.max && !h.full) {
       acts.append(button('btn btn-ghost sm', 'Invite to duo', async (e) => {
-        const b = e.currentTarget;
-        b.disabled = true;
+        e.currentTarget.disabled = true;
         const r = await call('invite', f.username);
-        $('du-invite-said').textContent = (r && r.line) || W.said.failed || '';
-        // As Remove: no state to repaint from, the button is free again.
-        if (r && r.state) paint(r.state);
-        else b.disabled = false;
+        if (r) { $('du-invite-said').textContent = r.line || ''; if (r.state) paint(r.state); }
       }));
     } else acts.append(el('span', 'du-sub', h.max ? 'You have the most duos there can be' : 'Ask them to invite you'));
     acts.append(...guard(li, f.username, 'du-found-said'));
@@ -223,7 +215,7 @@ function paintMatches(h) {
     const pair = el('span', 'du-pair');
     for (const [side, name] of [[m.me, 'You'], [m.them, m.partner]]) {
       const one = el('span', 'du-one');
-      one.append(face(side.agent, 'pl-face sm'), el('span', 'du-g', side.grade ? `${name} ${side.grade}` : `${name}, no grade`));
+      one.append(face(side.agent, 'pl-face sm'), el('span', 'du-g', side.grade ? `${name} ${side.letter} ${side.grade}` : `${name}, no grade`));
       pair.append(one);
     }
     b.append(mapPic(m.map), who, pair);
@@ -399,9 +391,11 @@ function paintMatch(m, names) {
   $('dm-paused').hidden = !m.pausedLine;
   $('dm-paused').textContent = m.pausedLine || '';
   $('dm-g-me').textContent = m.grades.me ? m.grades.me.score : '-';
+  $('dm-l-me').textContent = m.grades.me ? m.grades.me.letter : '';
   $('dm-a-me').textContent = m.grades.meAgent ? `You, ${m.grades.meAgent}` : 'You';
   $('dm-k-me').textContent = m.lines.me ? `${m.lines.me} K / D / A` : '';
   $('dm-g-them').textContent = m.grades.them ? m.grades.them.score : '-';
+  $('dm-l-them').textContent = m.grades.them ? m.grades.them.letter : '';
   $('dm-a-them').textContent = m.grades.themAgent ? `${m.partner}, ${m.grades.themAgent}` : m.partner;
   $('dm-k-them').textContent = m.lines.them ? `${m.lines.them} K / D / A` : '';
   const missing = [m.mineMissing, m.theirsMissing].filter(Boolean).join(' ');

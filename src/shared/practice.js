@@ -17,19 +17,16 @@
  * IT DOES NOT CHURN. A mistake stays the focus while it is still a repeated
  * mistake, whatever the order of the list below it; a focus is replaced only
  * once its mistake has left the patterns' list, and a drill only once the
- * player has finished it (marked it practiced FINISH times), by the next one
+ * player has finished it (marked it practised FINISH times), by the next one
  * for that cause. Which mistakes were the focus and since when is stored
  * (`practice` in the store, schema SCHEMA), so a restart keeps it.
  *
  * IS IT WORKING, honestly: for each focus, how many of the last WINDOW
  * recorded matches since the plan was made carried the mistake against the
  * WINDOW before them, as counts ("Down from 5 of 5 to 2 of 5"), never a
- * percentage or a claim beyond them, and under ENOUGH matches since the plan
- * how many there are and how many more it needs ("1 match since the plan
- * began, 2 more to tell if it is shrinking"). A match that could not have counted a Riot
- * only key (progress.js couldCount) is left out of both windows, and so is one
- * that could not count an advantage given back, unless it holds one, or that
- * lists an area as its spot, "Dying at Mid" (9.2.3).
+ * percentage or a claim beyond them, and "Not enough matches yet" under
+ * ENOUGH matches since the plan. A match that could not have counted a Riot
+ * only key (progress.js couldCount) is left out of both windows.
  *
  * EVERYTHING HERE IS LOCAL. The plan, the log and the streak live in the
  * store on this PC; nothing is sent anywhere. No economy content: a drill
@@ -39,17 +36,9 @@
  * kept clip of it (clipFor, the Moments page's join), and a drill may carry a
  * demo hosted on the website (demoOf, only under DEMO_BASE). The page fetches
  * the demo from there; nothing of the player's goes anywhere.
- *
- * THREE GROUPS (9.1, the owner's ask): the page shows its drills under
- * Mechanics, Game sense and Awareness (GROUPS), only the important ones: the
- * plan's own drills, each in its group with the repeated mistake it is there
- * for (`reason`); a group the plan leaves empty takes one drill for the next
- * repeated mistake of its kind, else one drill for every player, and the
- * Trainer always sits under Mechanics (`trainer`). A drill names its group
- * in the library (`group`), else its cause decides (GROUP_OF_CAUSE).
  */
 
-const { countable, areaSpot } = require('./insights');
+const { countable } = require('./insights');
 const { cardSatOut } = require('./sat-out');
 const { causeTitle } = require('./death-causes');
 const { couldCount } = require('./progress');
@@ -58,13 +47,10 @@ const { validBand } = require('./rank-band');
 // the rounds a review counted the mistake in, and the clip kept of the death
 // there while it is on disk.
 const { mistakesAt, clipOf } = require('./moments');
-// Where in a clip the Clips page takes its poster: one rule for every page (clips.js).
-const { posterAt } = require('./clips');
 
 const SCHEMA = 1;
 const FOCUS_N = 2;      // mistakes in the plan
-const DRILLS_N = 2;     // drills under each (9.1: two, only the important ones)
-const GROUP_MAX = 4;    // drills shown in one group
+const DRILLS_N = 3;     // drills under each
 const FINISH = 3;       // marks that finish a drill
 const WINDOW = 5;       // matches in each half of "Is it working?"
 const ENOUGH = 3;       // matches since the plan before it says anything
@@ -72,27 +58,6 @@ const LOG_MAX = 400;    // entries kept in the log
 const GENERAL = 'general';
 
 const WHERE = { range: 'Practice Range', deathmatch: 'Deathmatch', tdm: 'Team Deathmatch', custom: 'Custom game', unrated: 'Unrated match' };
-
-/*
- * THE THREE GROUPS (9.1). Mechanics is the fight itself (aim, the stop, the
- * spray, the peek's technique), Game sense the choice of fight and what comes
- * after it, Awareness where the team and the enemy are. The words are the
- * page's: its eyebrow (`name`) and its title.
- */
-const GROUPS = [
-  { id: 'mechanics', name: 'Mechanics', title: 'Win the fights you take' },
-  { id: 'sense', name: 'Game sense', title: 'Pick the right fight' },
-  { id: 'awareness', name: 'Awareness', title: 'Know where everyone is' },
-];
-const GROUP_IDS = new Set(GROUPS.map((g) => g.id));
-// A drill that names no group (a library of another shape, the tests'
-// sample) takes its cause's: the one most of that cause's drills are in.
-const GROUP_OF_CAUSE = {
-  'lost-duel': 'mechanics', 'low-headshots': 'mechanics',
-  isolated: 'awareness', untraded: 'awareness', crossfire: 'awareness', rotating: 'awareness',
-};
-// The Trainer under Mechanics: its scenarios offered when no drill there names one.
-const TRAINER_PICKS = ['flick-grid', 'micro-flicks', 'counter-strafe'];
 const BAND_LABEL = {
   iron_bronze: 'Iron and Bronze', silver_gold: 'Silver and Gold',
   plat_diamond: 'Platinum and Diamond', asc_plus: 'Ascendant and up',
@@ -183,18 +148,6 @@ function trainerOf(raw) {
   return typeof raw === 'string' && TRAINER_ID.test(raw) && TRAINER_SCENARIOS.has(raw) ? raw : null;
 }
 
-/**
- * A drill's group (9.1): the one the library names, else a drill the Trainer
- * trains is Mechanics, else its cause's group, else Game sense.
- */
-function groupOf(raw, causes, trainer) {
-  const g = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
-  if (GROUP_IDS.has(g)) return g;
-  if (trainer) return 'mechanics';
-  for (const c of causes || []) if (GROUP_OF_CAUSE[c]) return GROUP_OF_CAUSE[c];
-  return 'sense';
-}
-
 /** One drill as the page shows it, or null when it lacks what a drill needs. */
 function normDrill(d) {
   if (!isObj(d)) return null;
@@ -210,18 +163,13 @@ function normDrill(d) {
   const why = clean(d.why, 240) || null;
   if (ECONOMY.test([title, goal, check, why, ...steps].join(' '))) return null;
   const m = Number(d.minutes != null ? d.minutes : d.duration != null ? d.duration : d.mins);
-  const trainer = trainerOf(d.trainer);
   return {
     id, title, causes, steps, goal, check, why,
     bands: [...new Set(listOf(d.bands || d.band || d.ranks).map(validBand).filter(Boolean))],
     where: whereOf(d.where || d.mode || d.place),
     minutes: Number.isFinite(m) && m >= 1 && m <= 90 ? Math.round(m) : null,
     demo: demoOf(d.demo),
-    trainer,
-    group: groupOf(d.group, causes, trainer),
-    // 9.1: a drill that starts from a review ("Play the review's one fix")
-    // says so, and is not offered before there is one.
-    needs: d.needs === 'review' ? 'review' : null,
+    trainer: trainerOf(d.trainer),
   };
 }
 
@@ -297,10 +245,10 @@ function dayKey(at) {
 }
 const timesDone = (log, id) => log.filter((e) => e.drill === id).length;
 const doneToday = (log, id, now) => log.some((e) => e.drill === id && dayKey(e.at) === dayKey(now));
-const practicedToday = (log, now) => log.some((e) => dayKey(e.at) === dayKey(now));
+const practisedToday = (log, now) => log.some((e) => dayKey(e.at) === dayKey(now));
 
 /**
- * Days practiced in a row, ending today or, before today's first mark,
+ * Days practised in a row, ending today or, before today's first mark,
  * yesterday; and the minutes of every entry in the log.
  */
 function streakOf(log, now) {
@@ -314,9 +262,9 @@ function streakOf(log, now) {
   let run = 0;
   while (days.has(dayKey(at))) { run++; at -= day; }
   let line;
-  if (!log.length) line = 'Nothing practiced yet.';
-  else if (run >= 2) line = `Practiced ${run} days in a row, ${minutes} minutes in all.`;
-  else line = `${minutes} minutes practiced in all.`;
+  if (!log.length) line = 'Nothing practised yet.';
+  else if (run >= 2) line = `Practised ${run} days in a row, ${minutes} minutes in all.`;
+  else line = `${minutes} minutes practised in all.`;
   return { days: run, minutes, entries: log.length, line };
 }
 
@@ -391,13 +339,9 @@ function choosePlan(o) {
 
 // ── Is it working? ─────────────────────────────────────────────────────────
 
-/**
- * Whether one saved review carried the mistake, rounds the player sat out left
- * out (patterns.js does the same), and a spot that is an area passed over, one
- * no match counts now (9.2.3, insights.areaSpot).
- */
+/** Whether one saved review carried the mistake, rounds the player sat out left out (patterns.js does the same). */
 function carries(review, key) {
-  const e = countable(review).mistakes.find((x) => x && x.key === key && !areaSpot(x));
+  const e = countable(review).mistakes.find((x) => x && x.key === key);
   if (!e) return false;
   const rounds = Array.isArray(e.rounds) ? e.rounds : [];
   if (!rounds.length) return true;
@@ -415,23 +359,14 @@ const recordedOf = (saved) => (Array.isArray(saved) ? saved : [])
  * @returns {{ enough, text, over, tone: 'good'|'bad'|'even', trend: 'down'|'up'|'same'|null, recent, before }}
  */
 function progressOf(saved, key, since) {
-  // A match that could not count the mistake (progress.js couldCount) is in
-  // neither window, unless it holds it all the same: an advantage given back
-  // beside a lead the record cannot count is still one given back.
-  const all = recordedOf(saved).filter((s) => couldCount(s.review, key) || carries(s.review, key));
+  const all = recordedOf(saved).filter((s) => couldCount(s.review, key));
   const after = all.filter((s) => s.at >= (since || 0));
-  // Too few matches SINCE THE PLAN BEGAN, said in the row itself (9.1, the
-  // final critic): beside "In 4 of your last 4 recorded matches" a bare "Not
-  // enough matches yet" read as a contradiction, its real meaning only in the
-  // tooltip. The row says which matches it waits for and how many more.
   if (after.length < ENOUGH) {
     const n = after.length;
-    const more = ENOUGH - n;
     return {
-      enough: false, tone: 'even', trend: null, recent: null, before: null,
-      text: n === 0 ? `No match since the plan began, ${ENOUGH} to tell if it is shrinking`
-        : `${n === 1 ? '1 match' : `${n} matches`} since the plan began, ${more} more to tell if it is shrinking`,
-      over: `Whether it is shrinking is read from the matches you play after the plan began, once there are ${ENOUGH}`,
+      enough: false, tone: 'even', trend: null, recent: null, before: null, text: 'Not enough matches yet',
+      over: n === 0 ? `After ${ENOUGH} matches since the plan, this says whether it is shrinking`
+        : `${n} of the ${ENOUGH} matches it needs since the plan`,
     };
   }
   const recent = all.slice(0, Math.min(WINDOW, after.length));
@@ -439,12 +374,8 @@ function progressOf(saved, key, since) {
   const a = recent.filter((s) => carries(s.review, key)).length;
   const A = recent.length;
   const out = { enough: true, recent: { n: a, of: A } };
-  // Every recorded match is since the plan: the count beside it already says
-  // how often, so this says only that there is nothing to compare with yet,
-  // quiet, and keeps the count for its title.
   if (!before.length) {
-    return { ...out, before: null, tone: 'wait', trend: null,
-      over: `In ${a} of your ${A} matches since the plan, with none before it to compare`, text: 'Nothing earlier to compare yet' };
+    return { ...out, before: null, tone: 'even', trend: null, over: null, text: `In ${a} of your ${A} matches since the plan` };
   }
   const b = before.filter((s) => carries(s.review, key)).length;
   const B = before.length;
@@ -487,11 +418,7 @@ function posterName(f) {
  * @param io.url     (id, name) => the URL the page plays it by
  * @param io.frames  (id, name) => its frames ({ times, end }), or none
  * @param io.poster  (id, frameName) => a picture URL of that frame, or none
- * @param io.clipPoster  (id, clipName, atSec) => the Clips page's poster of
- *                   that clip as a data URL, or none while it is made (asked
- *                   for at atSec, clips.js posterAt); optional
- * @returns {{ url, name, death, frames, round, map, at, id, poster, posterOf, title, line, label } | null}
- *          posterOf: 'frame' (the coach's), 'clip' (the Clips poster) or null (none yet, the page shows the map's art)
+ * @returns {{ url, name, death, frames, round, map, at, id, poster, title, line, label } | null}
  */
 function clipFor(saved, key, io) {
   const o = io || {};
@@ -515,25 +442,14 @@ function clipFor(saved, key, io) {
       if (!clip) continue;
       const g = review.game || {};
       const map = typeof g.map === 'string' && g.map ? clean(g.map, 40) : null;
-      // ITS PICTURE (9.1, the review's own chain, review.js clipPicture): the
-      // coach's frame, else the poster the Clips page makes of the clip
-      // (main's clipPosters, asked for once where none is made yet), else
-      // none, and the page shows the map's art dimmed with a label. Never an
-      // empty box.
       let poster = null;
-      let posterOf = null;
       const pn = posterName(f);
       if (pn && typeof o.poster === 'function') {
         try { poster = o.poster(s.id, pn) || null; } catch { poster = null; }
-        if (poster) posterOf = 'frame';
-      }
-      if (!poster && typeof o.clipPoster === 'function') {
-        try { poster = o.clipPoster(s.id, clip.name, posterAt({ death: clip.death })) || null; } catch { poster = null; }
-        if (poster) posterOf = 'clip';
       }
       return {
         url: clip.url, name: clip.name, death: clip.death, frames: clip.frames,
-        round: c.n, map, at: s.at, id: s.id, poster, posterOf,
+        round: c.n, map, at: s.at, id: s.id, poster,
         title: 'Your newest clip of this mistake',
         line: map ? `Round ${c.n} on ${map}` : `Round ${c.n}`,
         label: `The clip of round ${c.n}`,
@@ -553,7 +469,6 @@ function drillView(d, log, now) {
     // Train this (docs/claude/trainer.md): the scenario and its name, or none.
     trainer: d.trainer || null,
     trainerTitle: d.trainer ? TRAINER_SCENARIOS.get(d.trainer) || null : null,
-    group: d.group || groupOf(null, d.causes, d.trainer),
     done, finish: FINISH, finished: done >= FINISH, today: doneToday(log, d.id, now),
     doneLine: done >= FINISH ? `Done ${done} times, finished` : done ? `Done ${done} of ${FINISH} times` : null,
   };
@@ -573,7 +488,7 @@ function titleOfKey(key, given) {
  */
 function todayOf(state, library, now, game) {
   const plan = state && state.plans && state.plans[game || 'valorant'];
-  if (!plan || !library || practicedToday(state.log, now)) return null;
+  if (!plan || !library || practisedToday(state.log, now)) return null;
   const byId = new Map(library.drills.map((d) => [d.id, d]));
   for (const f of plan.focus) {
     for (const id of f.drills) {
@@ -584,86 +499,6 @@ function todayOf(state, library, now, game) {
     }
   }
   return null;
-}
-
-/** How often a mistake repeated, in the one phrasing the page uses for it (Your focus and a drill's reason). */
-const repeatLine = (m, recorded) => (m && Number.isFinite(m.matches) && m.matches > 0 && recorded > 0
-  ? `In ${m.matches} of your last ${recorded} recorded matches` : null);
-
-/**
- * THE THREE GROUPS (9.1): Mechanics, Game sense and Awareness, each with only
- * the important drills, every one with the reason it is there.
- *
- * 1. The plan's drills, the first of each focus before the second, each in
- *    its own group with its mistake as the reason.
- * 2. A group the plan leaves empty: one drill for the next repeated mistake
- *    of that kind beyond the plan, unfinished, with that mistake as the reason.
- * 3. Still empty: drills for every player of that kind at the band (one with
- *    a plan, two without one), the reason saying so.
- * A drill is shown once on the page: the review's own drills above (asked)
- * are left out here. Mechanics carries the Trainer, with the scenarios its
- * drills name first.
- */
-function groupsView(o) {
-  const { status, focus, asked, mistakes, recorded, library, band, log, now } = o;
-  if (!library) return GROUPS.map((g) => ({ ...g, drills: [], trainer: g.id === 'mechanics' ? trainerView([]) : null }));
-  const seen = new Set(asked ? asked.drills.map((d) => d.id) : []);
-  const items = [];
-  for (let i = 0; i < DRILLS_N; i++) {
-    for (const f of focus) {
-      const d = f.drills[i];
-      if (!d || seen.has(d.id)) continue;
-      seen.add(d.id);
-      const m = mistakes.find((x) => x && x.key === f.key) || null;
-      items.push({ ...d, reason: { kind: 'mistake', key: f.key, title: f.title, line: repeatLine(m, recorded) } });
-    }
-  }
-  const plan = status === 'plan';
-  return GROUPS.map((g) => {
-    const list = items.filter((d) => d.group === g.id).slice(0, GROUP_MAX);
-    if (!list.length && plan) {
-      for (const m of mistakes) {
-        if (!m || typeof m.key !== 'string' || focus.some((f) => f.key === m.key)) continue;
-        const d = drillsFor(library, m.key, band, log).find((x) => x.group === g.id && !seen.has(x.id) && timesDone(log, x.id) < FINISH);
-        if (!d) continue;
-        seen.add(d.id);
-        list.push({ ...drillView(d, log, now), reason: { kind: 'mistake', key: m.key, title: clean(m.title, 120) || null, line: repeatLine(m, recorded) } });
-        break;
-      }
-    }
-    if (!list.length) {
-      // With a plan, the row says why a drill for every player stands among
-      // the mistakes' drills. Without one every row is for every player, and
-      // the card above says so once, so the rows carry no reason at all.
-      const reason = plan ? { kind: 'general', key: GENERAL, title: null, line: 'For every player, as nothing of this kind repeats in your matches' } : null;
-      for (const d of drillsFor(library, GENERAL, band, log)) {
-        if (list.length >= (plan ? 1 : 2)) break;
-        if (d.group !== g.id || seen.has(d.id)) continue;
-        // A drill that starts from a review ("Play the review's one fix") waits for the first one.
-        if (d.needs === 'review' && status === 'nomatches') continue;
-        seen.add(d.id);
-        list.push({ ...drillView(d, log, now), reason });
-      }
-    }
-    return { ...g, drills: list, trainer: g.id === 'mechanics' ? trainerView(list) : null };
-  });
-}
-
-/**
- * The Trainer under Mechanics (9.1): what it is, up to three of its
- * scenarios (the ones the group's drills name first), and why it is there.
- */
-function trainerView(list) {
-  const ids = [];
-  for (const d of list) if (d.trainer && !ids.includes(d.trainer)) ids.push(d.trainer);
-  for (const id of TRAINER_PICKS) if (!ids.includes(id) && TRAINER_SCENARIOS.has(id)) ids.push(id);
-  const own = list.find((d) => d.reason && d.reason.kind === 'mistake' && d.reason.title);
-  return {
-    title: 'Aim trainer',
-    line: 'Flicks, counter strafes, spray control and site retakes, played right here in the app.',
-    scenarios: ids.slice(0, 3).map((id) => ({ id, title: TRAINER_SCENARIOS.get(id) })),
-    reason: own ? { ...own.reason } : { kind: 'general', key: GENERAL, title: null, line: 'A few minutes before you queue warms up every player.' },
-  };
 }
 
 /**
@@ -717,47 +552,35 @@ function planView(o) {
   }
 
   const general = library && status !== 'plan'
-    ? drillsFor(library, GENERAL, band, log).filter((d) => !(d.needs === 'review' && status === 'nomatches'))
-      .slice(0, DRILLS_N).map((d) => drillView(d, log, now)) : [];
-
-  const groups = groupsView({ status, focus, asked, mistakes, recorded, library, band, log, now });
+    ? drillsFor(library, GENERAL, band, log).slice(0, DRILLS_N).map((d) => drillView(d, log, now)) : [];
 
   const bandLine = band ? `Drills sized for ${BAND_LABEL[band]}.`
     : o.riotId ? 'No rank on record yet, so these drills fit every level.'
       : 'These drills fit every level until your rank is known.';
 
   const empty = status === 'nolibrary'
-    ? { title: 'No drills in this build', hint: 'The drill library is not available, so there is nothing to practice from here yet. Your log below is kept.' }
+    ? { title: 'No drills in this build', hint: 'The drill library is not available, so there is nothing to practise from here yet. Your log below is kept.' }
     : status === 'nomatches'
       ? { title: 'No matches yet', hint: 'Press Start and play a match. Once two recorded matches show the same mistake, your plan is built from it. Until then, these drills help every player.' }
       : status === 'norepeats'
         ? { title: 'No repeated mistakes yet', hint: mistakes.length
           ? 'None of your repeated mistakes has a drill in the library yet. Until one does, these drills help every player.'
-          : 'A mistake needs to show up in two recorded matches before it is a habit to practice. Until then, these drills help every player.' }
+          : 'A mistake needs to show up in two recorded matches before it is a habit to practise. Until then, these drills help every player.' }
         : null;
 
-  // The page's grey sub line under its title, true of what it shows: picked
-  // from the player's repeats only when there is a plan; none when there are
-  // no drills at all (the empty card says why).
-  const sub = status === 'plan' ? 'Drills picked from what keeps repeating in your matches.'
-    : status === 'nolibrary' ? null
-      : 'Drills for every player, until a mistake repeats in your matches.';
-
   return {
-    status, empty, focus, asked, general, groups, band, bandLine, needsRiotId: !band && !o.riotId,
-    sub,
+    status, empty, focus, asked, general, band, bandLine, needsRiotId: !band && !o.riotId,
     streak: streakOf(log, now),
     today: todayOf(state, library, now, 'valorant'),
     log: log.map((e) => ({ id: e.id, title: e.title, minutes: e.minutes, at: e.at, day: dayKey(e.at) })),
-    privacy: status === 'plan' ? 'Your plan and log are kept on this PC. Nothing on this page is sent anywhere.'
-      : 'Your practice log is kept on this PC. Nothing on this page is sent anywhere.',
+    privacy: 'Your plan and log are kept on this PC. Nothing on this page is sent anywhere.',
   };
 }
 
 // ── Writing the log ────────────────────────────────────────────────────────
 
 /**
- * A drill marked practiced: one dated entry, once a day a drill. Null when it
+ * A drill marked practised: one dated entry, once a day a drill. Null when it
  * was already marked today.
  */
 function mark(state, drill, now, id, cause) {
@@ -775,7 +598,7 @@ function unmark(state, id) {
 }
 
 module.exports = {
-  SCHEMA, FOCUS_N, DRILLS_N, GROUP_MAX, FINISH, WINDOW, ENOUGH, GENERAL, WHERE, BAND_LABEL, DEMO_BASE, GROUPS,
+  SCHEMA, FOCUS_N, DRILLS_N, FINISH, WINDOW, ENOUGH, GENERAL, WHERE, BAND_LABEL, DEMO_BASE,
   normaliseLibrary, normaliseState, emptyState, choosePlan, planView, progressOf, streakOf,
-  todayOf, drillsFor, carries, mark, unmark, dayKey, causeKey, clipFor, demoOf, trainerOf, groupOf,
+  todayOf, drillsFor, carries, mark, unmark, dayKey, causeKey, clipFor, demoOf, trainerOf,
 };

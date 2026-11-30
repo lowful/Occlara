@@ -29,8 +29,6 @@
  * mid round is spectating, whatever the health number says.
  */
 
-const { weaponWord } = require('./log-words');
-
 const AGENT_DATA = (() => {
   try { return require('./valorant-data.generated.json').agents || {}; }
   catch { return {}; }          // renderer or a stripped build: degrade to names only
@@ -267,10 +265,7 @@ function readHudOwner(f) {
     signals.push(`${o.weaponChurn} different weapons this round`);
     weak += 1;
   } else if (!o.roundChanged && o.weapon && o.prevWeapon && o.weapon !== o.prevWeapon) {
-    // A gun the game data knows by its name and any other words as none (9.2.3,
-    // log-words.js): a spectator's sentence sits in this field, and a name in
-    // that. The signal is the same one either way.
-    signals.push(`weapon changed ${weaponWord(o.prevWeapon)} to ${weaponWord(o.weapon)} mid round`);
+    signals.push(`weapon changed ${o.prevWeapon} to ${o.weapon} mid round`);
     weak += 1;
   }
 
@@ -300,9 +295,7 @@ function readHudOwner(f) {
    */
   const feed = String(o.killFeed || '');
   if (KILLED_BY_PLAYER.test(feed)) {
-    // Said without its words (9.2.3): what follows KILLED BY is the killer's
-    // name, another player's, and the signals go to debug.log.
-    signals.push('kill feed reads KILLED BY on the player');
+    signals.push(`kill feed reads "${feed.trim().slice(0, 40)}"`);
     strong += 1;
   }
 

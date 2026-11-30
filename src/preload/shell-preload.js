@@ -4,17 +4,9 @@ const { contextBridge, ipcRenderer } = require('electron');
 const C = require('../shared/channels');
 const I18N = require('../shared/i18n');
 const GAMES = require('../shared/games');
-const { PAGES, TOP } = require('../shared/shell-nav');
+const { PAGES } = require('../shared/shell-nav');
 const { DISCORD_URL } = require('../shared/config');
 const { iconOf, mapArtOf } = require('../shared/agent-icons');
-const { historyApi, mouseHistory, paneKey } = require('./page-motion');
-const { stillSync } = require('./still');
-
-// The bar's own document hears the mouse's side buttons too, and is still while a match is recorded (9.1).
-mouseHistory(ipcRenderer);
-// And F6 (9.2.3): from the bar, the page on screen takes the keyboard back (main-window.js paneKey).
-paneKey(ipcRenderer);
-stillSync(ipcRenderer);
 
 /**
  * Bridge for the shell, the main window's own document (8.1): the sidebar,
@@ -37,8 +29,6 @@ contextBridge.exposeInMainWorld('occlara', {
     hasUi: (code) => I18N.hasUi(code),
   },
   pages: () => PAGES.map((p) => ({ id: p.id, label: p.label, nav: p.nav })),
-  // THE TOP BAR (Orbit): its four links, each the pages it holds (shell-nav.js TOP).
-  top: () => TOP.map((t) => ({ id: t.id, label: t.label, pages: t.pages.slice() })),
   // The games a player is offered, the rule Settings' picker keeps.
   games: (includeUnavailable) => GAMES.list(includeUnavailable)
     .map((g) => ({ id: g.id, label: g.label, coaching: GAMES.canCoach(g.id), preview: !!g.preview, comingSoon: !!g.comingSoon })),
@@ -55,15 +45,11 @@ contextBridge.exposeInMainWorld('occlara', {
   go:            (page) => ipcRenderer.send(C.SHELL_NAV, page),
   windowAction:  (action) => ipcRenderer.send(C.SHELL_WINDOW, action),
   getShell:      () => ipcRenderer.invoke(C.SHELL_GET),
-  // THE HISTORY (9.1): back and forward through the pages visited (page-motion.js historyApi).
-  history:       historyApi(ipcRenderer),
   openLearn:     () => ipcRenderer.send(C.OPEN_LEARN),
   // THE ACCOUNT MENU (8.9.1): drawn by a view of its own over the page
   // (main-window.js openMenu); this document lays it out and owns it.
   menu:          (m) => ipcRenderer.send(C.SHELL_MENU, m),
   onMenuAct:     (cb) => subscribe(C.PUSH_MENU_ACT, cb),
-  // F6 on a page handed this document the keyboard (9.2.3, main-window.js paneKey).
-  onShellFocus:  (cb) => subscribe(C.PUSH_SHELL_FOCUS, () => cb()),
   quit:          () => ipcRenderer.send(C.APP_QUIT),
 
   // pushes
@@ -87,20 +73,6 @@ contextBridge.exposeInMainWorld('occlara', {
   // Duos (docs/claude/duos.md): whether Duos is open, so its row shows only
   // then; null mid match.
   duosLive:   () => ipcRenderer.invoke(C.DUOS_STATE, { only: 'live' }),
-
-  // THE UPDATER IN THE BAR (9.1, updater.js): what its green control may
-  // show, null while the player is playing, and its "Restart to update",
-  // which main takes from this document alone and refuses mid match.
-  getUpdate:     () => ipcRenderer.invoke(C.UPDATE_GET),
-  onUpdate:      (cb) => subscribe(C.PUSH_UPDATE, cb),
-  installUpdate: () => ipcRenderer.invoke(C.UPDATE_INSTALL),
-  // WHAT'S NEW, IN THE BAR (9.1; Home's update line until then): main's
-  // { version, text, link } once after an update, or null (nothing to say,
-  // recording, mid match, sealed); seen once it is on screen; What's new opens it.
-  getNews:      () => ipcRenderer.invoke(C.CHANGELOG_NOTICE),
-  onNews:       (cb) => subscribe(C.PUSH_CHANGELOG, cb),
-  newsSeen:     (version) => ipcRenderer.send(C.CHANGELOG_SEEN, String(version || '')),
-  openWhatsNew: () => ipcRenderer.send(C.SHELL_NAV, 'whatsnew'),
 
   // THE LIVE STATUS (Progress v3): main's four facts while a match is
   // recorded (PUSH_LIVE), each only while its switch is on, and the

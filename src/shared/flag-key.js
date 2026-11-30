@@ -12,6 +12,7 @@
  * cannot be bound: a global shortcut is keyboard only.
  */
 
+const DEFAULT_KEY = 'F8';
 const MODS = ['Ctrl', 'Alt', 'Shift'];
 // Occlara's own keys (hotkeys.js), written as this file writes them.
 const TAKEN = new Set(['Ctrl+Shift+P', 'Ctrl+Shift+M', 'Ctrl+Shift+S', 'Ctrl+Shift+E', 'Ctrl+Shift+H']);
@@ -88,4 +89,4 @@ function fromEvent(e) {
   return check([...mods, key].join('+'));
 }
 
-module.exports = { check, normal, label, fromEvent };
+module.exports = { DEFAULT_KEY, check, normal, label, fromEvent };

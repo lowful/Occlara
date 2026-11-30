@@ -29,7 +29,6 @@ const SAID = {
 };
 
 let ask = 0;
-let searches = 0;        // searches alone, for the Search button (search)
 let lastQuery = '';
 let current = null;       // the profile on screen
 let reason = null;        // the report's reason picked
@@ -110,19 +109,13 @@ async function search(e) {
   const q = $('pl-q').value.trim();
   if (!q) return;
   const mine = ++ask;
-  const mySearch = ++searches;
   lastQuery = q;
   $('pl-go').disabled = true;
   stateLine('searching');
   $('pl-results').hidden = true;
   const r = typeof api.search === 'function' ? await Promise.resolve(api.search(q)).catch(() => ({ ok: false, error: 'offline' })) : null;
-  // The button comes back with the last search's answer, whatever came since:
-  // a profile opened meanwhile (from Profile, a link) made this answer stale
-  // and left the button off for good, and Enter with it (a form whose submit
-  // button is off does not submit). An older search answering while a newer
-  // one runs leaves it off. Never on while the field is (boot: signed out).
-  if (mySearch === searches) $('pl-go').disabled = $('pl-q').disabled;
   if (mine !== ask) return;
+  $('pl-go').disabled = false;
   if (!r) { stateLine(null); return; }
   if (!r.ok) { problem(r.error, () => search()); return; }
   paintResults(r.results);
@@ -172,6 +165,7 @@ function paintProfile(p) {
   $('pv-rank-src').textContent = p.rank ? p.rank.label : '';
   $('pv-rank-src').classList.toggle('verified', !!(p.rank && p.rank.label === 'Verified'));
   $('pv-grade').textContent = p.grade ? p.grade.avg : '-';
+  $('pv-letter').textContent = p.grade ? p.grade.letter : '';
   $('pv-grade-n').textContent = p.grade ? p.grade.sample : 'No graded match yet';
   $('pv-record').textContent = p.record || '-';
   $('pv-matches').textContent = p.matches || '';

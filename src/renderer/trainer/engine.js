@@ -124,10 +124,8 @@ export function createEngine({ canvas, N, audio, hooks }) {
   }
   function onKey(e, down) {
     const a = bound(e.code);
-    // A key a run leaves alone is the app menu's, and crouch is Ctrl unless
-    // rebound: no key held with it is zoom's while a run is on.
-    if (state.playing && (a || e.ctrlKey)) e.preventDefault();
     if (!a) return;
+    if (state.playing) e.preventDefault();
     if (down) { if (keys.has(a)) return; keys.add(a); } else keys.delete(a);
     action(a, down);
   }

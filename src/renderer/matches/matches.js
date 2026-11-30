@@ -6,17 +6,14 @@
  *
  * Everything shown is read from saved reviews. Patterns need two matches of one
  * game before they say anything, and the page says that rather than showing an
- * empty frame, because an empty frame reads as broken. The list page (9.1)
- * leads with the grade trend across the top and when the player plays best,
- * then every match as a simple row with a menu that can delete it. A run
- * grading recent matches from Riot's record (Connect in Settings) is shown
- * as one line while main pushes it.
+ * empty frame, because an empty frame reads as broken. The Valorant list also
+ * offers to grade the recent matches of the Riot ID in Settings from Riot's
+ * record, and follows that run as main pushes it.
  */
 
 const $ = (id) => document.getElementById(id);
-// Every grade here is coloured by its score through GradeView.gradeTone (80
-// and up good, 70 to 79 the ink, 60 to 69 a warning, below 60 a problem), the
-// same rule the review, Home, Clips and Stats use, never by a saved letter.
+// Every grade here is coloured by its letter through GradeView.gradeTone, the
+// same rule the review, the panel and Stats use.
 const { el, gradeTone } = window.GradeView;
 
 let game = null;
@@ -68,6 +65,12 @@ function countOnce(host, key, el, value) {
   entrance(host, key, () => { if (el.isConnected) countUp(el, value); });
 }
 
+function fmtWhen(at) {
+  const d = new Date(at);
+  return d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ', '
+    + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
 function paintTabs(games) {
   const host = $('tabs');
   host.replaceChildren();
@@ -82,20 +85,31 @@ function paintTabs(games) {
 }
 
 /**
- * THE GRADE IN EACH MATCH, oldest on the left, as the same chart the list
- * page and Home draw (9.1, the owner's item 21: shared/trend-chart.js, the
- * moonlit area). Patterns drew the 8.9 bar strip until 9.1, so one link drew
- * the trend two ways; its bars bunched at the left with most of the plot
- * empty, and its key printed a letter ("at B or better").
+ * One bar per graded match, oldest on the left.
  *
- * ONE ENCODING (8.9.1, kept): height is the grade, every match the same
- * neutral dot, the newest the brightest; the bands are hairlines labelled by
- * the number each starts at, the average is dashed, the foot is days. What
- * Patterns adds are the milestones main counted (progress.js): a record's dot
- * ringed, the run underlined, each named in the key and in its tooltip. A
- * click or Enter on a match opens its review.
+ * The score sets --h on the bar, and both the fill's height and the number's
+ * place read it, so a 95 stands taller than a 77. The number used to sit in
+ * the same flex column as the fill, where it could not shrink and the fill
+ * could: every grade from about 77 up drew the same bar, and a player climbing
+ * through A and S saw a flat line. matches.css takes the number out of that
+ * column.
+ *
+ * ONE ENCODING (8.9.1): height is the grade, and nothing else changes with it.
+ * The bars used to take their letter's colour, green, amber and white with no
+ * key, and read as random. Every bar is one neutral tone now, the newest in
+ * the ink and named under it, the letter bands are thin guide lines labelled
+ * at the left (grade.js letter(): C from 60, B 70, A 80, S 90), the average is
+ * a dashed line, the first bar of each day carries its date, and a key under the chart
+ * names each mark that is on it. The letter is still on hover.
  */
-let pChart = null;
+const BANDS = [['S', 90], ['A', 80], ['B', 70], ['C', 60]];
+const clampH = (n) => Math.max(0, Math.min(100, n));
+
+function shortDate(at) {
+  const d = at ? new Date(at) : null;
+  // No time, no date: never "Invalid Date" under a bar.
+  return d && Number.isFinite(d.getTime()) ? d.toLocaleDateString([], { month: 'short', day: 'numeric' }) : '';
+}
 
 function keyItem(swatchCls, text, swatchText) {
   const item = el('span', 'p-key-item');
@@ -112,69 +126,92 @@ function keyItem(swatchCls, text, swatchText) {
  */
 const RECORD_KINDS = new Set(['best', 'first']);
 
-/** The run's words, by its number: "3 in a row at 70 or better" (one score, no letters). */
-const runWords = (run) => `${run.count} in a row at ${run.from || 70} or better`;
-
-function paintTrend(grades, progress, average, byId) {
+function paintTrend(grades, progress, average) {
   const host = $('p-trend');
-  const enough = grades.length >= 2 && !!window.TrendChart;
-  host.hidden = !enough;
-  if (!enough) {
-    if (pChart) { pChart.destroy(); pChart = null; }
-    host.replaceChildren();
-    return;
-  }
+  host.replaceChildren();
+  host.hidden = grades.length < 2;
+  if (grades.length < 2) return;
   const marks = (progress && progress.marks) || {};
   const run = progress && progress.run && typeof progress.run.count === 'number' ? progress.run : null;
   const inRun = new Set(run ? grades.slice(0, run.count).map((g) => g.id) : []);
-  const showRun = !!run && inRun.size > 1;
-  const rows = byId || {};
+  const newest = grades[0].id;
 
-  // The chart's points, oldest first, each with what its tooltip says.
+  host.append(el('p', 'p-trend-cap',
+    `Your grade in each of your last ${grades.length} graded matches, oldest on the left. `
+    + 'The lines mark where each letter starts.'));
+
+  const plot = el('div', 'p-plot');
+  plot.setAttribute('role', 'img');
+  plot.setAttribute('aria-label', 'Grades, oldest first: ' + grades.slice().reverse().map((g) => g.score).join(', ')
+    + (typeof average === 'number' ? `. Average ${average}.` : '.'));
+  for (const [letterName, at] of BANDS) {
+    const guide = el('div', 'p-guide');
+    guide.style.setProperty('--h', at + '%');
+    guide.append(el('span', null, `${letterName} ${at}`));
+    plot.append(guide);
+  }
+  if (typeof average === 'number') {
+    const line = el('div', 'p-avgline');
+    line.style.setProperty('--h', clampH(average) + '%');
+    line.append(el('span', null, `avg ${average}`));
+    plot.append(line);
+  }
+
+  const bars = el('div', 'p-bars');
   const records = [];
   let anyProv = false;
-  const points = grades.slice().reverse().map((g) => {
+  let lastDay = null;
+  for (const g of grades.slice().reverse()) {
     const record = (marks[g.id] || []).find((k) => RECORD_KINDS.has(k.kind));
     if (record) records.push({ score: g.score, text: record.text });
     if (g.provisional) anyProv = true;
-    const m = rows[g.id] || {};
-    return { id: g.id, grade: Number(g.score), at: g.at, provisional: !!g.provisional,
-      agent: m.title || null, map: m.map || null, result: m.result || null, scoreline: m.score ? scoreText(m.score) : null,
-      record: record ? record.text : null, run: showRun && inRun.has(g.id),
-      notes: showRun && inRun.has(g.id) ? [`One of ${runWords(run)}`] : [] };
-  });
-
-  // The frame once, its parts kept: a repaint sets the same chart on new data.
-  let cap = host.querySelector('.p-trend-cap');
-  let plot = host.querySelector('.p-chart');
-  let key = host.querySelector('.p-key');
-  if (!cap || !plot || !key) {
-    if (pChart) { pChart.destroy(); pChart = null; }
-    host.replaceChildren();
-    cap = el('p', 'p-trend-cap');
-    plot = el('div', 'p-chart');
-    key = el('div', 'p-key');
-    host.append(cap, plot, key);
+    const latest = g.id === newest;
+    const bar = el('div', 'p-bar' + (latest ? ' latest' : '') + (record ? ' best' : '') + (inRun.has(g.id) ? ' run' : ''));
+    bar.title = `${fmtWhen(g.at)}: ${g.score} (${g.letter})${g.provisional ? ', provisional' : ''}`
+      + (latest ? '. Your latest match' : '')
+      + (record ? `. ${record.text}` : '')
+      + (inRun.has(g.id) ? `. One of ${run.count} in a row at ${run.floor || 'B'} or better` : '');
+    bar.style.setProperty('--h', clampH(g.score) + '%');
+    const fill = el('i', g.provisional ? 'prov' : null);
+    // A date under the first bar of each day, as an axis is labelled; the
+    // newest is named Latest. The whole time is on hover.
+    const day = shortDate(g.at);
+    bar.append(el('span', null, g.score), fill, el('small', null, latest ? 'Latest' : day !== lastDay ? day : ''));
+    lastDay = day;
+    bars.append(bar);
   }
-  cap.textContent = `Your grade in each of your last ${grades.length} graded matches, oldest on the left.`;
-  const opts = { height: 188, average: typeof average === 'number' ? average : null,
-    label: `Your grade in each of your last ${grades.length} graded matches`,
-    onOpen: (p) => window.occlara.openReview(p.id) };
-  if (pChart) pChart.set(points, opts);
-  else pChart = window.TrendChart.draw(plot, points, opts);
+  plot.append(bars);
+  host.append(plot);
 
   // The key names every mark that is on the chart, and only those, so no
   // mark is ever a colour or a shape left for the player to guess at.
-  key.replaceChildren();
+  const key = el('div', 'p-key');
   key.append(keyItem('latest', 'Latest match'));
   if (typeof average === 'number') key.append(keyItem('avg', `Average, ${average}`));
   if (anyProv) key.append(keyItem('prov', 'Provisional grade'));
   for (const r of records) key.append(keyItem('best', r.text, String(r.score)));
-  if (showRun) key.append(keyItem('run', runWords(run)));
+  if (run && inRun.size > 1) key.append(keyItem('run', `${run.count} in a row at ${run.floor || 'B'} or better`));
+  host.append(key);
 
-  // THE LINE DRAWS ITSELF once per visit, as the page comes on screen
-  // (TrendChart.play): a refresh sets the chart as it is.
-  entrance(host, 'trend', () => { if (pChart) pChart.play(); });
+  // THE BARS GROW FROM THE BASELINE, 40ms apart and six at most staggered,
+  // their numbers fading in as they land, then the average draws in from the
+  // left (matches.css .p-in, .p-draw). Once per visit: a refresh paints the
+  // chart as it is.
+  entrance(host, 'trend', () => {
+    const bs = [...host.querySelectorAll('.p-bar')];
+    bs.forEach((b, i) => {
+      b.style.setProperty('--i', String(Math.min(i, 5)));
+      b.classList.add('p-in');
+      const f = b.querySelector('i');
+      if (f) { f.style.setProperty('--i', String(Math.min(i, 5))); f.classList.add('m-grow'); }
+    });
+    const avg = host.querySelector('.p-avgline');
+    if (avg) avg.classList.add('p-draw');
+    return () => {
+      for (const b of bs) { b.classList.remove('p-in'); const f = b.querySelector('i'); if (f) f.classList.remove('m-grow'); }
+      if (avg) avg.classList.remove('p-draw');
+    };
+  });
 }
 
 /*
@@ -251,42 +288,11 @@ function patternChips(p, total, bad) {
   return box;
 }
 
-let patternsGame = null;   // the game whose patterns are on screen, or the line that they could not be read
-
-/**
- * @param p     patterns.summarise(), or a read that failed: safeHandle's
- *              { ok: false, error } to a throw in main, or no answer. One that
- *              failed keeps this game's patterns on screen; with none, it says
- *              so with Try again. It read as "Play two matches and this shows
- *              what keeps happening" beside an average with no number.
- * @param byId  the listed rows by id, for each match's tooltip on the trend
- */
-function paintPatterns(p, byId) {
-  const read = !!p && p.ok !== false && !p.error;
-  if (!read && patternsGame === game) return;
-  patternsGame = game;
-  const retry = $('p-retry');
-  const onRetry = read && document.activeElement === retry ? { preventScroll: !keyed(retry) } : null;
-  retry.hidden = read;
-  if (onRetry) focusTitle(onRetry);
-  if (!read) {
-    $('p-sub').textContent = 'Your patterns could not be read. Something went wrong, try again in a moment.';
-    $('p-avg').hidden = true;
-    paintTrend([], null, null, byId);
-    paintCats([], 0);
-    $('p-lists').replaceChildren();
-    return;
-  }
+function paintPatterns(p) {
   $('p-avg').hidden = p.average === null;
   $('p-avg-num').textContent = p.average === null ? '' : p.average;
-  // THE AVERAGE NAMES ITS WINDOW (9.1 fix): Matches says "Average" under
-  // "Your last 20 graded matches" and Home "Averaging 64" over "Your last
-  // four graded matches"; this said "average grade" over a window of its own,
-  // so the three read as three different averages one tab apart.
-  const over = Number.isInteger(p.averageOver) && p.averageOver > 0 ? p.averageOver : null;
-  $('p-avg').querySelector('.p-avg-label').textContent = over ? `average over your last ${over} graded ${over === 1 ? 'match' : 'matches'}` : 'average grade';
   if (p.average !== null) countOnce($('p-avg'), 'count', $('p-avg-num'), p.average);
-  paintTrend(p.grades || [], p.progress, p.average, byId);
+  paintTrend(p.grades || [], p.progress, p.average);
   paintCats(p.categories || [], p.matches);
   const host = $('p-lists');
   host.replaceChildren();
@@ -436,7 +442,8 @@ function cell(c, row) {
         return td;
       }
       const wrap = el('span', 'b-grade');
-      wrap.append(el('span', 'b-num ' + gradeTone({ score: v.avg }), String(v.avg)));
+      wrap.append(el('span', null, String(v.avg)),
+        el('span', 'b-letter ' + gradeTone({ score: v.avg, letter: v.letter }), v.letter));
       td.append(wrap);
       td.title = `Average of ${v.n} graded ${v.n === 1 ? 'match' : 'matches'}`
         + (v.provisional ? `, ${v.provisional} provisional left out` : '');
@@ -636,10 +643,8 @@ function emptyLine(b, dim) {
     return `${what} played on other rules${b.game === 'valorant' ? ' (Spike Rush and the like)' : ''}, `
       + `so ${b.left === 1 ? 'it is not' : 'none is'} broken down here.`;
   }
-  // Connect in Settings is what grades recent matches from Riot's record
-  // since 9.1 (the owner's item 5): no control on this page starts a run.
   return b.game === 'valorant'
-    ? 'Nothing to break down yet. Record a match, or connect your Riot ID in Settings to grade your recent ones.'
+    ? 'Nothing to break down yet. Record a match, or grade your recent matches from Riot below.'
     : 'Nothing to break down yet.';
 }
 
@@ -833,26 +838,27 @@ async function loadBreakdown() {
 }
 
 // ── Grading recent matches from Riot's record ───────────────────────────────
-// NO BUTTON HERE (9.1, the owner's item 5): "Grade my recent matches" is
-// gone from Matches. Connect in Settings (and in onboarding) grades the
-// account's recent matches, and the run's own line shows here while it runs
-// and once it ends, so the rows arriving are never a mystery.
 let backfill = null;
 let riotId = '';
 
 function paintBf() {
   const box = $('bf');
   const connected = riotId.includes('#');
+  // Only with a Riot ID (8.7): the rail's own bullet asks for one on every
+  // page, so no second "Add your Riot ID" stands here.
+  box.hidden = game !== 'valorant' || !connected;
+  if (box.hidden) return;
   const s = backfill || { state: 'idle' };
+  const btn = $('bf-go');
   // A RUN BELONGS TO ITS ACCOUNT. Once the Riot ID changes, the last run's
   // outcome ("Graded 4 recent matches") is about another account's matches,
   // and a run still winding down for the old ID is not grading this one, so
-  // neither is shown until a status names this ID.
+  // neither is shown, nor holds the button, until a status names this ID.
   const mine = connected && String(s.account || '').trim().toLowerCase() === riotId.toLowerCase();
   const busy = mine && (s.state === 'listing' || s.state === 'waiting' || s.state === 'grading');
+  btn.disabled = busy;
+  btn.textContent = !connected ? 'Add your Riot ID' : busy ? 'Grading' : 'Grade my recent matches';
   const text = mine && s.state !== 'idle' ? (s.message || '') : '';
-  box.hidden = game !== 'valorant' || !text;
-  box.classList.toggle('busy', busy);
   $('bf-status').textContent = text;
   $('bf-status').title = text;
 }
@@ -864,13 +870,18 @@ async function refreshRiotId() {
   paintBf();
 }
 
+$('bf-go').addEventListener('click', async () => {
+  if (!riotId.includes('#')) { window.occlara.openSettings(); return; }
+  backfill = await window.occlara.startBackfill().catch(() => backfill);
+  paintBf();
+});
+
 // ── Importing a recording (8.12) ─────────────────────────────────────────────
 // Main picks and holds the file and does the work (import-video.js). This shows
 // where it is, from the status it pushes, and the plan's card from usage.js.
 let imp = { state: 'idle' };
 let impCard = null;
 let impNote = '';
-let impPicking = false;   // a press of Import a recording not answered yet (below)
 const IMP_STEPS = { saved: 'Saving the match', riot: "Getting Riot's record", deaths: 'Checking the deaths',
   look: 'Looking at your deaths', writing: 'Writing the review' };
 const clockOf = (sec) => {
@@ -879,8 +890,7 @@ const clockOf = (sec) => {
 };
 
 function matchOption(m) {
-  // The day it was played, as every page says it (display.js matchDay).
-  const day = Number.isFinite(m.startedAt) && D ? D.matchDay(m.startedAt) : '';
+  const day = Number.isFinite(m.startedAt) ? new Date(m.startedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
   const o = document.createElement('option');
   o.value = m.matchId;
   o.textContent = [m.map, m.agent, m.score, day, m.taken ? 'already in your library' : ''].filter(Boolean).join(', ');
@@ -889,8 +899,7 @@ function matchOption(m) {
 }
 
 function paintImport() {
-  // The head's action is the list page's: its panel is drawn over the rows.
-  $('imp-go').hidden = game !== 'valorant' || document.documentElement.dataset.section === 'patterns';
+  $('imp-go').hidden = game !== 'valorant';
   const s = imp || { state: 'idle' };
   const lock = impCard && impCard.allowed === false ? impCard : null;
   const choosing = s.state === 'choosing' || (s.state === 'choosing-refused' && !s.gate);
@@ -899,7 +908,7 @@ function paintImport() {
   const box = $('imp');
   const visible = !!lock || choosing || running || ['review', 'done', 'failed'].includes(s.state) || !!impNote;
   box.hidden = game !== 'valorant' || !visible;
-  $('imp-go').disabled = running || s.state === 'review' || impPicking;
+  $('imp-go').disabled = running || s.state === 'review';
   if (box.hidden) return;
   let title = s.fileName || 'Import a recording';
   let line = impNote;
@@ -948,30 +957,13 @@ function takeImport(s) {
   paintImport();
 }
 
-/*
- * ONE PICKER AT A TIME (9.2.3). A press waits for the plan's gate (up to
- * 15 s) and then for Windows' Open dialog, and the button stayed live through
- * both: a player who saw nothing happen pressed again and got a second gate
- * call and a second picker, each file probed and Riot's matches listed again,
- * the second choice replacing the first. So the button waits, disabled, from
- * the press until main answers (and main shares one picker between two asks,
- * owned by the window: import-video.js pick, index.js chooseFile).
- */
 $('imp-go').addEventListener('click', async () => {
-  if (impPicking) return;
-  impPicking = true;
-  $('imp-go').disabled = true;
-  try {
-    const got = await window.occlara.getImport(true).catch(() => null);
-    if (!got || got.sealed) return;
-    impCard = got.card;
-    impNote = got.card ? '' : 'Imports are not available right now. Try again shortly.';
-    if (!got.card || got.card.allowed === false) { imp = got.status || imp; return; }
-    takeImport(await window.occlara.pickImport().catch(() => null));
-  } finally {
-    impPicking = false;
-    paintImport();
-  }
+  const got = await window.occlara.getImport(true).catch(() => null);
+  if (!got || got.sealed) return;
+  impCard = got.card;
+  impNote = got.card ? '' : 'Imports are not available right now. Try again shortly.';
+  if (!got.card || got.card.allowed === false) { imp = got.status || imp; paintImport(); return; }
+  takeImport(await window.occlara.pickImport().catch(() => null));
 });
 $('imp-start').addEventListener('click', async () => {
   const id = $('imp-pick').hidden ? null : $('imp-match').value || null;
@@ -992,184 +984,93 @@ $('imp-upgrade').addEventListener('click', () => window.occlara.importAction('up
 $('imp-buy').addEventListener('click', () => window.occlara.importAction('buy'));
 $('imp-licence').addEventListener('click', () => window.occlara.importAction('licence'));
 
-// ── The rows ────────────────────────────────────────────────────────────────
-/*
- * SIMPLER ROWS (9.1, the owner's item 11: "too much information that players
- * skim past"). A row is six things, in columns, so the eye runs down them:
- * the agent's portrait, the agent and the map with the date under them, the
- * result and the score, the grade, its change on the match before. The rest
- * is one step away, in the row's peek (hover, or the keyboard's focus): the
- * queue and where the grade came from, the top mistake, the milestones, the
- * RR and the match rating. And the review, one press.
+/**
+ * One match: a card holding two buttons side by side, the row, which opens its
+ * review, and the eye, which opens the AI log on its frames where main says it
+ * is still kept (shared/log-eye.js). Siblings, never one inside the other,
+ * which is what the "Ask" this row used to carry was: clicked, it was the
+ * row's click too, and a screen reader read it into the row's name. Asking
+ * the coach about a match is on its review page.
  *
- * A row is a list item holding siblings, never one control inside another:
- * the row (a button, which opens the review), the eye (the AI log, where its
- * frames are still kept, shared/log-eye.js) and the menu (Open review,
- * Delete match). The peek is the row's description (aria-describedby).
- *
- * A ROW WITH NO GRADE SAYS WHY, where its result and grade would be
- * (whyUngraded): still being checked has its pill (GradeView.checking), a
- * locked one, a part stopped before the end, one too little of was read, an
- * import not matched to Riot's record, or not enough measured.
+ * @param gutter  the list has eyes, so a row without one keeps its room and
+ *   the grades still line up down the list
+ * @param marks  the row's milestones as main counted them (8.7, progress.js
+ *   libraryProgress marks[id]): [{ kind, text }], a badge each beside the
+ *   result, "Best in 23", "First A", "3 in a row", "3 without ...". None
+ *   while the match is still being checked, since its grade is not yet its own.
  */
-const D = window.OcclaraDisplay || null;
-/** Whether a node is still in the page. */
-const attached = (n) => !!n && document.documentElement.contains(n);
-const inSentence = (t) => (D && typeof D.inSentence === 'function' ? D.inSentence(t) : String(t || ''));
-const GRADE_TIP = (D && D.NAMES && D.NAMES.grade.tip) || '';
-const RATING = (D && D.NAMES && D.NAMES.rating) || { name: 'Match rating', tip: '' };
-
-/** "13 : 11", the score as the game draws it. */
-const scoreText = (s) => String(s || '').replace(/\s*[-:]\s*/, ' : ');
-/** "Jett on Split", whatever is known of the two. */
-const nameOf = (m) => (m.title && m.map ? `${m.title} on ${m.map}` : (m.title || m.map || 'Unknown match'));
-/** 'win', 'loss' or '' from a result. */
-const outcomeOf = (r) => (/^(?:vict|win)/i.test(r || '') ? 'win' : /^(?:defeat|loss)/i.test(r || '') ? 'loss' : '');
-
-/** A row's date: "Today, 9:25 PM", "Yesterday, 9:25 PM" or "Nov 22, 9:25 PM", as every page says it (display.js matchWhen). */
-const whenOf = (at) => (D ? D.matchWhen(at) : '');
-
-/**
- * Why a row has no grade: [short, long], GradeView's one rule, the same words
- * Home's recent matches use. The short one stands in the row, the long one is
- * its tooltip; both say only what the row itself shows.
- */
-const whyUngraded = (m) => window.GradeView.whyUngraded({ ...m, game: m.game || game });
-
-let peekSeq = 0;
-
-/** The neutral mark a face with no picture at all holds: a map's pin. */
-const PIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg>';
-/**
- * A row's face: the agent's portrait, else the map's picture cropped into the
- * circle (a recording too short to read the agent, as Home's last match card
- * draws its map), else a quiet pin, never an empty grey circle that reads as
- * an image that failed (9.1, the owner's 9.0 screenshot of the Haven rows).
- */
-function faceOf(m) {
-  const art = (fn, name) => (typeof window.occlara[fn] === 'function' ? window.occlara[fn](game, name) : null);
-  const agent = art('agentArt', m.title);
-  const map = agent ? null : art('mapArt', m.map);
-  const blank = () => {
-    const s = el('span', 'm-face blank');
-    s.innerHTML = PIN;
-    s.setAttribute('aria-hidden', 'true');
-    return s;
-  };
-  const src = agent || map;
-  if (!src) return blank();
-  const img = el('img', 'm-face' + (map ? ' map' : ''));
-  img.src = src;
-  img.alt = '';
-  img.setAttribute('aria-hidden', 'true');
-  img.addEventListener('error', () => img.replaceWith(blank()));
-  return img;
-}
-
-/**
- * @param m       the library row
- * @param o.gutter  the list has eyes, so a row without one keeps its room
- * @param o.marks   the row's milestones as main counted them (progress.js
- *                  libraryProgress marks[id]): [{ kind, text }], none while
- *                  the match is still being checked
- * @param o.delta   the grade's change on the graded match before, or 'first'
- */
-function row(m, o) {
-  const { gutter, marks, delta } = o || {};
+function row(m, gutter, marks, delta) {
   const item = el('div', 'm-item');
   item.setAttribute('role', 'listitem');
-  item.dataset.id = m.id;
   const b = el('button', 'm-row');
   b.type = 'button';
-  const face = faceOf(m);
-
-  const name = el('div', 'm-name');
-  name.append(el('span', 'm-title', nameOf(m)), el('span', 'm-when', whenOf(m.at)));
-
-  // STILL BEING CHECKED (8.4.1): its result, its top mistake and its grade
-  // are the screen's until the review is whole, so the row says it is being
-  // checked where its grade would be and names neither of the others yet.
-  const checking = m.work ? window.GradeView.checking(m.work) : null;
-  const g = checking ? null : m.grade;
-  const grade = el('div', 'm-grade');
-  const res = el('div', 'm-result');
-  let dEl = el('span', 'm-delta none');
-  if (checking) {
-    grade.append(checking);
-  } else if (g) {
-    if (m.result) res.append(el('span', 'm-res ' + outcomeOf(m.result), [m.result, scoreText(m.score)].filter(Boolean).join(' ')));
-    // A review with no result (League's keep none) shows its queue there,
-    // quietly, rather than an empty column between the name and the grade.
-    else if (m.mode) res.append(el('span', 'm-res quiet', m.mode));
-    // One score, no letter (9.1): the number in its band's tone, dashed when provisional.
-    grade.append(el('span', 'm-score ' + gradeTone(g) + (g.provisional ? ' prov' : ''), String(g.score)));
-    grade.title = `Grade ${g.score}${g.provisional ? ', provisional: some of the record was missing' : ''}. ${GRADE_TIP}`;
-    if (delta === 'first') dEl = el('span', 'm-delta first', 'First');
-    else if (typeof delta === 'number') {
-      dEl = el('span', 'm-delta ' + (delta > 0 ? 'up' : delta < 0 ? 'down' : 'even'), D ? D.gradeDelta(delta) : `${delta > 0 ? '+' : ''}${delta}`);
-      dEl.title = 'Since the graded match before';
-    }
-  } else {
-    const [short, long] = whyUngraded(m);
-    if (m.result) res.append(el('span', 'm-res ' + outcomeOf(m.result), [m.result, scoreText(m.score)].filter(Boolean).join(' ')));
-    grade.append(el('span', 'm-score none', '--'));
-    const why = el('span', 'm-why', short);
-    why.title = long;
-    res.append(why);
-    item.classList.add('ungraded');
+  // PROGRESS V3: the agent's portrait leads the row, a bundled file, and a
+  // ringed blank where none is known so the grades still line up.
+  const src = typeof window.occlara.agentArt === 'function' ? window.occlara.agentArt(game, m.title) : null;
+  const face = el(src ? 'img' : 'span', 'm-face');
+  if (src) {
+    face.src = src;
+    face.alt = '';
+    face.addEventListener('error', () => face.replaceWith(el('span', 'm-face')));
   }
-  b.append(face, name, res, grade, dEl);
-
-  // ── The peek: the rest, one step away ──
-  const peek = el('div', 'm-peek');
-  peek.id = `m-peek-${++peekSeq}`;
-  peek.setAttribute('role', 'tooltip');
-  const source = m.imported ? (m.matchId || m.verified ? 'Imported recording' : "Imported, not matched to Riot's record")
-    : m.source === 'riot' ? "From Riot's record" : m.verified ? "Checked against Riot's record" : null;
-  // The queue and where its grade came from; the date is on the row itself.
-  const meta = [m.mode, source].filter(Boolean).join('  ·  ');
-  if (meta) peek.append(el('div', 'm-meta', meta));
-  const facts = el('dl', 'm-facts');
-  const fact = (label, value, cls) => {
-    const wrap = el('div', 'm-fact' + (cls ? ' ' + cls : ''));
-    wrap.append(el('dt', null, label));
-    const dd = el('dd');
-    if (value && typeof value === 'object' && value.nodeType) dd.append(value); else dd.textContent = value;
-    wrap.append(dd);
-    facts.append(wrap);
-    return wrap;
-  };
-  if (!checking && m.topMistake) fact('Top mistake', el('span', 'm-top-mistake', m.topMistake));
+  face.setAttribute('aria-hidden', 'true');
+  b.append(face);
+  const main = el('div', 'm-main');
+  const top = el('div', 'm-top');
+  top.append(el('span', 'm-title', m.title && m.map ? `${m.title} on ${m.map}` : (m.title || m.map || 'Unknown')));
+  // STILL BEING CHECKED (8.4.1): its result, its top mistake and its grade
+  // are the screen's until the review is whole, and Riot's record changes
+  // them minutes later, so the row says it is being checked where its grade
+  // would be (GradeView.checking) and names neither of the others yet.
+  const checking = m.work ? window.GradeView.checking(m.work) : null;
+  if (m.result && !checking) {
+    top.append(el('span', 'm-res ' + (/vict|win/i.test(m.result) ? 'win' : /defeat|loss/i.test(m.result) ? 'loss' : ''),
+      [m.result, m.score].filter(Boolean).join(' ')));
+  }
+  // The RR the match moved, "RR +18" (8.7.9), filled in once main answers
+  // (paintRR); empty and hidden until then, and for any row without one.
+  const rrChip = checking ? null : el('span', 'm-rr');
+  if (rrChip) rrChip.hidden = true;
+  item.dataset.id = m.id;
   if (!checking && Array.isArray(marks)) {
-    const box = el('span', 'm-marks');
     for (const k of marks) {
       if (!k || typeof k.text !== 'string' || !k.text) continue;
       const mark = el('span', 'm-mark' + (k.kind ? ' ' + k.kind : ''), k.text);
       mark.title = k.text;
-      box.append(mark);
+      top.append(mark);
     }
-    if (box.children.length) fact('Milestones', box);
   }
-  if (!checking && m.rating && m.rating.shown) {
-    const f = fact(RATING.name, String(m.rating.shown), 'm-rating');
-    f.title = RATING.tip;
+  main.append(top);
+  main.append(el('div', 'm-meta', [fmtWhen(m.at), m.mode, m.imported ? (m.matchId || m.verified ? 'imported recording' : "imported, not matched to Riot's record") : null,
+    m.source === 'riot' ? "from Riot's record" : m.verified ? "checked against Riot's record" : null]
+    .filter(Boolean).join('  ·  ')));
+  // The top mistake as the row's quiet second line, its label quieter still.
+  if (m.topMistake && !checking) {
+    const tm = el('div', 'm-top-mistake');
+    tm.append(el('span', 'm-tm-label', 'Top mistake: '), document.createTextNode(m.topMistake));
+    main.append(tm);
   }
-  // The RR the match moved, filled in once main answers (paintRR).
-  const rr = fact('RR', el('span', 'm-rr'), 'm-rr-fact');
-  rr.hidden = true;
-  if (checking) facts.append(el('p', 'm-peek-note', "Still being checked against Riot's record."));
-  else if (!g) facts.append(el('p', 'm-peek-note', whyUngraded(m)[1]));
-  peek.append(facts);
-  b.setAttribute('aria-describedby', peek.id);
-  // A name a screen reader reads as one line: what the eye sees across the row.
-  b.setAttribute('aria-label', [nameOf(m), whenOf(m.at), checking ? 'still being checked' : null,
-    !checking && m.result ? [m.result, scoreText(m.score)].filter(Boolean).join(' ') : null,
-    g ? `grade ${g.score}${g.provisional ? ', provisional' : ''}` : checking ? null : 'not graded',
-    g && typeof delta === 'number' ? `${D ? D.gradeDelta(delta) : delta} on the match before` : null,
-    !checking && m.topMistake ? `top mistake ${inSentence(m.topMistake)}` : null].filter(Boolean).join(', '));
+
+  const grade = el('div', 'm-grade');
+  const g = m.grade;
+  if (checking) grade.append(checking);
+  else {
+    grade.append(el('span', 'm-score', g ? g.score : '--'));
+    // A provisional grade's capsule is dashed (matches.css): form before hue.
+    grade.append(el('span', 'm-letter ' + (g ? gradeTone(g) + (g.provisional ? ' prov' : '') : 'none'), g ? g.letter : '?'));
+    if (g && g.provisional) grade.title = 'Provisional: some of the record was missing';
+  }
+  // The grade's change since the match before it (Progress v3), "First" for
+  // the oldest graded one; nothing while it is still being checked.
+  const d = checking || !g ? null : delta;
+  const dEl = d === undefined || d === null ? el('span', 'm-delta none')
+    : d === 'first' ? el('span', 'm-delta first', 'First')
+      : el('span', 'm-delta ' + (d > 0 ? 'up' : d < 0 ? 'down' : 'even'), `${d > 0 ? '+' : ''}${d}`);
+  if (typeof d === 'number') dEl.title = 'Since the match before';
+  b.append(grade, dEl, main);
+  if (rrChip) b.append(rrChip);
   b.addEventListener('click', () => window.occlara.openReview(m.id));
   item.append(b);
-
   const eye = window.LogEye.button(m.aiLog, () => window.occlara.openAiLog(m.id));
   if (eye) item.append(eye);
   else if (gutter) {
@@ -1177,311 +1078,47 @@ function row(m, o) {
     gap.setAttribute('aria-hidden', 'true');
     item.append(gap);
   }
-  item.append(menuButton(m), peek);
-  // The last rows' peek opens upward, so it never runs past the list's end.
-  item.addEventListener('pointerenter', () => placePeek(item));
-  b.addEventListener('focus', () => placePeek(item));
+  if (m.imported && !checking) item.append(deleteImportButton(m.id));
   return item;
 }
 
-/**
- * What scrolls: the whole sheet, title and all, as a page of the main window
- * (9.1, matches.css "THE PAGE SCROLLS AS ONE"), else the body under its head.
+/*
+ * DELETE AN IMPORTED RECORDING (8.12): two presses, as Clear clips in Settings.
+ * It takes the review, its clips and its frames off this PC. The player's own
+ * video file stays where it is.
  */
-function scrollerEl() {
-  const sheet = document.querySelector('.sheet');
-  try {
-    if (sheet && /auto|scroll/.test(getComputedStyle(sheet).overflowY)) return sheet;
-  } catch { /* no layout */ }
-  return document.querySelector('.body');
-}
-
-/** A peek near the foot of the scrolling page opens over its row instead of under it. */
-function placePeek(item) {
-  try {
-    const scroller = scrollerEl();
-    if (!scroller) return;
-    const sb = scroller.getBoundingClientRect();
-    const ib = item.getBoundingClientRect();
-    const peek = item.querySelector('.m-peek');
-    const ph = (peek && peek.offsetHeight) || 140;
-    item.classList.toggle('peek-up', ib.bottom + ph + 16 > sb.bottom && ib.top - ph - 16 > sb.top);
-  } catch { /* no layout */ }
-}
-
-// ── A row's menu (9.1, the owner's item 18) ─────────────────────────────────
-const DOTS = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="5.5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="18.5" cy="12" r="1.6" fill="currentColor"/></svg>';
-let menuFor = null;     // { m, button } the menu is open on
-
-function menuButton(m) {
-  const btn = el('button', 'icon-btn m-more');
-  btn.type = 'button';
-  btn.innerHTML = DOTS;
-  btn.title = 'More';
-  btn.setAttribute('aria-label', `More for ${nameOf(m)}`);
-  btn.setAttribute('aria-haspopup', 'menu');
-  btn.setAttribute('aria-expanded', 'false');
-  btn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (menuFor && menuFor.button === btn) { closeMenu(true); return; }
-    openMenu(m, btn, e.detail === 0);
+function deleteImportButton(id) {
+  const WORD = 'Delete';
+  const b = el('button', 'm-del', WORD);
+  b.type = 'button';
+  b.title = 'Deletes this review and its clips and frames from this PC. Your video file is kept. The game it used is not given back.';
+  let armed = null;
+  const disarm = () => { clearTimeout(armed); armed = null; b.textContent = WORD; b.classList.remove('armed'); };
+  b.addEventListener('click', async () => {
+    if (!armed) {
+      b.textContent = 'Press again to delete';
+      b.classList.add('armed');
+      armed = setTimeout(disarm, 4000);
+      return;
+    }
+    disarm();
+    b.disabled = true;
+    const r = await window.occlara.deleteImport(id).catch(() => null);
+    if (r && r.ok) return; // the library repaints without it
+    b.disabled = false;
+    b.textContent = r && r.error === 'working' ? 'Still being reviewed' : 'Could not delete';
+    armed = null;
+    setTimeout(() => { if (!armed) b.textContent = WORD; }, 3000);
   });
-  btn.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); openMenu(m, btn, true); }
-  });
-  return btn;
-}
-
-function menuItems(m) {
-  const items = [{ id: 'open', text: 'Open review', run: () => window.occlara.openReview(m.id) }];
-  if (m.aiLog === 'kept') items.push({ id: 'log', text: 'Open AI log', run: () => window.occlara.openAiLog(m.id) });
-  if (!m.work && typeof window.occlara.deleteMatch === 'function') items.push({ id: 'delete', text: 'Delete match', danger: true, sep: true, run: () => askDelete(m) });
-  return items;
-}
-
-function openMenu(m, btn, fromKeys) {
-  closeMenu(false);
-  const menu = $('m-menu');
-  menu.replaceChildren();
-  for (const it of menuItems(m)) {
-    if (it.sep) menu.append(el('div', 'm-menu-sep'));
-    const r = el('button', 'm-menu-item' + (it.danger ? ' danger' : ''), it.text);
-    r.type = 'button';
-    r.setAttribute('role', 'menuitem');
-    r.tabIndex = -1;
-    r.dataset.action = it.id;
-    r.addEventListener('click', (e) => { e.stopPropagation(); closeMenu(false); it.run(); });
-    menu.append(r);
-  }
-  menuFor = { m, button: btn };
-  btn.setAttribute('aria-expanded', 'true');
-  btn.classList.add('open');
-  // Under the button, its right edge on the button's, inside the window
-  // (position: fixed; the menu closes on a scroll, so it never drifts).
-  menu.hidden = false;
-  try {
-    const bb = btn.getBoundingClientRect();
-    const mh = menu.offsetHeight || 120;
-    const mw = menu.offsetWidth || 188;
-    const below = bb.bottom + 6 + mh <= (window.innerHeight || 800) - 8;
-    menu.style.top = `${Math.round(below ? bb.bottom + 6 : bb.top - 6 - mh)}px`;
-    menu.style.left = `${Math.round(Math.max(8, bb.right - mw))}px`;
-    menu.classList.toggle('up', !below);
-  } catch { /* no layout */ }
-  menu.classList.remove('in');
-  void menu.offsetWidth;
-  menu.classList.add('in');
-  if (fromKeys) {
-    const first = menu.querySelector('.m-menu-item');
-    if (first) first.focus();
-  }
-}
-
-function closeMenu(refocus) {
-  const menu = $('m-menu');
-  if (!menuFor) { menu.hidden = true; return; }
-  const { button } = menuFor;
-  menuFor = null;
-  menu.hidden = true;
-  menu.classList.remove('in');
-  button.setAttribute('aria-expanded', 'false');
-  button.classList.remove('open');
-  if (refocus && attached(button)) button.focus();
-}
-
-$('m-menu').addEventListener('keydown', (e) => {
-  const items = [...$('m-menu').querySelectorAll('.m-menu-item')];
-  const at = items.indexOf(document.activeElement);
-  if (e.key === 'ArrowDown') { e.preventDefault(); items[(at + 1) % items.length].focus(); }
-  else if (e.key === 'ArrowUp') { e.preventDefault(); items[(at - 1 + items.length) % items.length].focus(); }
-  else if (e.key === 'Home') { e.preventDefault(); items[0].focus(); }
-  else if (e.key === 'End') { e.preventDefault(); items[items.length - 1].focus(); }
-  else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(true); }
-  else if (e.key === 'Tab') closeMenu(false);
-});
-document.addEventListener('click', (e) => {
-  if (menuFor && !$('m-menu').contains(e.target)) closeMenu(false);
-});
-window.addEventListener('blur', () => closeMenu(false));
-// Whichever scrolls, the sheet or the body, a scroll closes the menu.
-for (const sel of ['.sheet', '.body']) {
-  const n = document.querySelector(sel);
-  if (n) n.addEventListener('scroll', () => closeMenu(false), { passive: true });
-}
-
-// ── Delete a match, asked first ─────────────────────────────────────────────
-/*
- * WHAT GOES IS SAID (9.1, the owner's item 18): the review, its clips and its
- * frames, off this PC, for good (MATCH_DELETE, foundations). An imported
- * recording's own video file stays where it was and the game it used is not
- * given back. Keep it is the default and Escape keeps it. Main refuses mid
- * match and while the review is still being written, and the dialog says so.
- */
-const DELETE_ERRORS = {
-  match: 'Not while a match is being recorded. Try again once it ends.',
-  working: 'This review is still being written. Try again in a minute.',
-  gone: 'This match was already deleted.',
-  bad: 'This match could not be deleted.',
-  // Main deletes all of it or keeps the match (9.2.2, index.js deleteMatch).
-  held: 'Another program has a file of this match open, so it was kept. Close it and try again.',
-};
-let confirmFor = null;   // { m, back } the dialog is asking about
-
-function askDelete(m) {
-  // One delete at a time: the dialog waits for its answer (closeConfirm), and
-  // a row reached behind it opens no second one over it.
-  if (deleting > 0) return;
-  const box = $('m-confirm');
-  const what = [nameOf(m), m.result ? [m.result, scoreText(m.score)].filter(Boolean).join(' ') : null, whenOf(m.at)].filter(Boolean).join(', ');
-  $('m-confirm-what').textContent = what + '.';
-  $('m-confirm-body').textContent = 'Its review, its clips and its frames are deleted from this PC. This cannot be undone.'
-    + (m.imported ? ' Your video file is kept, and the game it used is not given back.' : '');
-  $('m-confirm-error').hidden = true;
-  $('m-confirm-error').textContent = '';
-  const go = $('m-confirm-go');
-  go.disabled = false;
-  go.textContent = 'Delete match';
-  $('m-confirm-keep').disabled = false;
-  const item = [...$('list').querySelectorAll('.m-item')].find((it) => it.dataset.id === m.id) || null;
-  confirmFor = { m, back: item && item.querySelector('.m-more') };
-  box.hidden = false;
-  box.classList.remove('in');
-  void box.offsetWidth;
-  box.classList.add('in');
-  $('m-confirm-keep').focus();
+  return b;
 }
 
 /*
- * A DELETE UNDER WAY IS NOT KEPT (9.2.3). Main tries a file another program
- * holds again for about four seconds (index.js deleteMatch), and Keep it,
- * Escape and a press on the backdrop used to close the dialog as if the
- * match were kept: the delete went on, the row folded away a moment later,
- * and a refusal ('held') was written into the closed dialog. So while one is
- * asked of main the dialog waits for its answer, Keep it disabled with
- * Delete, and the answer closes it or says why it stayed.
- */
-function closeConfirm(refocus) {
-  const box = $('m-confirm');
-  if (box.hidden) return;
-  if (deleting > 0) return;
-  const back = confirmFor && confirmFor.back;
-  confirmFor = null;
-  box.hidden = true;
-  box.classList.remove('in');
-  if (refocus && attached(back)) back.focus();
-}
-
-/*
- * A REPAINT WAITS FOR A DELETE. Main tells every page a match is gone
- * (PUSH_REVIEWS { removed }) inside MATCH_DELETE, before its answer reaches
- * this page, so the list used to be painted again while the dialog was still
- * waiting: the row never folded away, removeRow painted it all a second
- * time, and the keyboard fell to the page (the body, or the sub switch). So
- * a push that lands while a delete is asked or a row folds is held
- * (loadAfter), and the list is painted once, after the fold, and the
- * keyboard given to the row now standing where the deleted one stood.
- */
-let leaving = 0;          // rows animating out: a repaint waits for them
-let deleting = 0;         // deletes asked of main and not answered yet
-let loadAfter = false;
-const held = () => leaving > 0 || deleting > 0;
-/** A repaint asked for meanwhile, now that nothing holds it. */
-function loadHeld() {
-  if (held() || !loadAfter) return;
-  loadAfter = false;
-  load();
-}
-
-async function doDelete() {
-  if (!confirmFor) return;
-  const { m } = confirmFor;
-  const go = $('m-confirm-go');
-  const keep = $('m-confirm-keep');
-  go.disabled = true;
-  keep.disabled = true;
-  go.textContent = 'Deleting';
-  deleting++;
-  let r = null;
-  try { r = await window.occlara.deleteMatch(m.id).catch(() => null); } finally { deleting = Math.max(0, deleting - 1); }
-  keep.disabled = false;
-  if (!r || !r.ok) {
-    go.disabled = false;
-    go.textContent = 'Delete match';
-    const err = (r && DELETE_ERRORS[r.error]) || DELETE_ERRORS.bad;
-    $('m-confirm-error').textContent = err;
-    $('m-confirm-error').hidden = false;
-    if (r && r.error === 'gone') { closeConfirm(false); removeRow(m.id); return; }
-    // Kept: the keyboard back on Keep it, where the dialog opened, should
-    // the disabled button have let it go.
-    if (!$('m-confirm').contains(document.activeElement)) keep.focus();
-    loadHeld();
-    return;
-  }
-  closeConfirm(false);
-  removeRow(m.id);
-}
-
-/** The keyboard to the row whose id is given, else the list's first, else the page's title. */
-function focusRow(id, opts) {
-  const items = [...$('list').querySelectorAll('.m-item')];
-  const target = (id && items.find((it) => it.dataset.id === id)) || items[0] || null;
-  const b = target && target.querySelector('.m-row');
-  if (b) b.focus(opts);
-  else focusTitle(opts);
-}
-
-/** The keyboard on the page's own title, where there is no row for it. */
-function focusTitle(opts) {
-  const h = document.querySelector('.sheet > header .h-brand h2');
-  if (h) { h.tabIndex = -1; h.focus(opts); }
-}
-
-/**
- * The row folds away, the list is painted again once, and the row now in its
- * place takes the keyboard: the one after it, or before it when it was last.
- */
-function removeRow(id) {
-  const items = [...$('list').querySelectorAll('.m-item')];
-  const at = items.findIndex((it) => it.dataset.id === id);
-  const item = at >= 0 ? items[at] : null;
-  const after = item ? (items[at + 1] || items[at - 1] || null) : null;
-  const nextId = after ? after.dataset.id : null;
-  const repaint = async () => {
-    loadAfter = false;
-    await load();
-    focusRow(nextId);
-  };
-  if (!item) { repaint(); return; }
-  if (!M || M.reduced()) { item.remove(); repaint(); return; }
-  leaving++;
-  item.style.height = `${item.offsetHeight}px`;
-  void item.offsetHeight;
-  item.classList.add('m-leaving');
-  setTimeout(() => {
-    item.remove();
-    leaving = Math.max(0, leaving - 1);
-    if (!held()) repaint();
-  }, 360);
-}
-
-$('m-confirm-keep').addEventListener('click', () => closeConfirm(true));
-$('m-confirm-go').addEventListener('click', () => { doDelete(); });
-$('m-confirm').addEventListener('click', (e) => { if (e.target === $('m-confirm')) closeConfirm(true); });
-$('m-confirm').addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeConfirm(true); return; }
-  if (e.key === 'Tab') {
-    // The two buttons hold the keyboard while the dialog is up.
-    const a = $('m-confirm-keep'), z = $('m-confirm-go');
-    if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); }
-    else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); }
-  }
-});
-
-/*
- * THE RR EACH RATED MATCH MOVED (8.7.9), "+18", in the row's peek, from
- * main's rank history by the match's Riot id (REVIEWS_RR, home-model.js
- * rrForRows). Asked once the rows are painted, so a slow history never holds
- * the list back, and an answer overtaken by a newer paint paints nothing.
+ * THE RR EACH RATED MATCH MOVED (8.7.9), as the game shows it: "RR +18" on
+ * its row, from main's rank history by the match's Riot id (REVIEWS_RR,
+ * home-model.js rrForRows, the rule Home's Recent matches keeps). Asked once
+ * the rows are painted, so a slow history never holds the list back, and an
+ * answer overtaken by a newer paint or a change of game paints nothing.
  */
 let rrAsk = 0;
 async function paintRR(forGame) {
@@ -1491,204 +1128,70 @@ async function paintRR(forGame) {
   if (mine !== rrAsk || forGame !== game) return;
   for (const item of $('list').querySelectorAll('.m-item')) {
     const span = item.querySelector('.m-rr');
-    const wrap = item.querySelector('.m-rr-fact');
-    if (!span || !wrap) continue;
+    if (!span) continue;
     const c = chips && chips[item.dataset.id];
-    wrap.hidden = !c;
-    span.textContent = c ? String(c.text).replace(/^RR\s*/, '') : '';
+    span.hidden = !c;
+    span.textContent = c ? c.text : '';
     span.className = 'm-rr' + (c && c.tone ? ' ' + c.tone : '');
-    wrap.title = c ? c.title : '';
+    span.title = c ? c.title : '';
   }
 }
 
-// ── The grade trend across the top ──────────────────────────────────────────
 /*
- * THE HERO OF THE LIST PAGE (9.1, the owner's items 15 and 21): the last
- * CHART_N graded matches as the moonlit area (shared/trend-chart.js), across
- * the page, drawn as it comes on screen, the latest, the average of the same
- * matches and the best of them over it. From the rows themselves, newest
- * first, so a match in the list is a point here; a click on a point, or
- * Enter on it, opens its review. Hidden under two grades, and on Patterns.
- *
- * The average is over the matches drawn, as patterns.js averages a window: a
- * provisional grade is left out once two final ones are there.
+ * THE GRADE OVER THE LAST MATCHES (Progress v3), beside the rows on the list
+ * page alone: the newest grade large, its change since the oldest of them,
+ * the grades as a line (GradeView.gradeLine) and their average. From the
+ * patterns' grades (newest first, the last matches graded), so it is the
+ * same numbers Patterns and Home show. Hidden under two grades.
  */
-const CHART_N = 20;
-let chart = null;
-
-function chartPoints(rows, deltas) {
-  return rows.filter((m) => !m.work && m.grade && Number.isFinite(Number(m.grade.score)))
-    .slice(0, CHART_N).reverse()
-    .map((m) => ({ id: m.id, grade: Number(m.grade.score), at: m.at, provisional: !!m.grade.provisional,
-      agent: m.title || null, map: m.map || null, result: m.result || null, scoreline: m.score ? scoreText(m.score) : null,
-      delta: typeof deltas[m.id] === 'number' ? deltas[m.id] : null }));
-}
-
-function averageOf(points) {
-  const finals = points.filter((p) => !p.provisional);
-  const over = finals.length >= 2 ? finals : points;
-  return over.length ? Math.round(over.reduce((a, p) => a + p.grade, 0) / over.length) : null;
-}
-
-function paintChart(rows, deltas) {
+function paintChart(patterns) {
   const box = $('m-chart');
-  const points = chartPoints(rows, deltas);
+  const grades = (patterns && Array.isArray(patterns.grades) ? patterns.grades : []).slice(0, 8).reverse();
   const listPage = document.documentElement.dataset.section === 'list';
-  box.hidden = !listPage || points.length < 2;
-  if (box.hidden) { if (chart) { chart.destroy(); chart = null; } return; }
-  const last = points[points.length - 1];
-  const avg = averageOf(points);
-  const best = points.reduce((a, p) => (p.grade > a.grade ? p : a), points[0]);
-  $('m-chart-n').textContent = String(points.length);
-  $('m-chart-big').textContent = String(last.grade);
-  const d = last.delta;
-  const since = $('m-chart-since');
-  since.textContent = typeof d === 'number' ? (D ? D.gradeDelta(d) : String(d)) : '';
-  since.className = 'm-chart-since ' + (typeof d !== 'number' ? 'none' : d > 0 ? 'up' : d < 0 ? 'down' : 'even');
-  since.title = typeof d === 'number' ? 'On the graded match before' : '';
-  $('m-chart-avg').textContent = avg === null ? '--' : String(avg);
-  $('m-chart-best').textContent = String(best.grade);
-  $('m-chart-best').title = `${nameOf({ title: best.agent, map: best.map })}, ${whenOf(best.at)}`;
-  const opts = { height: 196, average: avg, label: `Grade over your last ${points.length} graded matches`,
-    onOpen: (p) => window.occlara.openReview(p.id) };
-  if (chart) chart.set(points, opts);
-  else chart = window.TrendChart.draw($('m-chart-line'), points, opts);
-  // THE LINE DRAWS ITSELF once per visit, as the page comes on screen, and
-  // the latest grade counts up to its number.
-  countOnce(box, 'count', $('m-chart-big'), last.grade);
-  entrance(box, 'draw', () => { if (chart) chart.play(); });
-}
-
-// ── When you play ───────────────────────────────────────────────────────────
-/*
- * BEST AND WORST TIME TO PLAY (9.1, the owner's item 15), from every graded
- * row of this game by when it started (src/shared/play-times.js, which says
- * every word). Beside the words, the eight times of day as columns, each
- * standing at its average grade, its count under it. A time with fewer than
- * play-times' MIN_SLOT matches is never compared, so it is drawn as a short
- * faint stub with no number over it (its average is in its tooltip): drawn
- * at its average, one match at 81 stood nearly as tall as the best time's
- * solid 82 and read as a near best. The list page alone, and only once a
- * match is graded.
- *
- * BELOW THE THRESHOLD the card is quiet (.counting): "When you play", what
- * is still missing and a progress line, and no columns. It used to be a
- * second hero titled "Best time to play" over a mostly empty chart, which
- * asserted a best time nobody knew yet and pushed the list below the fold.
- */
-const SLOT_SHORT = ['12 AM', '3 AM', '6 AM', '9 AM', '12 PM', '3 PM', '6 PM', '9 PM'];
-const THIN_STUB = 9;   // a thin column's height, in % of the plot: a stub, not a reading
-
-function paintWhen(rows) {
-  const box = $('when');
-  const P = window.OcclaraPlayTimes;
-  const listPage = document.documentElement.dataset.section === 'list';
-  const r = P ? P.playTimes(rows) : null;
-  box.hidden = !listPage || !r || !r.counted;
+  box.hidden = !listPage || grades.length < 2;
+  box.parentNode.classList.toggle('charted', !box.hidden);
   if (box.hidden) return;
-  box.classList.toggle('counting', !r.enough);
-  // League's words are games (9.1 fix): play-times.js says matches, so its
-  // lines take League's noun here, as every League line does.
-  const noun = (t) => (game === 'lol' ? String(t || '').replace(/\bmatches\b/g, 'games').replace(/\bmatch\b/g, 'game') : t);
-  r.text = JSON.parse(JSON.stringify(r.text), (_k, v) => (typeof v === 'string' ? noun(v) : v));
-  if (r.toward && r.toward.label) r.toward.label = noun(r.toward.label);
-  $('when-title').textContent = r.text.title;
-  $('when-note').textContent = r.text.note;
-  const prog = $('when-progress');
-  prog.hidden = r.enough;
-  if (!r.enough) {
-    const t = r.toward || { have: r.counted, of: r.counted + r.need, label: 'Graded matches so far, toward when you play best' };
-    const pct = t.of ? Math.round(Math.min(1, t.have / t.of) * 100) : 0;
-    $('when-fill').style.setProperty('--p', `${pct}%`);
-    prog.setAttribute('role', 'progressbar');
-    prog.setAttribute('aria-label', t.label);
-    prog.setAttribute('aria-valuemin', '0');
-    prog.setAttribute('aria-valuemax', String(t.of));
-    prog.setAttribute('aria-valuenow', String(Math.min(t.have, t.of)));
-  }
-  const calls = $('when-calls');
-  calls.hidden = !r.enough;
-  box.classList.toggle('unclear', r.enough && !r.clear);
-  $('when-fig').hidden = !r.enough;
-  if (!r.enough) { $('when-hours').replaceChildren(); return; }
-  if (r.enough) {
-    $('when-best-k').textContent = r.text.best.kicker;
-    $('when-best').textContent = r.text.best.label;
-    $('when-best-line').textContent = r.text.best.line;
-    $('when-worst-k').textContent = r.text.worst.kicker;
-    $('when-worst').textContent = r.text.worst.label;
-    $('when-worst-line').textContent = r.text.worst.line;
-  }
-  const hours = $('when-hours');
-  hours.replaceChildren();
-  const LO = 40;
-  for (const s of r.slots) {
-    const col = el('div', 'when-col' + (s.compared ? ' compared' : s.n ? ' thin' : ' empty')
-      + (r.enough && r.best && s.slot === r.best.slot ? ' best' : '') + (r.enough && r.worst && s.slot === r.worst.slot ? ' worst' : ''));
-    const h = s.avg === null ? 0 : !s.compared ? THIN_STUB : Math.max(4, Math.round(((s.avg - LO) / (100 - LO)) * 100));
-    col.style.setProperty('--h', `${h}%`);
-    const bar = el('div', 'when-bar');
-    const fillEl = el('i');
-    bar.append(fillEl);
-    if (s.avg !== null && s.compared) bar.append(el('span', 'when-avg', String(s.avg)));
-    col.append(bar, el('span', 'when-hour', SLOT_SHORT[s.slot]), el('span', 'when-n', s.n ? String(s.n) : ''));
-    col.title = noun(s.n
-      ? `${s.label}: average grade ${s.avg} over ${s.n} ${s.n === 1 ? 'match' : 'matches'}${s.decided ? `, won ${s.won} of ${s.decided}` : ''}`
-        + (s.compared ? '' : `. Too few to compare: compared once ${P.MIN_SLOT} are graded here.`)
-      : `${s.label}: no graded matches`);
-    hours.append(col);
-  }
-  hours.setAttribute('aria-label', noun('Average grade by the time of day each match started: ')
-    + r.slots.filter((s) => s.n).map((s) => `${s.label}, ${s.avg} over ${s.n}`).join('; ') + '.');
-  // The columns grow from their baseline once per visit, 40ms apart.
-  entrance(hours, 'grow', () => {
-    const fills = [...hours.querySelectorAll('.when-bar i')];
-    fills.forEach((f, i) => { f.style.setProperty('--i', String(Math.min(i, 7))); f.classList.add('when-grow'); });
-    return () => fills.forEach((f) => f.classList.remove('when-grow'));
+  const first = grades[0], last = grades[grades.length - 1];
+  $('m-chart-n').textContent = String(grades.length);
+  $('m-chart-big').textContent = String(last.score);
+  const d = last.score - first.score;
+  const since = $('m-chart-since');
+  since.textContent = `${d > 0 ? '+' : ''}${d} since ${first.score}`;
+  since.className = 'm-chart-since ' + (d > 0 ? 'up' : d < 0 ? 'down' : 'even');
+  const line = $('m-chart-line');
+  line.replaceChildren();
+  // Under each dot its day, "Nov 3", when the matches span more than one, and
+  // its time when they are all one day's; gradeLine keeps only the labels
+  // that fit, so they never run together.
+  const day = (at) => (at ? new Date(at).toDateString() : '');
+  const oneDay = grades.every((g) => day(g.at) === day(first.at));
+  const foot = oneDay ? undefined
+    : (g) => (g.at ? new Date(g.at).toLocaleDateString([], { month: 'short', day: 'numeric' }) : '');
+  const svg = window.GradeView.gradeLine(grades, 216, 160, { foot });
+  if (svg) line.append(svg);
+  $('m-chart-avg').textContent = patterns && typeof patterns.average === 'number' ? `Average ${patterns.average}` : '';
+  // THE LINE DRAWS ITSELF once per visit (motion.css .m-draw), its dots and
+  // numbers fading in as it passes (matches.css .m-chart.gl-in), and the
+  // newest grade counts up to its number.
+  countOnce(box, 'count', $('m-chart-big'), last.score);
+  entrance(box, 'draw', () => {
+    const pl = box.querySelector('.gl-line');
+    if (!pl) return null;
+    pl.setAttribute('pathLength', '1');
+    pl.classList.add('m-draw');
+    box.classList.add('gl-in');
+    return () => { pl.classList.remove('m-draw'); pl.removeAttribute('pathLength'); box.classList.remove('gl-in'); };
   });
 }
 
-/*
- * A READ THAT FAILED IS NO EMPTY LIBRARY (after 9.2.2, as Clips says it).
- * safeHandle answers a throw in main as { ok: false, error }, and the page
- * painted that as "No matches yet" over every saved match. A failed read, or
- * none at all, now keeps the same game's last good read on screen, the page
- * as it was; with none to keep (the first read, or another game's list on
- * screen, which is never shown under this one's name) the card says the
- * matches could not be read, with Try again. An answer for a game no longer
- * chosen paints nothing: the read for the game now chosen does.
- */
-const FAILED = {
-  valorant: ['Your matches could not be read', 'Something went wrong reading your saved matches. Try again in a moment.'],
-  lol: ['Your games could not be read', 'Something went wrong reading your saved games. Try again in a moment.'],
-};
-let listGame = null;     // the game whose list is on screen
-let listFailed = false;  // what is on screen is a read that failed
-let listById = {};       // its rows by id, for the patterns' trend
-const keyed = (n) => { try { return n.matches(':focus-visible'); } catch { return true; } };
-
 async function load() {
-  const g = game;
   const [list, patterns, cfg] = await Promise.all([
-    window.occlara.listReviews(g).catch(() => null), window.occlara.getPatterns(g).catch(() => null),
+    window.occlara.listReviews(game), window.occlara.getPatterns(game),
     window.occlara.getConfig().catch(() => null),
   ]);
-  if (g !== game) return;
-  const good = Array.isArray(list);
-  // The list as it was; the patterns have a read of their own.
-  if (!good && listGame === g && !listFailed) { paintPatterns(patterns, listById); return; }
-  // THE KEYBOARD ON TRY AGAIN, when a read lands and the button goes (its own
-  // or a saved review's push): to the first row, or the page's title, never
-  // the body. Put there by the pointer it scrolls nothing: the first row sits
-  // under the chart and When you play, and the page opened past them both.
-  const retry = $('m-retry');
-  const onRetry = good && document.activeElement === retry ? { preventScroll: !keyed(retry) } : null;
-  listGame = g;
-  listFailed = !good;
   riotId = String((cfg && cfg.riotId) || '').trim();
-  const rows = good ? list : [];
+  const rows = Array.isArray(list) ? list : [];
   const host = $('list');
-  closeMenu(false);
   host.replaceChildren();
   const eyes = rows.some((m) => m.aiLog === 'kept' || m.aiLog === 'gone');
   const marks = (patterns && patterns.progress && patterns.progress.marks) || {};
@@ -1700,7 +1203,7 @@ async function load() {
     const older = graded[i + 1];
     deltas[m.id] = older ? Number(m.grade.score) - Number(older.grade.score) : 'first';
   });
-  const painted = rows.map((m) => row(m, { gutter: eyes, marks: marks[m.id], delta: deltas[m.id] }));
+  const painted = rows.map((m) => row(m, eyes, marks[m.id], deltas[m.id]));
   for (const r of painted) host.append(r);
   // THE ROWS RISE ONCE, as this game's list first appears on screen (.rise,
   // matches.css): 40ms apart, the stagger capped at the sixth row, and only
@@ -1716,51 +1219,27 @@ async function load() {
     if (typeof window.occlaraOnShown === 'function') window.occlaraOnShown(rise); else rise();
   }
   $('empty').hidden = rows.length > 0;
-  const failed = listFailed ? FAILED[game === 'lol' ? 'lol' : 'valorant'] : null;
-  $('empty').querySelector('.m-card-title').textContent = failed ? failed[0] : game === 'lol' ? 'No games yet' : 'No matches yet';
-  $('empty').querySelector('.empty').textContent = failed ? failed[1] : game === 'lol'
-    ? 'Press Start before you queue and play a game: its graded review lands here when it ends, with every game after it.'
-    : 'Press Start before you queue and play a match: its graded review lands here when it ends, with every match after it.';
-  // The one button the card ever holds, and only over a read that failed.
-  $('m-retry').hidden = !listFailed;
-  paintChart(rows, deltas);
-  paintWhen(rows);
-  // The list's own heading, once a card stands over it.
-  $('list-title').hidden = !rows.length || ($('m-chart').hidden && $('when').hidden);
+  paintChart(patterns);
   paintRR(game);
-  if (onRetry) focusRow(null, onRetry);
-  listById = Object.fromEntries(rows.map((m) => [m.id, m]));
-  paintPatterns(patterns, listById);
+  paintPatterns(patterns || { matches: 0, enough: false, grades: [], categories: [], average: null });
   paintBf();
-  // THE BREAKDOWN IS PATTERNS' ALONE (9.2.3): it is the folded line at the
-  // foot of #patterns, which the list page never shows (matches.css), and
-  // main builds it from every saved review whenever a save has cleared its
-  // cache, 0.3 s of main on 300 reviews, which the list page asked for on
-  // every save and its startup waited on. Patterns and Ask Coach ask for it.
-  if (document.documentElement.dataset.section !== 'list') await loadBreakdown();
+  await loadBreakdown();
 }
 
 // A page of the main window has no window of its own to close: the sidebar is
 // how a player leaves it.
 const closeWindow = () => { if (!(window.occlaraEmbedded && window.occlaraEmbedded())) window.occlara.close(); };
 $('close').addEventListener('click', closeWindow);
-// A read that failed asks again (load, above, which hands the keyboard on).
-for (const id of ['m-retry', 'p-retry']) $(id).addEventListener('click', () => { $(id).focus(); load(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeWindow(); });
 
 // ONE SURFACE, TWO PAGES (8.1; the Breakdown page folded into Patterns in
 // 8.7). As a page of the main window the library shows one section, named
 // by its query, and is titled for it.
 const SECTION_TITLES = { list: 'Matches', patterns: 'Patterns' };
-// ORBIT: each section's grey sub line under its title.
-const SECTION_SUBS = { list: 'Every match you played, the newest first.', patterns: 'What keeps repeating across your matches, and how each match compares.' };
 {
-  const section = document.documentElement.dataset.section;
-  const title = SECTION_TITLES[section];
+  const title = SECTION_TITLES[document.documentElement.dataset.section];
   const h = document.querySelector('.sheet > header .h-brand h2');
   if (title && h) { h.textContent = title; document.title = `Occlara ${title}`; }
-  const sub = document.querySelector('.sheet > header .page-sub');
-  if (sub && SECTION_SUBS[section]) sub.textContent = SECTION_SUBS[section];
 }
 
 (async () => {
@@ -1791,13 +1270,11 @@ const SECTION_SUBS = { list: 'Every match you played, the newest first.', patter
   window.addEventListener('focus', () => { refreshRiotId(); });
   // A review saved or improved while this is open (Riot's record landing a few
   // minutes after the match, or a match graded from it) repaints the list, the
-  // patterns and, on Patterns, the breakdown (the list page never asks for it).
-  // A delete asked, or a row folding away after one, holds the repaint
-  // until it is gone (held, loadAfter), main's own push for it included.
-  window.occlara.onReviews(() => { if (held()) { loadAfter = true; return; } load(); });
+  // patterns and the breakdown.
+  window.occlara.onReviews(() => load());
   // A review still being built moving on, or whole at last (8.4.1): its row
   // says it is being checked, or shows its grade.
-  if (typeof window.occlara.onReviewWork === 'function') window.occlara.onReviewWork(() => { if (held()) { loadAfter = true; return; } load(); });
+  if (typeof window.occlara.onReviewWork === 'function') window.occlara.onReviewWork(() => load());
   window.occlara.onGame((g) => { if (g && g.id) { game = g.id; paintTabs(games); load(); paintImport(); } });
   console.log('[matches] ready');
 })();

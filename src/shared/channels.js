@@ -3,10 +3,7 @@
 /**
  * ★ SINGLE SOURCE OF TRUTH for every IPC channel name.
  *
- * Imported by the main process, every preload but the Duos page's, and
- * (indirectly) every renderer. The Duos page's is sandboxed and carries a copy
- * that npm run sync:duospreload writes: run it after a change here (test:duos
- * fails until it is).
+ * Imported by the main process, every preload, and (indirectly) every renderer.
  * No channel string is ever hand-typed anywhere else in the app. This is the
  * fix for the old client's #1 bug: main and preload drifted to different
  * channel names and the overlay silently stopped receiving events.
@@ -30,11 +27,6 @@ const CHANNELS = {
   // reviews of the game, none held, and the one the page's chip is on.
   CHAT_MATCHES:     'chat:matches',      // () → { game, list: [{ id, map, agent, mode, result, score, day, at, source }], chosen: { id, how }, current, starters }
   CHAT_MATCH:       'chat:match',        // (reviewId | 'none' | null) → the same, the chip moved: a review, general questions, or the newest
-  // Ask Coach's round links, reports and chat ID (Nov 2026, ask-coach.md "The
-  // round links", feedback.md "A reported chat"): main decides each, never mid match.
-  CHAT_ROUND:       'chat:round',        // (reviewId, round) → { ok, clip: { round, url, death, frames } } | { ok, opened: true } | { ok: false, error }
-  CHAT_REPORT:      'chat:report',       // ({ what, text, chatId, replyIds, reported, conversation, reviewId }) → { ok, id, short, said } | { ok: false, error, said }
-  CHAT_COPY:        'chat:copy',         // (text: a chat ID or a report's short ID) → { ok } to the clipboard, by main
   STATS_TEST:       'stats:test',        // () → { ok, stats?, error? } tracker connect test
   STATS_DASHBOARD:  'stats:dashboard',   // () → { categories, rank, winRate, sessions, sessionCount, matches, riotConnected }
   STATS_REFRESH:    'stats:refreshMatches', // (mode) → { matches, fetchedAt, mode, refreshBlockedFor? } (3-min manual limit)
@@ -60,13 +52,6 @@ const CHANNELS = {
   AILOG_ASK:        'ailog:ask',         // ({ session, scope?, index, question, history }) → { reply } ask the coach about one logged frame
   APP_VERSION:      'app:version',       // () → { current, state, version } running version + update status
   APP_UPDATE_CHECK: 'app:updateCheck',   // () → same shape, after forcing a fresh feed check
-  // THE UPDATER IN THE BAR (9.1, updater.js view): what the bar's green control
-  // may show, { state: 'downloading', version, percent } | { state: 'ready' |
-  // 'installing', version } | null, null while the player is playing.
-  UPDATE_GET:       'update:get',
-  // () → { ok: true } | { ok: false, error: 'dev' | 'match' | 'not-ready' | 'installing' }:
-  // the bar's "Restart to update", from the bar's own document alone.
-  UPDATE_INSTALL:   'update:install',
   // The account (8.7, src/main/services/account-service.js). A page is handed
   // the account's view, finished strings from src/shared/usage.js and flags,
   // never the session token: { signedIn, via: 'session' | 'key' | null,
@@ -143,9 +128,10 @@ const CHANNELS = {
   OPEN_WEEKLY:     'window:openWeekly',  // the weekly report popup
   OPEN_AILOG:      'window:openAiLog',   // (sessionId?) the AI decision-log viewer
   OPEN_LEARN:      'window:openLearn',   // the League learning surface
+  OPEN_REVIEW:     'window:openReview',  // the last post-match review, any game
   // The match library: every saved review, for every game.
   REVIEWS_LIST:    'reviews:list',       // (game?) -> [{ id, at, game, title, result, score, grade, aiLog: 'kept' | 'gone' | null, work: null | { path, step, ... } }]
-  REVIEW_GET:      'reviews:get',        // (id) -> the saved review, for Home, with the one frame and the one clip's frame times its fix card draws (9.2.3)
+  REVIEW_GET:      'reviews:get',        // (id) -> the saved review
   REVIEW_OPEN:     'reviews:open',       // (id, round?) open the review page on one saved review, at one of its rounds (8.7, Moments)
   // The eye on a library row and on the review page (8.2): the AI log, opened
   // on that review's match. The page names the review and nothing else; main
@@ -178,7 +164,7 @@ const CHANNELS = {
   PRACTICE_MARK:   'practice:mark',      // (drillId) -> { ok } | { ok: false, error: 'match' | 'drill' | 'today' }
   PRACTICE_REMOVE: 'practice:remove',    // (entryId) -> { ok } | { ok: false, error }
   PRACTICE_TODAY:  'practice:today',     // () -> Home's line { drill, cause, title, minutes, text } | null
-  PRACTICE_OPEN:   'practice:open',      // send (key, title) the page, opened on one mistake (the review's Practice this)
+  PRACTICE_OPEN:   'practice:open',      // send (key, title) the page, opened on one mistake (the review's Practise this)
   PUSH_PRACTICE:   'push:practice',      // main -> pages: the plan or the log moved; ask again
   PUSH_SOCIAL:     'push:social',        // main -> Profile, Players: { open?: username } the public profile moved, or open this one
   PUSH_DUOS:       'push:duos',          // main -> Duos, shell: the duos or the uploads moved; ask again
@@ -199,8 +185,7 @@ const CHANNELS = {
   TRAINER_PLAYING: 'trainer:playing',    // send (bool)
   PUSH_TRAINER:    'push:trainer',       // main -> pages: the runs moved, or a scenario was asked for; ask again
   // Grading the recent matches of the Riot ID in config from Riot's record
-  // (src/main/services/backfill.js). No page starts a run since Matches'
-  // button went (the Riot ID's check does); check:clips drives BACKFILL_START.
+  // (src/main/services/backfill.js).
   BACKFILL_START:  'backfill:start',     // () -> the run's status
   BACKFILL_STATUS: 'backfill:status',    // () -> the run's status
   // Import a recording (8.12). Main holds the file: no path or byte crosses.
@@ -209,30 +194,17 @@ const CHANNELS = {
   IMPORT_START:    'import:start',       // (matchId|null) -> status
   IMPORT_CANCEL:   'import:cancel',      // () -> status
   IMPORT_CLOSE:    'import:close',       // () -> status, the choice put down
+  IMPORT_DELETE:   'import:delete',      // (reviewId) -> { ok, error? }, the review, its clips and its frames; never the player's file
   IMPORT_ACTION:   'import:action',      // ('upgrade'|'buy'|'licence'|'open', id?) -> { ok }
   // The clips kept beside the reviews (8.3, src/main/services/review-clips.js),
   // for Settings: what they take against the cap, and Clear clips.
   CLIPS_USAGE:     'clips:usage',        // () -> { bytes, clips, reviews, capGB }
   CLIPS_CLEAR:     'clips:clear',        // () -> the same, once every clip is gone
-  // Settings opened AT a row (9.1, Clips' Storage card: "Clear clips or change
-  // the limit"): OPEN_SETTINGS carries 'clips', main keeps it a few seconds,
-  // and Settings takes it once as it comes on screen (null when none).
-  SETTINGS_AT:     'settings:at',        // () -> 'clips' | null, taken once
-  // DELETING AND STORAGE (9.1, the owner's item 18; index.js deleteMatch,
-  // deleteClip, revealClip, storage; services/storage-usage.js). Each refuses
-  // mid match or sealed with { ok: false, error: 'match' } (storage: null).
-  // Errors: 'bad' (no such id or clip name), 'gone' (not on disk),
-  // 'working' (its review is still being built), 'match'.
-  MATCH_DELETE:    'reviews:delete',     // (reviewId) -> { ok, id } | { ok: false, error } ('held' when a file of it would not go: the match stays, 9.2.2): the review, its clips, posters and kept frames, its library row and year record; an import's log too. PUSH_REVIEWS { id, game, removed: true } follows
-  CLIP_DELETE:     'clips:delete',       // (reviewId, clipName) -> { ok, id, clip, bytes } | { ok: false, error }: one clip and its poster. PUSH_REVIEWS { id, game, clip, removed: true } follows
-  CLIP_REVEAL:     'clips:reveal',       // (reviewId, clipName) -> { ok } | { ok: false, error }: Explorer opened with that clip's file selected; only a clip in a review's own folder
-  STORAGE_GET:     'storage:get',        // () -> { clips: { bytes, count, matches }, recordings: { bytes, count }, frames: { bytes, review, log }, other: { bytes }, total, free: { bytes, drive }, capGB, clearable: { clips } } | null
   // The PC check behind onboarding's Record gameplay or Frames only (8.3.1,
   // src/main/services/pc-check.js): what Node can tell of this PC, and the
   // recorder's two encoder asks for the page to put to WebCodecs itself.
   PC_CHECK:        'pc:check',           // () -> { gpu, cpu, threads, ramBytes, display, freeBytes, drive, asks: [{ res, width, height, codec, bitrate }] }
   AILOG_SHOW:      'ailog:show',         // (sessionId | { scope, at? }) jump an OPEN log window to one session, or to one match of one, at one frame of it
-  AILOG_SEAL:      'ailog:seal',         // () the seal has come on: an OPEN log window lets go of every coach answer it holds (9.2.3, ailog-window.js setSealed)
   // The one window (8.1, src/main/windows/main-window.js): the sidebar asks
   // for a page by its id in src/shared/shell-nav.js, and the top strip's
   // buttons move the window.
@@ -243,10 +215,6 @@ const CHANNELS = {
   // owner, opens, updates and closes it; the view says what was chosen.
   SHELL_MENU:      'shell:menu',         // shell -> main: { open: true, html, rect: { x, y, width, height }, focus? } | { open: false }
   MENU_ACT:        'menu:act',           // menu view -> main: { choose: id } | { close: true, refocus }
-  // F6, THE PANE KEY (9.2.3, main-window.js paneKey): the page on screen or the
-  // shell asks to hand the keyboard to the other. Main decides: only in a
-  // window already in front, and never to a page while sealed.
-  SHELL_FOCUS:     'shell:focus',        // page view or shell -> main, nothing carried
   // THE GAMES TOAST (8.9.1): a view of its own over the page at the top
   // right (main-window.js toast), showing one "You got 2 games" at a time,
   // never while sealed. The view says when one is done or was clicked.
@@ -264,26 +232,7 @@ const CHANNELS = {
   // Copy): (size: 'standard' | 'compact') -> { ok }. Main copies it, only
   // while the widget is served (both switches on).
   STREAM_WIDGET_COPY: 'settings:streamWidgetCopy',
-  // The live rating's one question (the owner, 28 Nov 2026: asked once, no
-  // warning or confirm; main/services/live-rating-ask.js): (on: boolean) ->
-  // { ok, on }. Taken from onboarding's own window (its "Live rating while
-  // you play" step), and from Home's own page only while main is asking
-  // there (home/live-rating-ask.js); it sets the switch, Off taking the
-  // stream widget's with it, and marks the question answered for good.
-  // Settings sets the switch through CONFIG_SET, as before.
-  LIVE_RATING_ANSWER: 'liveRating:answer',
-  SHELL_GET:       'shell:get',          // () -> PUSH_SHELL's shape, below
-  // THE HISTORY (9.1, the owner's item 7; shell-nav.js createHistory,
-  // main-window.js, index.js navHistory): back and forward through the pages
-  // visited, from the mouse's side buttons (a page's buttons 3 and 4, and
-  // Windows' app-command on the window, taken once) and from a page's own
-  // back arrow. Never mid match: sealed, a step does nothing.
-  HISTORY_GO:      'shell:historyGo',    // ({ dir: 'back' | 'forward', from?: 'mouse' | 'page', fallback?: pageId }) -> the state below, after the step
-  HISTORY_GET:     'shell:historyGet',   // () -> { back, forward, backTo, forwardTo, backLabel, forwardLabel, at, length }
-  // STILL WHILE RECORDING (9.1, the owner's item 9; preload/still.js): every
-  // surface puts html.rec-still on while a match is recorded and takes it off
-  // after, and shared/motion.js folds it into its ambient switch.
-  STILL_GET:       'app:stillGet',       // () -> { still }
+  SHELL_GET:       'shell:get',          // () -> { page, shown, sealed, maximized }
   // A page has painted itself armed (8.2): main-window.js may now hide the
   // page on screen and let this one in (PUSH_PAGE).
   PAGE_READY:      'page:ready',         // (pageId) from that page's own view only
@@ -304,15 +253,12 @@ const CHANNELS = {
   // ── main → renderer pushes (webContents.send ⇄ ipcRenderer.on) ────────────
   PUSH_STATUS:       'push:status',       // { status: 'coaching'|'paused'|'stopped'|'idle' }
   PUSH_STATE:        'push:state',        // full state snapshot (panel + settings)
-  // { id, game } a review was saved or improved, with `removed` one or a clip
-  // of one went; the library repaints, reading everything again whichever
-  // review it names. Held while a match is in progress (index.js pushLibrary).
-  PUSH_REVIEWS:      'push:reviews',
   // EDGE TRIGGERED, not a state snapshot: fired only when the selected game
   // actually changed. PUSH_STATE already carries gameId, but it fires on every
   // config write and every status tick, so a surface that wanted to reload on a
   // game change had to diff it by hand. Stats did not, which is why it kept
   // showing Valorant rank and agents after switching to League.
+  PUSH_REVIEWS:      'push:reviews',      // { id, game } a review was saved or improved; the library repaints
   PUSH_GAME:         'push:game',         // { id, label } the game changed, reload anything game-scoped
   // The backfill's status on every change: { state, account, total, done, items, message, ... }
   PUSH_BACKFILL:     'push:backfill',
@@ -330,19 +276,13 @@ const CHANNELS = {
   // untouched: that surface has a boot check of its own (check:lolreview).
   PUSH_VALORANT_REVIEW: 'push:valorantReview',
   // A review still being built (8.4.1, src/shared/review-work.js): { id, work },
-  // work the step it is on or null once it is done, on every change (held
-  // while a match is in progress, the last of each review, pushLibrary). The
+  // work the step it is on or null once it is done, on every change. The
   // review page shows its loading screen until then, and Home and Matches say
   // it is being checked where its grade would be. The review itself arrives
   // with its work too (index.js present()), and every library row (REVIEWS_LIST).
   PUSH_REVIEW_WORK:  'push:reviewWork',
-  // The main window's page and seal, to the shell: { page, shown, sealed, held,
-  // words, rec, maximized }. `words`: what the sealed screen says where its
-  // ordinary words would be false, 'looking' | 'unread' | 'rest' | 'unkept' | null
-  // (index.js sealWords, shell.js SEALED_TEXT).
+  // The main window's page and seal, to the shell: { page, shown, sealed, maximized }.
   PUSH_SHELL:        'push:shell',
-  PUSH_HISTORY:      'push:history',      // main -> shell and pages: HISTORY_GET's shape, on every change
-  PUSH_STILL:        'push:still',        // main -> every surface: { still } when recording starts or stops
   // Moving between pages (8.2, src/shared/shell-nav.js createMotion), to one
   // page: { phase: 'arm', dir } paint yourself invisible and say PAGE_READY,
   // { phase: 'enter', dir } come in, { phase: 'leave' } another page is coming.
@@ -353,9 +293,6 @@ const CHANNELS = {
   // Home's update line (CHANGELOG_NOTICE's shape, or null once What's new
   // opened). Held like the account's pushes: never mid match or sealed.
   PUSH_CHANGELOG:    'push:changelog',
-  // The bar's update control (UPDATE_GET's shape), main to the shell alone, on
-  // every change: a download starting, its percent, ready, a match hiding it.
-  PUSH_UPDATE:       'push:update',
   // THE LIVE STATUS (Progress v3, a deliberate reversal of 8.0's rule, the
   // owner's choice): what the Recording screen shows while a match is
   // recorded, and nothing else. Read only, main to the shell alone:
@@ -375,19 +312,11 @@ const CHANNELS = {
   PUSH_FLAG_TICK:    'push:flagTick',
   // A saved Further explain answer (8.13): { id, n, explain }, for its row alone.
   PUSH_DEATH_EXPLAIN: 'push:deathExplain',
-  // A kept clip's poster made (9.1, services/clip-posters.js): { id, posters:
-  // [{ url, poster }] }, to the review page alone, so a clip in its round's
-  // row takes its picture where it stands, never by a repaint that would stop
-  // a clip being watched.
-  PUSH_CLIP_POSTERS: 'push:clipPosters',
   // The account menu (8.9.1): main to the menu view, what to draw
   // ({ html, left, top, focus?, fresh? }, html '' when closed), and main to
   // the shell, what the view did ({ choose: id } | { closed: true, refocus }).
   PUSH_MENU:         'push:menu',
   PUSH_MENU_ACT:     'push:menuAct',
-  // F6 handed the keyboard from the page to the bar (9.2.3, SHELL_FOCUS): main
-  // to the shell alone, nothing carried; the shell puts it on a link.
-  PUSH_SHELL_FOCUS:  'push:shellFocus',
   // The games toast (8.9.1): main to the toast view, one toast to show
   // ({ toast: { id, kind, pre, n, post, line } }) or { clear: true }.
   PUSH_TOAST:        'push:toast',
@@ -436,19 +365,14 @@ CHANNELS.PUSH_LIST = [
   CHANNELS.PUSH_VALORANT_REVIEW,
   CHANNELS.PUSH_REVIEW_WORK,
   CHANNELS.PUSH_SHELL,
-  CHANNELS.PUSH_HISTORY,
-  CHANNELS.PUSH_STILL,
   CHANNELS.PUSH_PAGE,
   CHANNELS.ACCOUNT_CHANGED,
   CHANNELS.PUSH_CHANGELOG,
-  CHANNELS.PUSH_UPDATE,
   CHANNELS.PUSH_LIVE,
   CHANNELS.PUSH_FLAG_TICK,
   CHANNELS.PUSH_DEATH_EXPLAIN,
-  CHANNELS.PUSH_CLIP_POSTERS,
   CHANNELS.PUSH_MENU,
   CHANNELS.PUSH_MENU_ACT,
-  CHANNELS.PUSH_SHELL_FOCUS,
   CHANNELS.PUSH_TOAST,
   CHANNELS.PUSH_WRAPPED,
   CHANNELS.PUSH_RECORDER,

@@ -213,9 +213,7 @@ html, body { width: 100%; height: 100%; background: transparent; overflow: hidde
 .obr-score { font-family: var(--font); font-size: 22px; font-weight: 600; letter-spacing: var(--track-display); font-variant-numeric: tabular-nums; color: var(--text); }
 .obr-grade { margin-left: auto; display: inline-flex; align-items: baseline; gap: var(--space-2); }
 .obr-grade b { font-family: var(--font); font-size: 22px; font-weight: 600; letter-spacing: var(--track-display); font-variant-numeric: tabular-nums; color: var(--text); }
-/* One score, no letters (9.1, item 16): the grade's name, then its number,
-   the way the categories below say theirs. */
-.obr-grade i { font-family: var(--font); font-style: normal; font-size: 12px; font-weight: 500; color: var(--text-mute); }
+.obr-grade i { font-style: normal; font-size: 13px; font-weight: 600; color: var(--text-dim); }
 .obr-cats { display: grid; grid-template-columns: repeat(4, 1fr); }
 .obr-cats span {
   font-family: var(--font); font-size: 12px; font-weight: 500; color: var(--text-mute);
@@ -278,8 +276,6 @@ html, body { width: 100%; height: 100%; background: transparent; overflow: hidde
 .ob-pc { padding-bottom: var(--space-2); }
 .ob-pc-line { font-size: 13px; font-weight: 500; line-height: 1.45; color: var(--text); }
 .ob-pc-line.checking { color: var(--text-mute); font-weight: 400; animation: pulse 1.6s var(--ease) infinite; }
-/* Still while a match is recorded (9.1, the owner's item 9: preload/still.js puts html.rec-still on). */
-html.rec-still .ob-pc-line.checking { animation-play-state: paused; }
 .ob-pc-line.good { color: var(--good); }
 .ob-pc-line.warn { color: var(--warn); }
 /* Two facts a row, each a label and its value, the GPU's name on a row of its
@@ -325,7 +321,7 @@ html.rec-still .ob-pc-line.checking { animation-play-state: paused; }
 }
 .ob-opt-main[aria-checked="true"]::before { border-color: var(--text); background: var(--text); box-shadow: inset 0 0 0 2.5px var(--bg); }
 .ob-opt-main:disabled { opacity: 0.45; cursor: default; }
-.ob-opt-main:focus-visible { outline: 2px solid rgba(var(--cyan-rgb), 0.55); outline-offset: -2px; border-radius: var(--r-frame); }
+.ob-opt-main:focus-visible { outline: 2px solid rgba(var(--cyan-rgb), 0.55); outline-offset: -2px; border-radius: var(--r-card); }
 /* One height for both titles, the size switch's, so the two radios line up. */
 .ob-opt-title { display: flex; align-items: center; gap: var(--space-2); min-height: 24px; font-size: 13px; font-weight: 600; }
 .ob-opt.has-res .ob-opt-title { padding-right: 124px; }

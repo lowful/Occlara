@@ -2,7 +2,6 @@
 
 const crypto = require('crypto');
 const F = require('../../shared/feedback');
-const Links = require('../../shared/chat-links');
 
 /**
  * REPORT A PROBLEM, main's half (docs/claude/feedback.md). The page asks
@@ -13,7 +12,7 @@ const Links = require('../../shared/chat-links');
  *                   Null mid match.
  *   prepare(file)   one picture the player picked, pasted or dropped:
  *                   { type, size, bytes }. Checked (PNG, JPG or WebP, at most
- *                   20 MB, its bytes really an image), downscaled to at most
+ *                   5 MB, its bytes really an image), downscaled to at most
  *                   1600 px on its long side and recompressed to JPEG HERE,
  *                   then held under a token until it is sent. The page gets
  *                   the token and a small preview, never the bytes back.
@@ -22,8 +21,7 @@ const Links = require('../../shared/chat-links');
  *   send(report)    { kind, text, tokens, withReview }: the words scrubbed of
  *                   the Riot ID, any licence key and any email, the pictures
  *                   held, the version, Windows, the game, and the last
- *                   review's id and its match by its words (the words' first
- *                   line) only when the player ticked it, POSTed to
+ *                   review's id only when the player ticked it, POSTed to
  *                   /api/feedback with the account's own auth.
  *
  * Built with its effects passed in, so test-feedback.js drives it.
@@ -40,8 +38,6 @@ const Links = require('../../shared/chat-links');
  * @param deps.email()      the account's email, only to take it out of the words
  * @param deps.gameLabel()  the game's name as the page shows it
  * @param deps.signedIn()   whether a report would carry any auth at all (may be async)
- * @param deps.chatMatch(reviewId)  a reported chat's match: { reviewId, map, agent, mode, result, score, day, matchId } or null
- *                   (ask-coach.js reportMatch; matchId, Riot's, only for the server's name set lookup)
  */
 const ROUTE = '/api/feedback';
 const SEND_MS = 30000;
@@ -128,14 +124,9 @@ function createFeedback(deps) {
     if (tokens.length > F.MAX_IMAGES) return said(false, 'many');
     const pictures = tokens.map((t) => held.get(t)).filter(Boolean);
     if (pictures.length !== tokens.length) return said(false, 'image');
-    const words = F.scrubText(raw, { riotId: safe(d.riotId), email: safe(d.email) });
+    const text = F.scrubText(raw, { riotId: safe(d.riotId), email: safe(d.email) });
     let row = null;
     if (r.withReview === true) { try { row = d.lastReview ? d.lastReview() : null; } catch { row = null; } }
-    // ATTACH IT (the review of 9.2.2): the review's id means nothing off this
-    // PC, so its match goes by its words too (feedback.js aboutLine), at the
-    // head of the report's words when the whole fits the server's 4,000, and
-    // left out when it does not, the words never cut for it (textWithAbout).
-    const text = F.textWithAbout(words, row ? F.aboutLine(matchLabel(row)) : null);
     const body = {
       kind: r.kind,
       text,
@@ -163,70 +154,7 @@ function createFeedback(deps) {
     return said(false, error);
   }
 
-  /*
-   * A REPORTED ASK COACH CHAT (feedback.md, "A reported chat"): the Report
-   * control on a coach reply. { what, text, chatId, replyIds, reported,
-   * conversation: [{ role, text, replyId? }], reviewId }. The same path as a
-   * report: refused mid match or sealed, the player's account's own auth, the
-   * words and every message scrubbed (the stored Riot ID, the email, a key,
-   * any email, a Riot ID's shape), the match named by its map, agent, result,
-   * score and day (deps.chatMatch), never a player's name. Kind 'coaching'.
-   */
-  async function sendChat(report) {
-    if (busy()) return said(false, 'match');
-    const r = report && typeof report === 'object' ? report : {};
-    if (!F.CHAT_WHAT.includes(r.what)) return chatSaid('what');
-    const words = typeof r.text === 'string' ? r.text.trim() : '';
-    if (words.length > F.CHAT_WORDS_MAX) return chatSaid('long');
-    if (!Links.isChatId(r.chatId)) return said(false, 'invalid');
-    const who = { riotId: safe(d.riotId), email: safe(d.email) };
-    const replyIds = [...new Set((Array.isArray(r.replyIds) ? r.replyIds : []).filter(Links.isReplyId))].slice(-24);
-    const conversation = (Array.isArray(r.conversation) ? r.conversation : []).slice(-30).map((m) => ({
-      role: m && m.role === 'coach' ? 'coach' : 'user',
-      text: F.scrubChat(String((m && m.text) || ''), who).slice(0, 4000),
-      ...(m && Links.isReplyId(m.replyId) ? { replyId: m.replyId } : {}),
-    })).filter((m) => m.text.trim());
-    // The newest messages first, under the server's 40,000 characters a conversation.
-    let room = 36000;
-    for (let i = conversation.length - 1; i >= 0; i--) {
-      room -= conversation[i].text.length;
-      if (room < 0) { conversation.splice(0, i + 1); break; }
-    }
-    let match = null;
-    if (typeof r.reviewId === 'string' && r.reviewId) {
-      try { match = d.chatMatch ? d.chatMatch(r.reviewId) : null; } catch { match = null; }
-    }
-    const body = {
-      kind: 'coaching',
-      text: F.chatReportText(r.what, F.scrubChat(words, who)),
-      version: d.version,
-      os: safe(d.osLine) || null,
-      game: safe(d.game) || null,
-      reviewId: match && match.reviewId ? String(match.reviewId) : null,
-      images: [],
-      chat: { chatId: r.chatId, replyIds, what: r.what, reported: Links.isReplyId(r.reported) ? r.reported : null, conversation, match },
-    };
-    if (busy()) return said(false, 'match');
-    let res;
-    try {
-      res = await d.api.post(ROUTE, body, d.auth, SEND_MS);
-    } catch {
-      return said(false, 'unreachable');
-    }
-    if (res && res.ok && res.data && typeof res.data.id === 'string') {
-      log(`[feedback] an Ask Coach chat reported (${r.what}, ${replyIds.length} repl${replyIds.length === 1 ? 'y' : 'ies'})`);
-      return { ok: true, id: res.data.id, short: res.data.id.slice(0, 8), said: F.CHAT_SAID.sent };
-    }
-    const error = F.errorOfStatus(res && res.status);
-    log(`[feedback] an Ask Coach report refused (${res ? res.status : 'no answer'})`);
-    return said(false, error);
-  }
-
-  return { info, prepare, drop, send, sendChat, _held: held };
-}
-
-function chatSaid(error) {
-  return { ok: false, error, said: F.CHAT_SAID[error] || F.SAID.invalid };
+  return { info, prepare, drop, send, _held: held };
 }
 
 function said(ok, error) {
@@ -235,15 +163,6 @@ function said(ok, error) {
 
 function safe(fn) {
   try { return typeof fn === 'function' ? fn() : null; } catch { return null; }
-}
-
-/**
- * A library row's match in fields (chat-context.js labelOf, the words a
- * reported chat's match is named by), or null. Required here, not at the top:
- * it is read only when a report is sent with its review.
- */
-function matchLabel(row) {
-  try { return require('../../shared/chat-context').labelOf(row); } catch { return null; }
 }
 
 function toBuffer(b) {

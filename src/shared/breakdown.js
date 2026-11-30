@@ -37,8 +37,6 @@
 const { roleOf } = require('./agent-roles');
 const { letter } = require('./grade');
 const { countable } = require('./insights');
-const { savedOwnSide } = require('./valorant-verify');
-const Display = require('./display');
 
 const FLOOR = {
   winMatches: 3,      // a match win rate
@@ -338,22 +336,8 @@ function roundOf(card, review) {
   }
   return {
     n: card.n, side, result: card.result || null, died: !!card.died, planted: !!card.planted, verified, watched, spot,
-    riot: verified ? (card.riot ? todaysRiot(card.riot, !!card.died) : legacyRiot(facts, !!card.died)) : null,
+    riot: verified ? (card.riot || legacyRiot(facts, !!card.died)) : null,
   };
-}
-
-/*
- * A card's Riot facts by today's rule (the review truth audit, Nov 2026): a
- * review saved before took the player's own fall for the round's first kill
- * and death and put "not traded" over it, so the openings and the trades are
- * counted from its feed (valorant-verify.js savedOwnSide). A card whose feed
- * holds no such kill is the very card.
- */
-function todaysRiot(riot, died) {
-  const own = savedOwnSide(riot, died);
-  if (!own || (own.firstKill === !!riot.firstKill && own.firstDeath === !!riot.firstDeath
-    && own.traded === (typeof riot.traded === 'boolean' ? riot.traded : null) && own.kills === (typeof riot.kills === 'number' ? riot.kills : null))) return riot;
-  return { ...riot, firstKill: own.firstKill, firstDeath: own.firstDeath, traded: own.traded, kills: own.kills };
 }
 
 function valorantEntry(s) {
@@ -594,16 +578,18 @@ function lolRow(label, es, rest) {
  * reason the Valorant breakdown leaves Spike Rush out. Left out instead, a
  * player whose games are all ARAM or Swiftplay had no breakdown at all, so
  * each mode is its own, the most played first. A game with no mode recorded
- * is the Rift, since nothing says it was not; the practice tool, the tutorials
- * (TUTORIAL_MODULE_1 and on) and Teamfight Tactics are no games (display.js
- * LOL_NO_GAME, the recorder's own list). Each mode is named as every page
- * names it (display.js lolMode, 9.2.3), from one list.
+ * is the Rift, since nothing says it was not; the practice tool and the
+ * tutorial are no games.
  */
+const LOL_MODES = {
+  CLASSIC: "Summoner's Rift", ARAM: 'ARAM', CHERRY: 'Arena', SWIFTPLAY: 'Swiftplay', URF: 'URF', ARURF: 'ARURF',
+  ONEFORALL: 'One for All', NEXUSBLITZ: 'Nexus Blitz', ULTBOOK: 'Ultimate Spellbook', PRACTICETOOL: null, TUTORIAL: null,
+};
 function lolMode(mode) {
-  const m = String(mode || '').trim();
-  if (!m) return Display.LOL_MODES.CLASSIC;
-  if (Display.LOL_NO_GAME.test(m)) return null;
-  return Display.lolMode(m) || null;
+  const m = String(mode || '').trim().toUpperCase();
+  if (!m) return LOL_MODES.CLASSIC;
+  if (Object.prototype.hasOwnProperty.call(LOL_MODES, m)) return LOL_MODES[m];
+  return m.charAt(0) + m.slice(1).toLowerCase();
 }
 
 function lol(list, opts) {
@@ -612,7 +598,7 @@ function lol(list, opts) {
   const games = all.filter((e) => e.mode);
   const queues = queuesOf(games);
   const want = opts && typeof opts.queue === 'string' ? opts.queue : null;
-  const queue = queues.some((q) => q.label === want) ? want : queues[0] ? queues[0].label : Display.LOL_MODES.CLASSIC;
+  const queue = queues.some((q) => q.label === want) ? want : queues[0] ? queues[0].label : LOL_MODES.CLASSIC;
   const kept = games.filter((e) => e.mode === queue);
   const dims = [{ key: 'champion', label: 'By champion', one: 'champion', many: 'champions' }];
   const rows = { champion: rowsBy(kept, 'champion', lolRow) };

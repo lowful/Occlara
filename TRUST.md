@@ -17,7 +17,7 @@ While a match is in progress the window shows only a Recording screen with its p
 
 - **During a match**, compressed screenshots of your screen are sent to the Occlara server so the coach can follow the match ([`src/main/services/coaching-engine.js`](src/main/services/coaching-engine.js), [`src/main/services/api-client.js`](src/main/services/api-client.js)). The server does not save them. It asks its AI provider not to store or train on them.
 - **When a match ends**, the facts of the match and a few still frames from around each of your deaths are sent so the review can be written. Asking the coach about a moment sends that moment's frame.
-- **Your recordings stay on your PC, and so do your clips but for a duo's**, in your Occlara folder. Clips leave the PC only for a duo you joined, only while the Duos page's upload switch is on, to Occlara's private storage, and are deleted 30 days after the match. A screenshot is only sent with a problem report if you choose to attach it.
+- **Your recordings and clips stay on your PC**, in your Occlara folder. The video is never uploaded. A screenshot is only sent with a problem report if you choose to attach it.
 
 The app talks to these hosts only:
 
@@ -25,8 +25,8 @@ The app talks to these hosts only:
 | --- | --- |
 | `ghostcoach-production.up.railway.app` | the Occlara server: coaching, reviews, your account and licence |
 | `occlara.app` | the website: sign in, plans, What's new |
+| `valorant-api.com` | public Valorant data: maps, agents, icons |
 | `discord.gg` | the community invite, only when you press it |
-| `bykkowdkqhfkiekoekta.supabase.co` | Occlara's private storage: duo clips only, at addresses the server signs |
 
 Updates come from the `lowful/GhostCoach-releases` releases ([`src/main/updater.js`](src/main/updater.js)).
 

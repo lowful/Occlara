@@ -40,10 +40,9 @@ const RULES = Object.freeze({
   liveAgent:      bool,
   liveScore:      bool,
   liveRound:      bool,
-  // The live rating (off by default; Settings turns it on, with no warning
-  // or confirm since 28 Nov 2026) and its stream widget. The widget's token
-  // and port, and whether its one question was answered (liveRatingAsked),
-  // are main's alone and never a page's to write.
+  // The live rating (off by default; Settings turns it on after its warning
+  // and a confirm) and its stream widget. The widget's token and port are
+  // main's alone and never a page's to write.
   liveRating:       bool,
   liveRatingStream: bool,
   ailogHintSeen:  (v) => Number.isInteger(v) && v >= 0 && v <= 1000,
