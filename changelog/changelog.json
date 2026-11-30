@@ -1,5 +1,17 @@
 [
   {
+    "version": "9.2.5",
+    "date": "2026-11-29",
+    "title": "Connect grades your last 3 matches",
+    "summary": "Connecting your Riot ID now grades your three most recent matches instead of ten.",
+    "items": [
+      {
+        "kind": "improved",
+        "text": "Connecting your Riot ID grades your three most recent Competitive, Unrated, Swiftplay or Premier matches from Riot's record, so it finishes sooner. It still uses none of your games, and matches you recorded are still checked against Riot's record."
+      }
+    ]
+  },
+  {
     "version": "9.2.4",
     "date": "2026-11-29",
     "title": "Your free games are yours again",

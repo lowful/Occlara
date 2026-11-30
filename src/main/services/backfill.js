@@ -6,7 +6,8 @@
  *
  * A new player's library was empty until they had recorded two matches, and
  * the patterns and the grade's own role baseline with it. Riot keeps a record
- * of every match they have played, so Connect now grades the last ten in the
+ * of every match they have played, so Connect now grades the three most recent
+ * (NEW_MATCHES, the owner, 30 Nov 2026, ten until then) in the
  * queues the grade is built for, oldest first, each against the matches before
  * it, and the next match they record is graded against their own baseline from
  * the start.
@@ -49,7 +50,13 @@ const { newId } = require('./review-store');
 const riotReview = require('../../shared/riot-review');
 const valorantReview = require('../../shared/valorant-review');
 
+// How many of the listed matches a run looks at, newest first.
 const MAX_MATCHES = 10;
+// And how many of those, the newest, it may file as new reviews from Riot's
+// record alone (30 Nov 2026, the owner; ten until then). Past them only a
+// match the player recorded is checked, never one filed new, so a second
+// Connect does not go further back either.
+const NEW_MATCHES = 3;
 const GAP_MS = 3000;
 const RETRY_MS = [30000, 60000];
 const WAIT_MS = 5000;
@@ -998,7 +1005,9 @@ class Backfill {
       if (graded && ok) stamped++;
       else if (graded) stampFailed++;
     }
-    const steps = planned.filter((s) => queueOk(s.row.mode)).slice(0, MAX_MATCHES);
+    const cut = planned.filter((s) => queueOk(s.row.mode)).slice(0, MAX_MATCHES);
+    const newest = new Set(cut.slice(0, d.newMatches || NEW_MATCHES).map((s) => s.row.matchId));
+    const steps = run.late ? cut : cut.filter((s) => newest.has(s.row.matchId) || (s.action !== 'new' && s.action !== 'deleted'));
     // A late link says what it checked, a full run what it graded.
     const closing = (stopped) => (run.late ? lateSummary(this.status, stopped) : summary(this.status, stopped));
     const doing = run.late ? (n) => `Checking ${plural(n, 'match', 'matches')} against Riot's record.`
@@ -1069,8 +1078,9 @@ class Backfill {
           continue;
         }
         // No recording claims it after all, on Riot's own start and length: a
-        // match nobody recorded, which a late link never files.
-        if (run.late && now.action === 'new') {
+        // match nobody recorded, which a late link never files, nor a run one
+        // past the newest three.
+        if ((run.late || !newest.has(step.row.matchId)) && now.action === 'new') {
           if (item) item.status = 'skipped';
           this.update(run, { done: this.status.done + 1, skipped: this.status.skipped + 1 });
           continue;
@@ -1196,4 +1206,4 @@ class Backfill {
 }
 
 module.exports = { Backfill, plan, windowOf, spansOf, claimsOf, claimOf, sameLine, queueOk, passing, summary, lateSummary,
-  lateWanted, MAX_MATCHES, GAP_MS, RETRY_MS, QUEUES, SETTLE_MS, LATE_EVERY_MS, LATE_RECENT_MS, LATE_AGAIN_MS };
+  lateWanted, MAX_MATCHES, NEW_MATCHES, GAP_MS, RETRY_MS, QUEUES, SETTLE_MS, LATE_EVERY_MS, LATE_RECENT_MS, LATE_AGAIN_MS };

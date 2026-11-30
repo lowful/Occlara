@@ -48,7 +48,7 @@ const MAX_REVIEWS = 300;          // about a season of daily play
 const ID_RE = /^[a-z]+-\d{10,}-[a-z0-9]{4,}$/;
 const FRAME_RE = /^[a-z0-9-]{1,40}\.jpg$/;
 // THE MATCHES THE PLAYER DELETED, KEPT ACROSS LAUNCHES (9.2.3, entomb): the
-// newest this many, each for a year. Connect grades the last ten matches
+// newest this many, each for a year. Connect looks at the last ten matches
 // HenrikDev stores for the account whatever their age, so a short life (90
 // days was proposed) would let a match deleted by a player who plays rarely
 // come back; the count bounds the file for one who deletes a lot.
