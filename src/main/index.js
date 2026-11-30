@@ -1133,8 +1133,9 @@ function reviewGone(id, game) {
 // backfill.js says what it does and why. This is only what it is wired to.
 const backfill = new Backfill({
   get: (p, timeoutMs) => api.get(p, authed, timeoutMs),
-  // A review from Riot's record alone counts as a game (8.7): refused, it is
-  // saved locked, and the cap's notice waits for the window to be free.
+  // A review from Riot's record alone is no game (the server grants it and
+  // counts nothing, 29 Nov 2026). Were it ever refused again, the cap's
+  // notice waits for the window to be free.
   claim: async (c) => {
     const got = await account.claim(c);
     if (got && got.granted === false) capNoticeSoon();

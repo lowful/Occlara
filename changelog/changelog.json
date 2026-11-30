@@ -1,5 +1,25 @@
 [
   {
+    "version": "9.2.4",
+    "date": "2026-11-29",
+    "title": "Your free games are yours again",
+    "summary": "Connecting your Riot ID no longer uses any of your games, and every game it used has been given back.",
+    "items": [
+      {
+        "kind": "fixed",
+        "text": "Matches graded from Riot's record when you connect your Riot ID no longer count as games, on any plan. Only a match Occlara records or a recording you import uses one."
+      },
+      {
+        "kind": "fixed",
+        "text": "Every game a Connect used before has been given back to the account it came from, on Free, Pro and Max."
+      },
+      {
+        "kind": "fixed",
+        "text": "Past matches that were saved locked because a Connect ran out of games now open in full."
+      }
+    ]
+  },
+  {
     "version": "9.2.3",
     "date": "2026-11-29",
     "title": "Fairer reviews, a quieter app and many fixes",

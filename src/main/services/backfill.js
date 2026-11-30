@@ -1117,11 +1117,12 @@ class Backfill {
       if (now.action === 'new' && d.evicts) {
         try { evicted = d.evicts(built.review) || []; } catch (e) { d.log('[backfill] could not read what a save pushes out', e && e.message); }
       }
-      // A REVIEW FROM RIOT'S RECORD ALONE COUNTS AS A GAME (8.7): claimed by
-      // its Riot match id before it is saved, and saved locked when the
-      // account has none left (the review page then shows Riot's numbers
-      // and the upgrade card). Anything but the server's own no is granted
-      // (account-service.js claim), and an upgrade of a recording is the
+      // A REVIEW FROM RIOT'S RECORD ALONE IS NO GAME (29 Nov 2026, the owner):
+      // the server grants the claim and counts nothing (usage.js 'riot'). Until
+      // then each one used a game and, past the last, was saved locked, so a
+      // free player who connected first had none left before recording a
+      // match. Asked still, so the server alone decides it; review-store.js
+      // opens the ones already locked. An upgrade of a recording is the
       // recording's game, counted as it was read.
       if (now.action === 'new' && d.claim && built.review.matchId) {
         let got = null;
@@ -1132,7 +1133,6 @@ class Backfill {
         // taken back (takeBack: the Riot ID was someone else's).
         if (got && got.granted !== false && !got.skipped && Array.isArray(run.claimed)) run.claimed.push(clientMatchId);
         if (run.cancelled) return;
-        if (got && got.granted === false) built.review.locked = true;
       }
       // A review that never reached the library is not graded, and gets no
       // baseline row: the library and the baseline would disagree about it.

@@ -281,6 +281,7 @@ function metaOf(id, game, review, at) {
 function listed(row) {
   if (!row) return row;
   let out = row;
+  if (out.source === 'riot' && out.locked) { const { locked: _l, ...open } = out; out = open; }
   if (out.source === 'riot' && out.topMistake) out = { ...out, topMistake: null };
   else {
     const top = out.topMistake ? todaysTitle(null, out.topMistake) : null;
@@ -590,6 +591,11 @@ class ReviewStore {
     if (!ID_RE.test(String(id || '')) || retiredId(id)) return null;
     const e = readJson(path.join(this.root, `${id}.json`), null);
     if (!e || !e.review || isRetired(e.game) || isRetired(e.review.kind)) return null;
+    // NO GAME, SO NO LOCK (9.2.4): a match graded from Riot's record alone
+    // used a game until 29 Nov 2026, and past the last one was saved locked,
+    // its grade kept under it. It counts as none now, so it reads open, here
+    // and in its row (listed).
+    if (e.review.source === 'riot' && e.review.locked === true) delete e.review.locked;
     return e;
   }
 
