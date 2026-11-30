@@ -15,9 +15,10 @@
  *       vsLast:    { delta, score, letter, at, provisional } | null,
  *       vsAverage: { delta, average, matches, of, left, provisional } | null,
  *       best: { grade: { over, matches } | null,
- *               firstLetter: { letter, over, matches } | null,
+ *               firstLetter: { letter, floor, over, matches } | null,
  *               categories: [{ key, label, score, previous, over, matches }] },
- *       run: { count, floor: 'B' } | null,
+ *       run: { count, from: 70 } | null,   (one score, no letters: the run is
+ *            "at 70 or better", never "at B or better", 9.1 item 16)
  *       cleared: [{ key, title, streak, before }],
  *       focus: { text, key, title, before, now, outcome, last } | null,
  *       lines: [{ kind, tone, text }] }
@@ -34,13 +35,21 @@
  * A PROVISIONAL GRADE IS NO RECORD. One graded without Riot's record, or with
  * a category missing, can land ten points from the same match graded whole
  * (grade.js), so it never makes a best or a run, and a run stops at one. Its
- * delta on the last match is still given, and says it is provisional.
+ * delta on the last match is still given, and says it is provisional. Nor is
+ * one that left rounds unjudged a best, the grade or that category (9.2.3,
+ * grade.js unjudgedLine): after a teammate left, a match that gave back four
+ * real leads was "Best Decisions in your last 4 matches: 92." and, 10 points
+ * up for it, "Best grade in your last 4 graded matches." It can be in a run,
+ * which says only the numbers shown.
  *
  * CLEARED AND THE FOCUS COUNT RECORDED MATCHES ONLY, by the stable keys
  * patterns.js counts (insights.countable): a match graded from Riot's record
  * alone has no list to count. An entry the coach's look judged and a `cause:`
  * key are skipped, because what they mean moves with the prompt variant
- * (patterns.js, "A CAUSE'S TREND IS ONE PROMPT'S").
+ * (patterns.js, "A CAUSE'S TREND IS ONE PROMPT'S"). So is a saved spot that is
+ * an area, "Dying at Mid" (9.2.3, insights.areaSpot): no match counts one now,
+ * so the next one without it was no better for it. Nor is the match that lists
+ * one a match without a spot (couldCount).
  *
  * THE FOCUS IS CHECKED BY COUNT, NOT BY ITS WORDS. The model's FOCUS line is
  * free text and cannot be counted, so the check is on the previous recorded
@@ -61,8 +70,10 @@
  */
 
 const { WINDOW, MIN_MATCHES } = require('./patterns');
-const { countable } = require('./insights');
+const { countable, repeatTitle, areaSpot } = require('./insights');
+const { leadUnjudged } = require('./uneven');
 const grade = require('./grade');
+const { inSentence } = require('./display');
 
 /** Graded matches a best needs before it. */
 const BEST_FLOOR = 3;
@@ -74,6 +85,12 @@ const STREAK_MIN = 2;
 /** The letters a first is worth a line for, best first. */
 const FIRSTS = ['S', 'A'];
 const ORDER = ['S', 'A', 'B', 'C', 'D'];
+/*
+ * ONE SCORE, NO LETTERS (9.1, the owner's item 16): a letter is never shown.
+ * A first S or A and a run of B or better are said by the number each band
+ * starts at (grade.js letter()): "First 80 or better", "at 70 or better".
+ */
+const FLOOR = { S: 90, A: 80, B: 70, C: 60, D: 0 };
 /** The most cleared habits one match lists. */
 const MAX_CLEARED = 3;
 
@@ -86,7 +103,11 @@ function gradeOf(s) {
   const g = s && s.review && s.review.grade;
   const score = g ? num(g.score) : null;
   if (score === null) return null;
-  const letter = typeof g.letter === 'string' && ORDER.includes(g.letter) ? g.letter : grade.letter(score);
+  // The band its SCORE falls in, never a letter the review saved (9.1, one
+  // score, no letters): a first and a run are said by their numbers ("First
+  // 80 or better", "at 70 or better"), so an 84 that kept an older B is an
+  // 80 or better like any other 84, as it is coloured (grade-view.js gradeTone).
+  const letter = grade.letter(score);
   return { id: s.id, at: num(s.at), score, letter, provisional: !!g.provisional,
     categories: Array.isArray(g.categories) ? g.categories : [] };
 }
@@ -105,14 +126,49 @@ const isRecorded = (s) => !!(s && s.review && s.review.source !== 'riot');
 const RIOT_KEYS = new Set(['first-death', 'lost-advantage', 'untraded', 'low-headshots']);
 const riotReached = (review) => !!(review && (review.verified === true
   || (Array.isArray(review.rounds) && review.rounds.some((r) => r && r.verified === true))));
-const couldCount = (review, key) => !RIOT_KEYS.has(key) || riotReached(review);
+/*
+ * A RECORDING TOO SHORT TO COUNT ANYTHING IS NO MATCH "WITHOUT" A MISTAKE
+ * (9.1, the owner's Home): insights.js counts nothing under three rounds, and
+ * two Haven recordings stopped after two rounds each, no grade and no list,
+ * made Home say "5 recorded matches in a row without Dying in the first 30
+ * seconds" over three real matches. A review whose rounds are fewer than
+ * that could count no key, and a streak passes over it (clearedOf), as it
+ * passes over a match graded from Riot's record alone. A review with no
+ * rounds field at all says nothing either way and counts as before.
+ */
+const LIST_FLOOR = 3;
+const listsCounted = (review) => !review || !Array.isArray(review.rounds)
+  || review.rounds.filter((r) => r && typeof r === 'object').length >= LIST_FLOOR;
+/*
+ * A LEAD THE RECORD CANNOT COUNT IS NO MATCH "WITHOUT" GIVING ONE BACK (9.2.3,
+ * the second review of the branch). In a round a side may have been short of
+ * five in, a death that may have been with the team ahead is in no list
+ * (uneven.js gaveBack null), so a match that holds one could not count an
+ * advantage given back: after a match with 4, one that gave back four real
+ * ones after a teammate left read "Gave back the advantage, last match's top
+ * mistake: none this match, from 4.", and the next "2 recorded matches in a
+ * row without gave back the advantage.", under a grade that says those rounds
+ * were not judged. What it counted is a floor, so the focus compares neither.
+ */
+/*
+ * NOR IS A MATCH THAT LISTS AN AREA AS ITS SPOT ONE WITHOUT A SPOT (9.2.3, the
+ * reviewers of the branch). A list holds one 'same-spot' entry, so "Dying at
+ * Mid" (insights.areaSpot) may stand where a real spot below it would: two such
+ * matches, after a clear one and over three of "Dying at B Main", read "3
+ * recorded matches in a row without dying at the same spot." It could not count
+ * the key, as patterns.js comparable leaves it out of the trend: it ends a
+ * streak, is in neither of Practice's windows and is compared by no focus.
+ */
+const couldCount = (review, key) => listsCounted(review) && (!RIOT_KEYS.has(key) || riotReached(review))
+  && !(key === 'lost-advantage' && leadUnjudged(review))
+  && !(key === 'same-spot' && countable(review).mistakes.some(areaSpot));
 const isValorant = (s) => !!(s && s.review && (s.review.kind === 'valorant' || s.game === 'valorant'));
 
 /** The counted, unjudged mistakes of one review, by key: { key: { title, count } }. */
 function counted(review) {
   const out = new Map();
   for (const e of countable(review).mistakes) {
-    if (!e || typeof e.key !== 'string' || !e.key || e.judged || e.key.startsWith('cause:')) continue;
+    if (!e || typeof e.key !== 'string' || !e.key || e.judged || e.key.startsWith('cause:') || areaSpot(e)) continue;
     if (out.has(e.key)) continue;
     const count = num(e.count) !== null ? e.count : Array.isArray(e.rounds) ? e.rounds.length : null;
     out.set(e.key, { key: e.key, title: e.title || e.key, count });
@@ -127,19 +183,23 @@ function deltaLine(kind, delta, where, provisional) {
   return { kind, tone: 'even', text: `Level with ${where}.${tail}` };
 }
 
+/** Whether a category left rounds unjudged (grade.js unjudgedLine): its number is no record. */
+const leftUnjudged = (c) => !!(c && Array.isArray(c.evidence) && c.evidence.some(grade.isUnjudged));
+
 function bestOf(me, before) {
   const out = { grade: null, firstLetter: null, categories: [] };
   if (!me || me.provisional || before.length < BEST_FLOOR) return out;
   const over = before.length;
-  if (before.every((g) => me.score > g.score)) out.grade = { over, matches: over + 1 };
+  const whole = !me.categories.some(leftUnjudged);
+  if (whole && before.every((g) => me.score > g.score)) out.grade = { over, matches: over + 1 };
   // A first S, or a first A with neither an A nor an S before it in the window.
-  if (FIRSTS.includes(me.letter)
+  if (whole && FIRSTS.includes(me.letter)
     && before.every((g) => ORDER.indexOf(g.letter) > ORDER.indexOf(me.letter))) {
-    out.firstLetter = { letter: me.letter, over, matches: over + 1 };
+    out.firstLetter = { letter: me.letter, floor: FLOOR[me.letter], over, matches: over + 1 };
   }
   for (const c of me.categories) {
     const score = shown(c && c.score);
-    if (score === null || !c.key) continue;
+    if (score === null || !c.key || leftUnjudged(c)) continue;
     const prior = before.map((g) => (g.categories.find((x) => x && x.key === c.key) || {}).score)
       .map(shown).filter((v) => v !== null);
     if (prior.length < BEST_FLOOR) continue;
@@ -159,7 +219,9 @@ function runOf(graded, at) {
     if (g.provisional || !RUN_LETTERS.has(g.letter)) break;
     count++;
   }
-  return count >= STREAK_MIN ? { count, floor: RUN_FLOOR } : null;
+  // The run's floor as a number only: a letter here reached the Patterns key
+  // as "3 in a row at B or better" (9.1, one score, no letters).
+  return count >= STREAK_MIN ? { count, from: FLOOR[RUN_FLOOR] } : null;
 }
 
 /**
@@ -168,10 +230,19 @@ function runOf(graded, at) {
  * one of the streak, which ends at this match. Over WINDOW recorded matches.
  */
 function clearedOf(recorded, at) {
-  const reviews = recorded.slice(at, at + WINDOW).map((s) => s.review);
+  // A recording that counted nothing clears nothing, and a streak passes over one (listsCounted).
+  if (!recorded[at] || !listsCounted(recorded[at].review)) return [];
+  const reviews = recorded.slice(at).map((s) => s.review).filter(listsCounted).slice(0, WINDOW);
   const span = reviews.map(counted);
   const keys = new Map();
-  for (const m of span.slice(1)) for (const e of m.values()) if (!keys.has(e.key)) keys.set(e.key, e.title);
+  // A streak is without the KEY, so a key named from one match ("Reyna kept
+  // winning", "Dying at B Main") goes by its general title, as a count across
+  // matches does (insights.repeatTitle): the owner's library said "3 without
+  // Reyna kept winning" of a key that had counted five different agents (9.1).
+  const general = (key, title) => {
+    try { return repeatTitle(key, 'mistakes', { title }, new Set(['a', 'b'])).title || title; } catch { return title; }
+  };
+  for (const m of span.slice(1)) for (const e of m.values()) if (!keys.has(e.key)) keys.set(e.key, general(e.key, e.title));
   const out = [];
   for (const [key, title] of keys) {
     // A match that could not have counted the key ends the streak (RIOT_KEYS).
@@ -188,8 +259,12 @@ function clearedOf(recorded, at) {
 /** Last recorded match's top counted mistake, and how many times it came back. */
 function focusOf(me, prev) {
   if (!me || !prev || !me.review.verified || !prev.review.verified) return null;
+  // A recording too short to count a list has no "now" for the mistake (listsCounted).
+  if (!listsCounted(me.review) || !listsCounted(prev.review)) return null;
   const top = [...counted(prev.review).values()].find((e) => num(e.count) !== null && e.count > 0);
   if (!top) return null;
+  // Neither count is whole where a match could not count the mistake (couldCount).
+  if (!couldCount(me.review, top.key) || !couldCount(prev.review, top.key)) return null;
   const mine = counted(me.review).get(top.key);
   const now = mine && num(mine.count) !== null ? mine.count : 0;
   const before = top.count;
@@ -204,11 +279,11 @@ function linesOf(p) {
   const lines = [];
   const b = p.best;
   if (b.firstLetter) {
-    lines.push({ kind: 'first', tone: 'good', text: `First ${b.firstLetter.letter} in your last ${b.firstLetter.matches} graded matches.` });
+    lines.push({ kind: 'first', tone: 'good', text: `First ${b.firstLetter.floor} or better in your last ${b.firstLetter.matches} graded matches.` });
   } else if (b.grade) {
     lines.push({ kind: 'best', tone: 'good', text: `Best grade in your last ${b.grade.matches} graded matches.` });
   }
-  if (p.run) lines.push({ kind: 'run', tone: 'good', text: `${p.run.count} matches in a row at ${p.run.floor} or better.` });
+  if (p.run) lines.push({ kind: 'run', tone: 'good', text: `${p.run.count} matches in a row at ${p.run.from} or better.` });
   if (p.vsLast) lines.push(deltaLine('last', p.vsLast.delta, 'your last match', p.vsLast.provisional));
   if (p.vsAverage) {
     const a = p.vsAverage;
@@ -221,7 +296,7 @@ function linesOf(p) {
     lines.push({ kind: 'category', tone: 'good', text: `Best ${c.label} in your last ${c.matches} matches: ${c.score}.` });
   }
   for (const c of p.cleared) {
-    lines.push({ kind: 'cleared', tone: 'good', text: `${plural(c.streak, 'recorded match', 'recorded matches')} in a row without ${c.title}.` });
+    lines.push({ kind: 'cleared', tone: 'good', text: `${plural(c.streak, 'recorded match', 'recorded matches')} in a row without ${inSentence(c.title)}.` });
   }
   if (p.focus) {
     const f = p.focus;
@@ -284,7 +359,9 @@ function matchProgress(saved, id) {
     const recorded = all.filter(isRecorded);
     const rAt = recorded.indexOf(s);
     out.cleared = clearedOf(recorded, rAt);
-    const prev = recorded[rAt + 1] || null;
+    // The recorded match before it that counted its lists: a recording stopped
+    // after two rounds has no top mistake to follow (listsCounted).
+    const prev = recorded.slice(rAt + 1).find((x) => listsCounted(x.review)) || null;
     out.focus = focusOf(s, prev);
     // "Last match's" only when it was the match just before; a match graded
     // from Riot's record alone in between makes it the last RECORDED one.
@@ -311,7 +388,7 @@ function libraryProgress(saved) {
   const newerOf = (i, keep) => { for (let j = i - 1; j >= 0; j--) if (keep(j)) return each[j]; return null; };
   each.forEach((p, i) => {
     const out = [];
-    if (p.best.firstLetter) out.push({ kind: 'first', text: `First ${p.best.firstLetter.letter}` });
+    if (p.best.firstLetter) out.push({ kind: 'first', text: `First ${p.best.firstLetter.floor}+` });
     else if (p.best.grade) out.push({ kind: 'best', text: `Best in ${p.best.grade.matches}` });
     const nextGraded = newerOf(i, (j) => each[j].score !== null);
     if (p.run && !(nextGraded && nextGraded.run && nextGraded.run.count === p.run.count + 1)) {
@@ -319,7 +396,7 @@ function libraryProgress(saved) {
     }
     const nextRecorded = newerOf(i, (j) => isRecorded(all[j]));
     const c = p.cleared.find((x) => !(nextRecorded && nextRecorded.cleared.some((y) => y.key === x.key && y.streak === x.streak + 1)));
-    if (c) out.push({ kind: 'cleared', text: `${c.streak} without ${c.title}` });
+    if (c) out.push({ kind: 'cleared', text: `${c.streak} without ${inSentence(c.title)}` });
     if (out.length) marks[p.id] = out;
   });
   const newest = each[0] || null;
@@ -328,4 +405,4 @@ function libraryProgress(saved) {
 
 // couldCount is read by practice.js too (the Practice page's "Is it working?"),
 // so a match that could not count a Riot only key is never counted as clean there.
-module.exports = { matchProgress, libraryProgress, couldCount, RUN_LETTERS, BEST_FLOOR, STREAK_MIN };
+module.exports = { matchProgress, libraryProgress, couldCount, RUN_LETTERS, BEST_FLOOR, STREAK_MIN, FLOOR };

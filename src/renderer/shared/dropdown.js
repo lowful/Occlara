@@ -36,6 +36,8 @@
   // over --t-fast, and the list is hidden once that is over.
   const CLOSING_CLASS = 'dd-closing';
   let openInstance = null;   // only one list open at a time, app-wide
+  // Each dropdown of a page names its list and its options by ids of its own.
+  let seq = 0;
 
   const reducedMotion = () => {
     try { return !!(root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch { return false; }
@@ -62,6 +64,7 @@
 
     mount.classList.add('dd');
     mount.replaceChildren();
+    const uid = `dd-${++seq}`;
 
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -69,6 +72,7 @@
     btn.setAttribute('role', 'combobox');
     btn.setAttribute('aria-expanded', 'false');
     btn.setAttribute('aria-haspopup', 'listbox');
+    btn.setAttribute('aria-controls', `${uid}-list`);
     if (o.label) btn.setAttribute('aria-label', o.label);
 
     const text = document.createElement('span');
@@ -90,6 +94,7 @@
 
     const list = document.createElement('div');
     list.className = 'dd-list';
+    list.id = `${uid}-list`;
     list.setAttribute('role', 'listbox');
     list.hidden = true;
 
@@ -110,6 +115,7 @@
       options.forEach((opt, i) => {
         const row = document.createElement('div');
         row.className = 'dd-opt';
+        row.id = `${uid}-opt-${i}`;
         row.setAttribute('role', 'option');
         row.setAttribute('data-value', opt.value);
         row.setAttribute('aria-selected', String(opt.value === value));
@@ -133,6 +139,7 @@
         row.addEventListener('mouseenter', () => highlight(i));
         list.appendChild(row);
       });
+      sayHighlight();
     }
 
     function highlight(i) {
@@ -140,6 +147,20 @@
       const rows = list.children;
       for (let n = 0; n < rows.length; n++) rows[n].classList.toggle('dd-hi', n === i);
       if (rows[i]) rows[i].scrollIntoView({ block: 'nearest' });
+      sayHighlight();
+    }
+
+    /*
+     * THE SCREEN READER HEARS THE HIGHLIGHT (after 9.2.2). Focus stays on the
+     * button while the arrows, Home, End and a typed letter move the
+     * highlight, so the option it is on is named by aria-activedescendant (and
+     * the list by aria-controls): before, arrowing through the Clips filters
+     * or Ask Coach's chip announced nothing. With no list open, none is named.
+     */
+    function sayHighlight() {
+      const row = isOpen ? list.children[highlighted] : null;
+      if (row && row.id) btn.setAttribute('aria-activedescendant', row.id);
+      else btn.removeAttribute('aria-activedescendant');
     }
 
     /**
@@ -220,6 +241,7 @@
       window.removeEventListener('resize', place);
       mount.classList.remove(OPEN_CLASS);
       btn.setAttribute('aria-expanded', 'false');
+      sayHighlight();
       if (openInstance === api) openInstance = null;
       // Closed now for the keyboard, the screen reader and the next click; on
       // screen a moment longer, fading, and taking no clicks (dropdown.css).

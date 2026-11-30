@@ -38,8 +38,11 @@
  */
 
 const DATA = require('./valorant-data.generated.json');
+// A League game's map and mode by their names (9.2.3).
+const Display = require('./display');
 const { secondPistol } = require('./breakdown');
-const { killFeedOf } = require('./valorant-verify');
+const { killFeedOf, savedOwnSide } = require('./valorant-verify');
+const unevenness = require('./uneven');
 
 // A match recording was stopped in the middle of may still be being played
 // for this long: one stopped in round 2 can run another hour with overtime.
@@ -303,6 +306,8 @@ function feedOf(feed) {
     ka: typeof k.ka === 'string' ? k.ka : null,
     va: typeof k.va === 'string' ? k.va : null,
     w: typeof k.w === 'string' ? k.w : null,
+    // Where each end stood, as the link kept it (the context audit): callouts and a word only, no key where none.
+    ...['at', 'fr', 'me', 'mn'].reduce((o, key) => (typeof k[key] === 'string' && k[key] ? { ...o, [key]: k[key] } : o), {}),
   }));
 }
 
@@ -403,6 +408,17 @@ function cardOf(c, review, pistols) {
       source: f.source === 'screen' ? 'screen' : 'riot',
     };
   }
+  // Dead to their own hand or a teammate's (the review truth audit, Nov 2026):
+  // no killer to name and none to trade, the card's deathBy or its feed's own
+  // entry, so a review saved before, which named the player's own agent, is
+  // never told as killed by it.
+  const ownEnd = r && Array.isArray(r.feed) ? r.feed.find((k) => k && k.on === 'me') : null;
+  const ownBy = r && (r.deathBy === 'self' || r.deathBy === 'mate') ? r.deathBy
+    : ownEnd && ownEnd.by === 'me' ? 'self' : ownEnd && ownEnd.by === 'mate' ? 'mate' : null;
+  const ownSide = !!ownBy;
+  // And an old server's counts over such a death (a fall taken for a kill and
+  // the round's first), recounted from the feed (valorant-verify.js savedOwnSide).
+  const counts = r ? savedOwnSide(r, c.died) : null;
   const digits = f && f.cause !== 'unclear' ? lookDigits(`${f.what || ''} ${f.better || ''}`) : [];
   return {
     n: c.n,
@@ -415,12 +431,15 @@ function cardOf(c, review, pistols) {
     planted: !!c.planted,
     riot: r ? {
       sec: fin(r.sec) ? r.sec : null,
-      killer: r.killer || null,
+      killer: ownSide ? null : (r.killer || null),
+      // Which, for the killer gates (record-claims.js killerKnown): a death no enemy made, not an unknown killer.
+      ...(ownSide ? { deathBy: ownBy } : {}),
+      ...(ownSide && r.deathSpike === true ? { deathSpike: true } : {}),
       weapon: r.weapon || null,
-      firstDeath: !!r.firstDeath,
-      firstKill: !!r.firstKill,
-      kills: fin(r.kills) ? r.kills : null,
-      traded: typeof r.traded === 'boolean' ? r.traded : null,
+      firstDeath: counts.firstDeath,
+      firstKill: counts.firstKill,
+      kills: fin(counts.kills) ? counts.kills : null,
+      traded: !ownSide && typeof r.traded === 'boolean' ? r.traded : null,
       trades: fin(r.trades) ? r.trades : null,
       alive: r.alive && fin(r.alive.mates) ? { mates: r.alive.mates, enemies: r.alive.enemies } : null,
       clutch: r.clutch && fin(r.clutch.vs) ? { vs: r.clutch.vs, won: typeof r.clutch.won === 'boolean' ? r.clutch.won : null } : null,
@@ -438,6 +457,12 @@ function cardOf(c, review, pistols) {
       ...(r.mate === 'close' || r.mate === 'far' ? { mate: r.mate } : {}),
       ...(Array.isArray(r.casts) && r.casts.length ? { casts: r.casts.filter((x) => x && fin(x.n)).map((x) => ({ name: x.name || null, key: x.key || null, n: x.n })) } : {}),
       ...(r.afk === true || r.inSpawn === true ? { afk: true } : {}),
+      // How the round ended, Riot's word (the context audit), only where the card has it.
+      ...(typeof r.end === 'string' && r.end ? { end: r.end } : {}),
+      // A side short of five in the round, or not ruled out (9.2.3,
+      // riot-rounds.js unevenRounds), and which, only where the card has it:
+      // the server's prompt gives no standing of it (chat-prompt.js cardOf).
+      ...unevenness.carried(r),
     } : null,
     derived: derivedOf(c),
     screen: spot || ult || digits.length ? { spot, ult: ult ? 'ready' : null, lookDigits: digits } : null,
@@ -469,7 +494,7 @@ function rowOf(rows, label) {
     label: r.label, matches: fin(r.matches) ? r.matches : null,
     won: r.record ? r.record.won : null, lost: r.record ? r.record.lost : null, known: r.record ? r.record.known : null,
     winRate: r.winRate && fin(r.winRate.pct) ? r.winRate.pct : null,
-    grade: r.grade && fin(r.grade.avg) ? r.grade.avg : null, letter: r.grade ? r.grade.letter : null,
+    grade: r.grade && fin(r.grade.avg) ? r.grade.avg : null,
     kd: v(s.kd), acs: v(s.acs), adr: v(s.adr), hs: v(s.hs),
   };
 }
@@ -528,7 +553,7 @@ function valorantMatch(review) {
       hs: fin(sl.headshotPct) ? sl.headshotPct : null, mvp: sl.mvp || null } : null,
     against: (Array.isArray(review.against) ? review.against : []).map((a) => ({ label: a.label, value: a.value, baseline: a.baseline, games: a.games })),
     grade: review.grade && fin(review.grade.score) ? {
-      score: review.grade.score, letter: review.grade.letter, provisional: !!review.grade.provisional,
+      score: review.grade.score, provisional: !!review.grade.provisional,
       categories: (review.grade.categories || []).map((c) => ({ key: c.key, label: c.label, score: c.score, evidence: Array.isArray(c.evidence) ? c.evidence : [] })),
     } : null,
     lists: {
@@ -546,10 +571,38 @@ function valorantMatch(review) {
   };
 }
 
+/**
+ * A LEAGUE GAME BY ITS NAMES (9.2.3). The review keeps the API's ids ('Map11',
+ * 'CLASSIC'), and shown and sent as they came the page asked for the player
+ * "Go through my Map11 Ahri match with me", and the model, told to name the
+ * mode, called the game CLASSIC. What the player reads and the server is told
+ * are their names (display.js lolMap, lolMode), in both shapes; a map that
+ * only says the mode again is left out, as the library's rows leave it
+ * (review-store.js listed): the Rift, "Summoner's Rift" in both.
+ */
+function lolNames(review) {
+  const g = (review && review.game) || {};
+  const mode = Display.lolMode(g.mode) || null;
+  const map = Display.lolMap(g.map) || null;
+  return { mode, map: map === mode ? null : map };
+}
+
+/** The map a review is named by: a League game's by its name, a Valorant match's as it is. */
+function mapWords(game, review) {
+  const r = review || {};
+  return game === 'lol' || r.kind === 'lol' ? lolNames(r).map : (r.game && r.game.map) || null;
+}
+
+// A death beside one that may have been an ally's has no fact on the review
+// (lol-review.js deathList): said as what it is, never sent as an empty one.
+const UNSURE_FACT = 'Not known whether an ally died near it.';
+
 /*
  * A LEAGUE GAME IS ITS COMPUTED REVIEW ALONE: the scoreline, the grade, the
- * lists, every death by the game's clock with its one fact. Never the
- * summoner name the recorder kept (`game.me`).
+ * lists, every death by the game's clock with its one fact, where the game's
+ * list of kills could say which deaths were the player's (lol-review.js
+ * deathList; none otherwise). Never the summoner name the recorder kept
+ * (`game.me`).
  */
 function lolMatch(review) {
   const g = review.game || {};
@@ -560,11 +613,11 @@ function lolMatch(review) {
   if (review.next && review.next.title) facts.push(`The lesson to work on next: ${review.next.title}.`);
   return {
     id: review.id || null, at: fin(review.at) ? review.at : null, day: dayOf(review.at),
-    champion: g.champion || null, role: g.role || null, mode: g.mode || null, durationSec: fin(g.durationSec) ? g.durationSec : null,
+    champion: g.champion || null, role: g.role || null, mode: lolNames(review).mode, durationSec: fin(g.durationSec) ? g.durationSec : null,
     result: g.result || null,
     scoreline: { kills: sl.kills, deaths: sl.deaths, assists: sl.assists, cs: sl.cs, csAt10: sl.csAt10, ward: sl.ward, level: sl.level },
     grade: review.grade && fin(review.grade.score) ? {
-      score: review.grade.score, letter: review.grade.letter, provisional: !!review.grade.provisional,
+      score: review.grade.score, provisional: !!review.grade.provisional,
       categories: (review.grade.categories || []).map((c) => ({ key: c.key, label: c.label, score: c.score, evidence: Array.isArray(c.evidence) ? c.evidence : [] })),
     } : null,
     lists: {
@@ -572,7 +625,7 @@ function lolMatch(review) {
       strengths: (ins.strengths || []).map(entryOf).filter(Boolean),
       missed: (ins.missed || []).map(entryOf).filter(Boolean),
     },
-    deaths: (Array.isArray(review.deathList) ? review.deathList : []).map((d) => ({ n: d.n, atSec: d.atSec, fact: d.fact })),
+    deaths: (Array.isArray(review.deathList) ? review.deathList : []).map((d) => ({ n: d.n, atSec: d.atSec, fact: d.fact || UNSURE_FACT })),
     facts,
   };
 }
@@ -650,7 +703,7 @@ function startersOf(review) {
   return {
     walk: looked ? looked.n : lost.length ? lost[0].n : null,
     agent: (r.game && (r.game.agent || r.game.champion)) || null,
-    map: (r.game && r.game.map) || null,
+    map: mapWords(null, r),
     riotOnly: r.source === 'riot',
     lol: r.kind === 'lol',
   };
@@ -688,7 +741,9 @@ function applyRoundRecord(review, record, now) {
     // The shape a review linked by 8.5.0 keeps from its link, by the same
     // function (valorant-verify.js killFeedOf): sides, and agents and guns the
     // game data knows, so a name a server sent in their place is kept as none.
-    if (Array.isArray(rr.feed)) riot.feed = killFeedOf(rr.feed);
+    // Since the context audit, each end's callout of the review's own map where the server placed it.
+    if (Array.isArray(rr.feed)) riot.feed = killFeedOf(rr.feed, (review.game && review.game.map) || null);
+    if (['elimination', 'detonated', 'defused', 'time', 'surrender'].includes(rr.end)) riot.end = rr.end;
     if (fin(rr.plantMs)) riot.plantSec = Math.round(rr.plantMs / 100) / 10;
     if (/^[ABC]$/.test(String(rr.plantSite || ''))) riot.plantSite = rr.plantSite;
     // A round Riot says the player sat out (8.8): a review saved before
@@ -722,13 +777,14 @@ function oldText(game, at, review) {
   const r = review || {};
   const g = r.game || {};
   const lines = [];
+  const mode = game === 'lol' || r.kind === 'lol' ? lolNames(r).mode : g.mode;
   lines.push(`${game} match on ${new Date(at).toLocaleDateString([], { month: 'short', day: 'numeric' })}: `
-    + [g.map, g.agent || g.champion, g.mode, g.result, g.score].filter(Boolean).join(', ') + '.');
+    + [mapWords(game, r), g.agent || g.champion, mode, g.result, g.score].filter(Boolean).join(', ') + '.');
   const sl = r.scoreline || {};
   if (typeof sl.kills === 'number') lines.push(`Scoreline ${sl.kills}/${sl.deaths}/${sl.assists}${sl.acs ? `, ACS ${sl.acs}` : ''}.`);
   const gr = r.grade;
   if (gr && gr.score !== null && gr.score !== undefined) {
-    lines.push(`Grade ${gr.score} (${gr.letter})${gr.provisional ? ', provisional' : ''}: `
+    lines.push(`Grade ${gr.score}${gr.provisional ? ', provisional' : ''}: `
       + (gr.categories || []).filter((c) => c.score !== null).map((c) => `${c.label} ${c.score} (${c.evidence.join('; ')})`).join('. ') + '.');
   }
   const ins = r.insights || {};
@@ -761,6 +817,6 @@ function oldStats(st) {
 module.exports = {
   HOLD_MS, LIST_SIZE, MAX_ROUNDS, ROUND_LIST, held, holdEndsAt, chatList, pickMatch, mapNamed, roundOf, roundsOf, pistolsOf, build, startersOf,
   needsFill, applyRoundRecord, fillRefused, oldText, oldStats, labelOf, dayOf, phraseHit, lookDigits, feedOf, derivedOf,
-  trackerOf, oldFacts, PHRASES, MATCH_WORDS, ROUND_DIGITS, R_LABEL, ROUND_SPELLED, PISTOL, LOOK_DIGIT,
+  trackerOf, oldFacts, lolNames, mapWords, UNSURE_FACT, PHRASES, MATCH_WORDS, ROUND_DIGITS, R_LABEL, ROUND_SPELLED, PISTOL, LOOK_DIGIT,
   DEATH_LINE, ALIVE_LINE, KILLS_LINE, TRADES_LINE, CLUTCH_LINE,
 };

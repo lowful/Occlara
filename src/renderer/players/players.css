@@ -70,7 +70,7 @@ html, body { width: 100%; height: 100%; background: var(--bg); overflow: hidden;
 .pl-result-btn:hover { background: rgba(255, 255, 255, 0.035); }
 .pl-result-btn:focus-visible { outline: 2px solid rgba(var(--cyan-rgb), 0.55); outline-offset: -2px; border-radius: var(--r-control); }
 .pl-face {
-  width: 36px; height: 36px; object-fit: cover; border-radius: var(--r-card);
+  width: 36px; height: 36px; object-fit: cover; border-radius: var(--r-frame);
   border: 1px solid var(--line-2); background: var(--bg-2);
 }
 .pl-face.none { display: block; }
@@ -85,7 +85,7 @@ html, body { width: 100%; height: 100%; background: var(--bg); overflow: hidden;
 .pv-head { flex-direction: row; align-items: center; gap: var(--space-4); }
 .pv-face img, .pv-face-img {
   display: block; width: 64px; height: 64px; object-fit: cover;
-  border-radius: var(--r-card); border: 1px solid var(--line-2); background: var(--bg-2);
+  border-radius: var(--r-frame); border: 1px solid var(--line-2); background: var(--bg-2);
 }
 .pv-face[hidden] { display: none; }
 .pv-who { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
@@ -102,7 +102,6 @@ html, body { width: 100%; height: 100%; background: var(--bg); overflow: hidden;
 .pv-word { font-size: 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stats.sm .stat-n.pv-word { font-size: 24px; line-height: 36px; }
 .pv-word.dim, .stat-n.dim { color: var(--text-mute); }
-.pv-letter { font-size: 20px; font-weight: 600; color: var(--text-dim); }
 .pv-sub { font-size: 13px; color: var(--text-dim); }
 .pv-src { font-size: 12px; font-weight: 500; color: var(--text-mute); }
 .pv-src.verified { color: var(--text-dim); }
@@ -115,7 +114,7 @@ html, body { width: 100%; height: 100%; background: var(--bg); overflow: hidden;
 }
 .pl-row .pl-line { text-align: right; }
 .pv-map-img {
-  width: 56px; height: 32px; object-fit: cover; border-radius: var(--r-card);
+  width: 56px; height: 32px; object-fit: cover; border-radius: var(--r-frame);
   border: 1px solid var(--line-2); opacity: 0.85;
 }
 
@@ -154,3 +153,10 @@ html, body { width: 100%; height: 100%; background: var(--bg); overflow: hidden;
 @media (prefers-reduced-motion: reduce) {
   .pl-sec { animation-delay: 0ms; }
 }
+
+/* ── ORBIT (27 Nov 2026) ─────────────────────────────────────────────────
+   One hero per page: the page head is it, so the search's own heading goes
+   and its line is the grey sub line under the title. */
+#pl-find .pl-lead .pl-hero { display: none; }
+#pl-find .pl-lead .pl-hint { max-width: 680px; font-size: var(--t-title); font-weight: 500; letter-spacing: var(--track-title); line-height: 1.27; color: var(--text-2); }
+#pl-find .pl-lead { border-top: 0; padding-top: 0; }

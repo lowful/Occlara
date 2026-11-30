@@ -3,8 +3,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 const C = require('../shared/channels');
 const GAMES = require('../shared/games');
-const { iconOf } = require('../shared/agent-icons');
-const { pageMotion } = require('./page-motion');
+const { iconOf, mapArtOf } = require('../shared/agent-icons');
+const { pageMotion, subnav } = require('./page-motion');
 
 /**
  * Bridge for the match library. Reads saved reviews, and the patterns and the
@@ -23,6 +23,9 @@ function subscribe(channel, cb) {
 contextBridge.exposeInMainWorld('occlara', {
   // Moving between pages (shared/embed.js).
   ...pageMotion(ipcRenderer),
+  // The sub switch at the page's head (Orbit, shared/subnav.js).
+  subnav,
+  go:           (page) => ipcRenderer.send(C.SHELL_NAV, page),
   getState:     () => ipcRenderer.invoke(C.STATE_GET),
   getConfig:    () => ipcRenderer.invoke(C.CONFIG_GET),
   listReviews:  (game) => ipcRenderer.invoke(C.REVIEWS_LIST, game || null),
@@ -32,11 +35,16 @@ contextBridge.exposeInMainWorld('occlara', {
     const rel = iconOf(game, name);
     return rel ? `../../../assets/${rel}` : null;
   },
+  // A Valorant map's bundled picture (sync:mapart), or null: the face of a
+  // row with no agent (a recording too short to read one), as Home draws it.
+  mapArt:       (game, name) => {
+    const rel = game === 'valorant' ? mapArtOf(name) : null;
+    return rel ? `../../../assets/${rel}` : null;
+  },
   getPatterns:  (game) => ipcRenderer.invoke(C.PATTERNS_GET, game || null),
   // Each rated row's RR chip, by row id (8.7.9, REVIEWS_RR): {} for League.
   getRR:        (game) => ipcRenderer.invoke(C.REVIEWS_RR, game || null),
   getBreakdown: (game, opts) => ipcRenderer.invoke(C.BREAKDOWN_GET, game || null, opts || {}),
-  startBackfill: () => ipcRenderer.invoke(C.BACKFILL_START),
   getBackfill:  () => ipcRenderer.invoke(C.BACKFILL_STATUS),
   onBackfill:   (cb) => subscribe(C.PUSH_BACKFILL, cb),
   // Importing a recording (8.12): main picks and holds the file.
@@ -45,7 +53,8 @@ contextBridge.exposeInMainWorld('occlara', {
   startImport:  (matchId) => ipcRenderer.invoke(C.IMPORT_START, typeof matchId === 'string' ? matchId : null),
   cancelImport: () => ipcRenderer.invoke(C.IMPORT_CANCEL),
   closeImport:  () => ipcRenderer.invoke(C.IMPORT_CLOSE),
-  deleteImport: (id) => ipcRenderer.invoke(C.IMPORT_DELETE, typeof id === 'string' ? id : null),
+  // DELETE A WHOLE MATCH (9.1, the owner's item 18): after the page's own confirm. { ok, id } | { ok: false, error: 'match' | 'bad' | 'gone' | 'working' }.
+  deleteMatch:  (id) => ipcRenderer.invoke(C.MATCH_DELETE, typeof id === 'string' ? id : null),
   importAction: (what, id) => ipcRenderer.invoke(C.IMPORT_ACTION, what, typeof id === 'string' ? id : null),
   onImport:     (cb) => subscribe(C.PUSH_IMPORT, cb),
   openReview:   (id) => ipcRenderer.send(C.REVIEW_OPEN, id),

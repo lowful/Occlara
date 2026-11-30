@@ -24,6 +24,7 @@
 const clips = require('../../shared/clips');
 const clipFrames = require('../../shared/clip-frames');
 const { clipNames } = require('../../shared/death-flags');
+const { LOOK_BACK } = require('../../shared/patterns');
 
 const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -146,9 +147,33 @@ function lookDeathInClip(look, startWall) {
  *
  * READ ONCE A FILE, by its path, its size and when it was written: a newer
  * look's clip kept under the same name is read again, and a clip shown again
- * is not. The last MAX_FRAME_FILES are kept, a review's six at a time.
+ * is not. The last MAX_FRAME_FILES are kept.
+ *
+ * AS MANY AS THE CLIPS PAGE CAN LIST, AND HALF AS MANY AGAIN (9.2.3). 48 was
+ * a review's six at a time, from before the Clips page read every death and
+ * highlight clip of the patterns' 40 reviews (moments.js, LOOK_BACK) through
+ * this same reader. Past 48 such clips, which a regular player has after some
+ * ten recorded matches, each rebuild of the page asked for them in the same
+ * order and missed on every one: every clip read whole again, synchronously,
+ * in main, 1 to 3 GB on a full library, on every review saved.
+ *
+ * PAGE_FRAME_FILES is the most one game's page lists: a Valorant review names
+ * MAX_CLIPS death clips and MAX_HIGHLIGHT_CLIPS highlights, 480 over the 40
+ * (a League one six deaths and no highlight, 240). Its flagged deaths add
+ * none: a flag's clip is its round's r<n>-clip.mkv, cut in the same pass as
+ * the deaths the coach looked at, the flagged first so the limit of six never
+ * drops one (index.js cutLookClips); only a flag a later look could not cut
+ * again keeps the earlier look's clip beside that look's six, which is rare.
+ * The half again (240) is headroom, not flagged clips: room for what is read
+ * outside the set between two rebuilds (a review opened from Matches,
+ * Practice, Ask Coach's clips, the other game's page, those rare flags).
+ * Sized to the set alone, one clip read between two rebuilds pushed the
+ * oldest out, and the next rebuild, asking in the same order, missed on all
+ * of them again. Each entry is a clip's frame times, 4 to 11 KB, so a few MB
+ * in all.
  */
-const MAX_FRAME_FILES = 48;
+const PAGE_FRAME_FILES = LOOK_BACK * (clips.MAX_CLIPS + clips.MAX_HIGHLIGHT_CLIPS);
+const MAX_FRAME_FILES = PAGE_FRAME_FILES + Math.ceil(PAGE_FRAME_FILES / 2);
 
 function createFrameTimes(opts) {
   const fsx = (opts && opts.fs) || require('fs');
@@ -203,20 +228,34 @@ function placedIn(death, frames) {
  * @param io.has     (name) => whether that clip of this review is on disk
  * @param io.url     (name) => the URL to play it by
  * @param io.frames  (name) => its frames, { times, end }, or null; optional
+ * @param io.poster  (name, atSec) => its poster as a data URL, or null while
+ *                   it is made (asked for at atSec, clips.js posterAt); optional
+ * A clip the player deleted (review.clipsDeleted) is said to be: 'deleted'.
  * Returns a copy; the review handed in is never changed.
  */
 function presentClips(review, io) {
   if (!review || typeof review !== 'object' || !io) return review;
   const why = review.clipsCleared && review.clipsCleared.reason === 'space' ? 'space'
     : review.clipsCleared ? 'cleared' : null;
-  const about = (name, death) => {
+  // A clip the player deleted (9.1, review-store.js markClipDeleted) says so, before the cap or Settings.
+  const deleted = new Set(Array.isArray(review.clipsDeleted) ? review.clipsDeleted.filter((n) => typeof n === 'string') : []);
+  const about = (name, death, kills) => {
     if (typeof name !== 'string' || !clips.CLIP_RE.test(name)) return null;
     if (io.has(name)) {
       let frames = null;
       try { frames = typeof io.frames === 'function' ? io.frames(name) : null; } catch { frames = null; }
       const good = frames && Array.isArray(frames.times) && frames.times.length ? frames : null;
-      return { clipUrl: io.url(name), ...(good ? { clipFrames: good } : {}), clipDeath: placedIn(death, good) };
+      // Its poster (9.1): the one still the Clips page makes of it, made once
+      // and kept beside it (services/clip-posters.js), so a clip in its row
+      // never shows an empty box before it is played. Null while it is made.
+      let poster = null;
+      try { poster = typeof io.poster === 'function' ? io.poster(name, clips.posterAt({ death, kills })) : null; } catch { poster = null; }
+      return {
+        clipUrl: io.url(name), ...(good ? { clipFrames: good } : {}), clipDeath: placedIn(death, good),
+        ...(typeof poster === 'string' && poster.startsWith('data:image/jpeg;base64,') ? { clipPoster: poster } : {}),
+      };
     }
+    if (deleted.has(name)) return { clipGone: 'deleted' };
     return why ? { clipGone: why } : null;
   };
   let out = review;
@@ -224,6 +263,17 @@ function presentClips(review, io) {
     out = { ...out, rounds: review.rounds.map((c) => {
       const extra = c && c.forensics ? about(c.forensics.clip, c.forensics.clipDeath) : null;
       return extra ? { ...c, forensics: { ...c.forensics, ...extra } } : c;
+    }) };
+  }
+  // A highlight's clip (8.17), on its card's highlight (9.1: the review plays
+  // the best of them at its top and the rating's replay at each kill). Its
+  // kills are its marks; it has no death, so no place for one.
+  if (Array.isArray(out.rounds) && out.rounds.some((c) => c && c.highlight && c.highlight.clip)) {
+    out = { ...out, rounds: out.rounds.map((c) => {
+      const extra = c && c.highlight ? about(c.highlight.clip, null, c.highlight.kills) : null;
+      if (!extra) return c;
+      const { clipDeath: _none, ...rest } = extra;
+      return { ...c, highlight: { ...c.highlight, ...rest } };
     }) };
   }
   // A flagged death's clip (8.13), on its card's flag (served()).
@@ -252,4 +302,4 @@ function namedClips(review) {
   return names.filter((n) => clips.CLIP_RE.test(n));
 }
 
-module.exports = { cutClips, cutHighlights, presentClips, namedClips, lookDeathInClip, createFrameTimes, frameTimes, MAX_FRAME_FILES };
+module.exports = { cutClips, cutHighlights, presentClips, placedIn, namedClips, lookDeathInClip, createFrameTimes, frameTimes, MAX_FRAME_FILES, PAGE_FRAME_FILES };

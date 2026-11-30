@@ -30,7 +30,10 @@
 
 const { CAUSES, isAvoidable, causeTitle } = require('./death-causes');
 const { satOut } = require('./sat-out');
+const { gaveBack } = require('./uneven');
 const { validBand } = require('./rank-band');
+const { TITLES, todaysTitle, todaysEntryTitle } = require('./mistake-titles');
+const { noSemicolons, practiceSpelling } = require('./plain-text');
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + 's')}`;
 const times = (n) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
@@ -42,6 +45,16 @@ const times = (n) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
 const tradesDetail = (n) => `${n === 1 ? 'Once,' : n === 2 ? 'Twice' : `${n} times`} you killed an enemy right after they killed a teammate.`;
 /** The last one standing, against how many: "alone against one", "alone against 3". */
 const alone = (vs) => `alone against ${Number(vs) === 1 ? 'one' : vs}`;
+/*
+ * A CLUTCH WON, ALIVE (9.1): the player was the last one up on their side
+ * against at least one enemy (riot-rounds.js teamworkOf), the round was won,
+ * and Riot's record says the player did not die in it. A death after the
+ * clutch began (the spike planted alone, then the player killed and the
+ * spike going off) wins the round for the team, not as the last one
+ * standing, and a round whose death is unknown claims nothing. Every guard
+ * the rule had is kept: a clutch at all, won, against one or more.
+ */
+const clutchWonAlive = (r) => !!(r && r.clutch && r.clutch.won === true && r.clutch.vs >= 1 && r.died === false);
 
 /** "round 4", "rounds 2 and 9", "rounds 2, 5, 9 and 3 more". */
 function roundList(ns) {
@@ -124,8 +137,47 @@ const targetLine = (now, floor) => `This match: ${now}. Next match, this goes aw
 /*
  * WHOLE SITES ARE NO SPOT (Nov 2026, as death-chain.js isSite): "A Site" names
  * half of a map, so dying there three times is no place the enemy learned.
+ * NOR ANY OTHER AREA THE LOCATOR WIDENS TO (9.2.3, the deep hunt): a point
+ * Riot's record places between callouts is said as its region, "A site",
+ * "Mid", "Attacker Side" or "Defender Side" (server callout-locator.js), and
+ * four deaths "at Mid" made "Dying at Mid: ... They know you play there.",
+ * the reasoning the audit rejected for "A Site". The regions are the map
+ * data's super regions that are no site letter, never a callout's own name,
+ * so "Mid Top" stays a spot (knowledge.js WIDE_AREAS, the same set). With no
+ * data a whole site is still no spot.
  */
 const WHOLE_SITE = /^[abc] site$/i;
+let WIDE_AREAS = null;
+function wideAreas() {
+  if (WIDE_AREAS) return WIDE_AREAS;
+  WIDE_AREAS = new Set();
+  try {
+    for (const g of Object.values(require('./valorant-data.generated.json').mapGeometry || {})) {
+      for (const c of (g && Array.isArray(g.callouts) ? g.callouts : [])) {
+        if (c && typeof c.s === 'string' && c.s && !/^[abc]$/i.test(c.s)) WIDE_AREAS.add(c.s.toLowerCase());
+      }
+    }
+  } catch { /* no data, no area known */ }
+  return WIDE_AREAS;
+}
+// A spot's title, its place behind these words.
+const SPOT_TITLE = 'Dying at ';
+/** Whether a place is an area and never a spot: a whole site, or another region the locator widens to. */
+function isArea(place) {
+  const t = String(place == null ? '' : place).trim();
+  return WHOLE_SITE.test(t) || wideAreas().has(t.toLowerCase());
+}
+
+/**
+ * A saved 'same-spot' entry whose place is an area (isArea): one a version
+ * before 9.2.3 counted and none counts now, so what reads the library for a
+ * mistake that went away passes over it (progress.js, practice.js, patterns.js).
+ */
+function areaSpot(e) {
+  if (!e || e.key !== 'same-spot') return false;
+  const title = typeof e.title === 'string' ? e.title : '';
+  return isArea(typeof e.place === 'string' && e.place ? e.place : title.startsWith(SPOT_TITLE) ? title.slice(SPOT_TITLE.length) : title);
+}
 
 /** The side most of these rows were played on, more than half of them, or null. */
 function sideMost(rows) {
@@ -290,10 +342,12 @@ function valorant(rounds, opts = {}) {
     // Mostly on defence, for any role (Nov 2026, the coaching audit): there
     // the attackers have to come, so the first duel is no Duelist's job either.
     const defenceMost = firstRows.filter((r) => r.side === 'defending').length * 2 > firstRows.length;
+    // What it left the team, only where every one of those rounds stood five
+    // a side (9.2.3, uneven): with an enemy gone they were level after it.
+    const left = firstRows.some((r) => r.uneven === true) ? '.' : ', so your team played those rounds a player down.';
     push(out.mistakes, {
       key: 'first-death', title: 'First to die',
-      detail: `You were the first player down and nobody traded it in ${plural(firsts.length, 'round')}, ${roundList(firsts)}, `
-        + 'so your team played those rounds a player down.',
+      detail: `You were the first player down and nobody traded it in ${plural(firsts.length, 'round')}, ${roundList(firsts)}${left}`,
       rounds: firsts, weight: WEIGHT['first-death'], untradedOnly: true,
       fix: defenceMost
         ? 'On defence, hold your first angle from a spot a teammate also covers or you can step back from, and take one look for information instead of the round\'s first duel.'
@@ -306,9 +360,11 @@ function valorant(rounds, opts = {}) {
 
   // Died with the team ahead in numbers, and the round was lost. A traded
   // death keeps the advantage (4 against 3 becomes 3 against 2), so it is not
-  // one given back (8.7.2).
-  const thrown = mVerified.filter((r) => r.died && r.aliveAtDeath && r.aliveAtDeath.mates > r.aliveAtDeath.enemies
-    && r.result === 'lost' && r.traded !== true);
+  // one given back (8.7.2). In a round whose five a side standing Riot's
+  // record proves wrong or cannot rule out (9.2.3, uneven), only where the
+  // enemy alone may be short, whose counted lead is a real one: after a
+  // teammate left, a round that stood 3 against 3 read as one given back.
+  const thrown = mVerified.filter((r) => gaveBack(r) === true);
   if (thrown.length >= 2) {
     // The fix by the side and the plant of those rounds (advantageFix): on
     // attack before the plant, waiting loses the round to the clock, so the
@@ -345,8 +401,15 @@ function valorant(rounds, opts = {}) {
    * 'untraded' entry of 2, under its own floor of 3, the trade lever was lost
    * and the prompt said never to make trading the focus. So 'untraded' keeps
    * the whole count, rounds and floor; the split is in its title, its detail,
-   * its fix and two fields, close (a count) and closeRounds. Only when no
-   * death had a teammate close is it the old title, word for word.
+   * its fix and two fields, close (a count) and closeRounds.
+   *
+   * ONE TITLE (9.1, mistake-titles.js). Until 9.1 a match where no death had a
+   * teammate close kept the old title, "Died where nobody could trade", and
+   * one where any had was "Deaths nobody traded": one key under two names,
+   * which the library and Home showed as two habits side by side. It is
+   * "Deaths nobody traded" either way, true of the count whatever the
+   * distance, and a review saved under the old title is shown under this one
+   * (todaysEntry, repeatTitle).
    */
   const untradedClears = (n) => n >= 3 && n * 10 >= knownTrade.length * 6;
   if (untradedClears(untraded.length)) {
@@ -356,7 +419,7 @@ function valorant(rounds, opts = {}) {
     const closeTail = !close.length ? '.'
       : `, and in ${close.length === 1 ? 'one' : close.length} of them a teammate was close, ${roundList(closeRounds)}.`;
     push(out.mistakes, {
-      key: 'untraded', title: close.length ? 'Deaths nobody traded' : 'Died where nobody could trade',
+      key: 'untraded', title: TITLES.untraded,
       detail: `${untraded.length} of your ${of} went unanswered: no teammate killed your killer within five seconds${closeTail}`,
       rounds: untraded.map((r) => r.n), weight: WEIGHT.untraded, untradedOnly: true, of: knownTrade.length,
       close: close.length, closeRounds,
@@ -387,12 +450,12 @@ function valorant(rounds, opts = {}) {
   // the same rule, written here because that file requires this one).
   const placeOf = (r) => (r.verified && typeof r.riotSpot === 'string' && r.riotSpot ? r.riotSpot
     : typeof r.deathSpot === 'string' && r.deathSpot ? r.deathSpot : null);
-  // A whole site is never the spot (WHOLE_SITE): it is counted among the
-  // deaths the coach could place, never as a place of its own.
+  // A whole site, or Mid or a spawn side, is never the spot (isArea): it is
+  // counted among the deaths the coach could place, never as a place of its own.
   const spots = new Map();
   for (const r of mDeaths) {
     const place = placeOf(r);
-    if (!place || WHOLE_SITE.test(place.trim())) continue;
+    if (!place || isArea(place)) continue;
     const k = place.toLowerCase();
     const e = spots.get(k) || { name: place, rounds: [] };
     e.rounds.push(r.n);
@@ -403,7 +466,7 @@ function valorant(rounds, opts = {}) {
   const spotClears = (n) => n >= 3 && n * 10 >= placed * 3;
   if (top && spotClears(top.rounds.length)) {
     push(out.mistakes, {
-      key: 'same-spot', title: `Dying at ${top.name}`,
+      key: 'same-spot', title: `${SPOT_TITLE}${top.name}`,
       detail: `${top.rounds.length} of the deaths the coach could place were at ${top.name}, ${roundList(top.rounds)}. `
         + 'They know you play there.',
       rounds: top.rounds, weight: WEIGHT['same-spot'], place: top.name,
@@ -520,7 +583,13 @@ function valorant(rounds, opts = {}) {
       rounds: tradeRounds.map((r) => r.n), count: tradeCount,
     });
   }
-  const clutchWon = mVerified.filter((r) => r.clutch && r.clutch.won === true && r.clutch.vs >= 1);
+  // WON AS THE LAST ONE STANDING NEEDS THE PLAYER STANDING AT THE END (9.1,
+  // the AI audit): riot-rounds.js marks a clutch from the moment the player
+  // is the last one up, and the round's winner fills in `won`, so a player
+  // who planted alone, died, and saw the spike go off had "Won as the last
+  // one standing" (Split, 4 Oct, round 12). A clutch is credited only where
+  // Riot's record says the player did not die in the round (clutchWonAlive).
+  const clutchWon = mVerified.filter(clutchWonAlive);
   if (clutchWon.length >= 1) {
     push(out.strengths, {
       key: 'clutch', title: 'Won as the last one standing',
@@ -536,7 +605,8 @@ function valorant(rounds, opts = {}) {
   if (post.length >= 3 && postWon.length * 10 >= post.length * 6) {
     push(out.strengths, {
       key: 'postplant', title: 'Closed out post plants',
-      detail: `Won ${postWon.length} of ${post.length} attack rounds once the spike was down.`,
+      // Only the rounds the player was alive in at the plant, and it says so (9.1, the AI audit).
+      detail: `Won ${postWon.length} of ${post.length} attack rounds you were alive in once the spike was down.`,
       rounds: postWon.map((r) => r.n),
     });
   }
@@ -545,7 +615,7 @@ function valorant(rounds, opts = {}) {
   if (retakes.length >= 3 && retakeWon.length * 2 >= retakes.length) {
     push(out.strengths, {
       key: 'retake', title: 'Won retakes',
-      detail: `Won ${retakeWon.length} of ${retakes.length} defence rounds after they planted.`,
+      detail: `Won ${retakeWon.length} of ${retakes.length} defence rounds you were alive in after they planted.`,
       rounds: retakeWon.map((r) => r.n),
     });
   }
@@ -595,7 +665,9 @@ function valorant(rounds, opts = {}) {
     const r = thrown[0];
     push(out.missed, {
       key: 'lost-advantage', title: 'An advantage given back',
-      detail: `Round ${r.n}: ${r.aliveAtDeath.mates} against ${r.aliveAtDeath.enemies} when you died, and the round was lost.`,
+      // The lead without its numbers in an uneven round: theirs is one too many.
+      detail: r.uneven === true ? `Round ${r.n}: your team was up in numbers when you died, and the round was lost.`
+        : `Round ${r.n}: ${r.aliveAtDeath.mates} against ${r.aliveAtDeath.enemies} when you died, and the round was lost.`,
       // The fix for its side and plant, as the repeated one's (advantageFix).
       rounds: [r.n], untradedOnly: true, fix: advantageFix([r]),
     });
@@ -613,7 +685,7 @@ function valorant(rounds, opts = {}) {
   if (post.length >= 3 && postWon.length * 10 < post.length * 4) {
     push(out.missed, {
       key: 'postplant-lost', title: 'Post plants that slipped',
-      detail: `Won only ${postWon.length} of ${post.length} attack rounds with the spike down.`,
+      detail: `Won only ${postWon.length} of ${post.length} attack rounds you were alive in with the spike down.`,
       fix: 'After the plant, watch the spike from cover on a different line from your teammates, and peek only when you hear the defuse start.',
       rounds: post.filter((r) => r.result === 'lost').map((r) => r.n),
     });
@@ -705,7 +777,9 @@ function repeatTitle(key, list, newest, specifics) {
   // (8.4.1), whatever the newest match's own count: one look's miss is "Repeek".
   const cause = String(key || '').startsWith('cause:') ? String(key).slice('cause:'.length) : null;
   if (cause && CAUSES[cause]) return { title: causeTitle(cause, 2), fix: newest.fix || null };
-  return { title: newest.title, fix: newest.fix || null };
+  // In today's words (mistake-titles.js): Wrapped names a key by a sighting
+  // the year record kept as it was saved.
+  return { title: todaysTitle(key, newest.title), fix: newest.fix || null };
 }
 
 /**
@@ -849,8 +923,10 @@ function countable(review) {
 
 /**
  * A recorded review's three lists in today's words: its clutch line, its
- * trades line (8.4.1), and a cause's title by its own count, "Repeek" for one
- * look's miss where 8.4.0 saved "Repeeks". Nothing else changes.
+ * trades line (8.4.1), a cause's title by its own count, "Repeek" for one
+ * look's miss where 8.4.0 saved "Repeeks", and a title a key no longer goes
+ * by, "Deaths nobody traded" where it was saved as "Died where nobody could
+ * trade" (9.1, mistake-titles.js). Nothing else changes.
  */
 function inTodaysWords(ins) {
   if (!ins || typeof ins !== 'object') return ins;
@@ -860,7 +936,7 @@ function inTodaysWords(ins) {
 
 function todaysEntry(e) {
   if (!e || typeof e !== 'object') return e;
-  let out = e;
+  let out = todaysEntryTitle(e);
   const detail = String(e.detail || '');
   if (e.key === 'clutch' && CLUTCH_RE.test(detail)) out = { ...out, detail: clutchWords(detail) };
   if (e.key === 'trades' && TRADES_RE.test(detail)) out = { ...out, detail: tradesWords(detail) };
@@ -870,6 +946,17 @@ function todaysEntry(e) {
   // Only a title the list itself wrote: either form of this cause's.
   if (c && count && (e.title === c.title || e.title === c.one) && causeTitle(cause, count) !== e.title) {
     out = { ...out, title: causeTitle(cause, count) };
+  }
+  // The fix and the line can be the model's words (a cause's fix is the
+  // look's `better`), and every reader of the lists shows them: Practice's
+  // focus, the Patterns fix, the breakdown's "Repeated here" and the weekly
+  // report. Spelt Practice and with no semicolon (plain-text.js, 9.1), here
+  // once for all of them.
+  for (const k of ['fix', 'detail']) {
+    const was = out[k];
+    if (typeof was !== 'string' || !was) continue;
+    const now = practiceSpelling(noSemicolons(was));
+    if (now !== was) out = { ...out, [k]: now };
   }
   return out;
 }
@@ -924,5 +1011,5 @@ function chainCounts(chains) {
 }
 
 module.exports = { chainCounts, CHAIN_COST, valorant, lol, roundList, repeatTitle, specificOf, WEIGHT, aliveAtPlant, shareFloor,
-  factsView, asFacts, countable, inTodaysWords, tradesDetail, CLUTCH_RE, ONLY_RE, TRADES_RE,
-  RANK_CAP, rankOf, HS_USUAL, HS_BELOW, HS_HITS_MIN, hsLine, WHOLE_SITE, CAUSE_FIX, ADVANTAGE_FIX };
+  factsView, asFacts, countable, inTodaysWords, tradesDetail, clutchWonAlive, CLUTCH_RE, ONLY_RE, TRADES_RE,
+  RANK_CAP, rankOf, HS_USUAL, HS_BELOW, HS_HITS_MIN, hsLine, WHOLE_SITE, isArea, areaSpot, CAUSE_FIX, ADVANTAGE_FIX };

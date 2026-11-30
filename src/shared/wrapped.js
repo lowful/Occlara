@@ -28,8 +28,10 @@
 const valorantData = require('./valorant-data.generated.json');
 const kitIndex = require('./valorant-kit-icons.generated.json');
 const champions = require('./lol-champions');
-const { repeatTitle } = require('./insights');
+const { repeatTitle, clutchWonAlive, areaSpot } = require('./insights');
 const { cardSatOut } = require('./sat-out');
+const { savedOwnSide } = require('./valorant-verify');
+const { leadUnjudged } = require('./uneven');
 
 const SCHEMA = 1;
 // THE MINIMUM FOR A YEAR (docs/claude/wrapped.md): five reviewed matches of a
@@ -48,6 +50,8 @@ const SIDE = 5;
 const MIN_RECORDED = SIDE * 2;
 // A climb compares the first third of the graded matches with the last third, SIDE each at least.
 const CLIMB_MIN = 4;
+/** The bands a year's grades are counted in, by their numbers (one score, no letters, 9.1): [label, from, below]. */
+const BANDS = [['90 and up', 90, 101], ['80s', 80, 90], ['70s', 70, 80], ['60s', 60, 70], ['Under 60', 0, 60]];
 // A round is about 100 seconds (home-model.js puts a match back from its end by it).
 const SECONDS_A_ROUND = 100;
 const MAX_MINUTES = 240;
@@ -135,18 +139,31 @@ function valorantRounds(review) {
     if (hClip && out.highlightClips.length < 16) out.highlightClips.push(hClip);
     if (!r || typeof r !== 'object') continue;
     out.riotRounds += 1;
-    const k = int(r.kills, 9) || 0;
+    // A review saved before the review truth audit (Nov 2026) counted the
+    // player's own fall as a kill and the round's first: recounted from the
+    // feed (valorant-verify.js savedOwnSide).
+    const counts = savedOwnSide(r, c.died);
+    const k = int(counts.kills, 9) || 0;
     if (k >= 2) out.multi[Math.min(5, k)] += 1;
-    const won = r.clutch && r.clutch.won === true && Number.isFinite(r.clutch.vs) ? Math.max(1, Math.min(5, Math.round(r.clutch.vs))) : 0;
+    // A clutch counts only where Riot's record says the player did not die in
+    // the round (9.1, insights.js clutchWonAlive): a round won after the player
+    // fell is the team's, not the last one standing's.
+    const won = r.clutch && Number.isFinite(r.clutch.vs) && clutchWonAlive({ clutch: r.clutch, died: c.died }) ? Math.max(1, Math.min(5, Math.round(r.clutch.vs))) : 0;
     if (won) { out.clutches += 1; out.clutchBest = Math.max(out.clutchBest, won); }
-    if (r.firstKill === true) out.fk += 1;
-    if (r.firstDeath === true && !satOut(c)) out.fd += 1;
+    if (counts.firstKill === true) out.fk += 1;
+    if (counts.firstDeath === true && !satOut(c)) out.fd += 1;
     for (const f of Array.isArray(r.feed) ? r.feed : []) {
-      if (!f || f.by !== 'me') continue;
+      // A kill of an enemy: the player's own death or a teammate is no gun kill.
+      if (!f || f.by !== 'me' || f.on === 'me' || f.on === 'mate') continue;
       const w = weaponOf(f.w);
       if (w) out.weapons[w] = (out.weapons[w] || 0) + 1;
     }
-    if (c.died && !satOut(c)) {
+    // Killed by an enemy only: a review saved before the review truth audit
+    // (Nov 2026) named the player's own agent or a teammate's as the killer
+    // of a fall or a teammate's molly, which its own feed entry still shows.
+    const ownEnd = (Array.isArray(r.feed) ? r.feed : []).find((f) => f && f.on === 'me');
+    const ownSide = r.deathBy === 'self' || r.deathBy === 'mate' || !!(ownEnd && (ownEnd.by === 'me' || ownEnd.by === 'mate'));
+    if (c.died && !satOut(c) && !ownSide) {
       const a = agentOf(r.killer);
       if (a) out.killedBy[a] = (out.killedBy[a] || 0) + 1;
     }
@@ -175,7 +192,7 @@ function rowOf(id, game, at, review, extra) {
   const info = r.game || {};
   const result = resultOf(info.result);
   const grade = r.grade && Number.isFinite(r.grade.score)
-    ? { score: Math.round(r.grade.score), letter: safe(r.grade.letter, 2), provisional: !!r.grade.provisional } : null;
+    ? { score: Math.round(r.grade.score), provisional: !!r.grade.provisional } : null;
   if (!result && !grade) return null;
   const sl = r.scoreline || {};
   const source = r.imported === true ? 'import' : r.source === 'riot' ? 'riot' : 'watched';
@@ -202,7 +219,8 @@ function rowOf(id, game, at, review, extra) {
   // The counted mistakes of a recorded match: key, count, and the list's own
   // title (a fixed phrase with at most an agent or a place in it). A match
   // graded from Riot's record alone has none to count (insights.countable).
-  const mistakes = source === 'riot' ? null : (r.insights && Array.isArray(r.insights.mistakes) ? r.insights.mistakes : [])
+  const listed = r.insights && Array.isArray(r.insights.mistakes) ? r.insights.mistakes : [];
+  const mistakes = source === 'riot' ? null : listed
     .filter((m) => m && typeof m.key === 'string' && /^[a-z][a-z0-9:-]{1,40}$/.test(m.key))
     .slice(0, 12)
     .map((m) => ({ key: m.key, n: int(m.count, 99) || (Array.isArray(m.rounds) ? m.rounds.length : 1),
@@ -219,6 +237,10 @@ function rowOf(id, game, at, review, extra) {
     riotRounds: rd.riotRounds, multi: rd.multi, clutches: rd.clutches, clutchBest: rd.clutchBest,
     fk: rd.fk, fd: rd.fd, weapons: rd.weapons, killedBy: rd.killedBy,
     mistakes, highlights: rd.highlights, highlightClips: rd.highlightClips, deathClips: rd.deathClips,
+    // What the list can say of a mistake (9.2.3, countedOf): a lead Riot's
+    // record could not count, and that its spot, if it has one, is no area.
+    ...(mistakes && leadUnjudged(r) ? { leadUnsure: true } : {}),
+    ...(mistakes && !listed.some(areaSpot) ? { spots: 1 } : {}),
     ...(rank ? { rank } : {}),
     matchStartedAt: num(r.matchStartedAt),
     // Riot's id for the match (a uuid, no name in it), so a rank the history
@@ -389,12 +411,13 @@ function gradesOf(rows) {
     const to = Math.round(sum(late) / late.length);
     climb = { from, to, by: to - from, each: third };
   }
-  const letters = {};
-  for (const r of graded) if (r.grade.letter) letters[r.grade.letter] = (letters[r.grade.letter] || 0) + 1;
+  // ONE SCORE, NO LETTERS (9.1): the year's grades counted by the band each
+  // fell in, named by its numbers, never a letter.
+  const bands = BANDS.map(([label, lo, hi]) => ({ label, n: graded.filter((r) => r.grade.score >= lo && r.grade.score < hi).length }));
   return {
     count: graded.length,
     avg: Math.round(sum(graded.map((r) => r.grade.score)) / graded.length),
-    months, bestMonth, climb, letters,
+    months, bestMonth, climb, bands,
     points: graded.map((r) => ({ at: r.at, score: r.grade.score })),
     small: graded.length < 12,
   };
@@ -447,33 +470,58 @@ function highlightsOf(rows, has) {
     riotMatches: rows.filter((r) => r.riotRounds > 0).length };
 }
 
+/** Whether a row's own list holds a mistake. */
+const holds = (r, k) => r.mistakes.some((m) => m.key === k);
+
+/**
+ * The recorded matches that could count a mistake (9.2.3, as progress.js
+ * couldCount and patterns.js comparable): one that could not is no match
+ * without it. After five matches with an advantage given back, five that gave
+ * four real ones back after a teammate left, which no list counts, read "A
+ * habit you broke ... From 100% of your matches to 0%." So a match with a lead
+ * Riot's record could not count (leadUnsure) is in neither half of that key's,
+ * unless it holds it all the same. Nor, for a spot, is one that cannot say its
+ * spot was none of the areas no match counts now ("Mid", insights.areaSpot):
+ * every row from before, and one whose review still lists an area, once any
+ * row can.
+ */
+function countedOf(recorded, k) {
+  if (k === 'lost-advantage') return recorded.filter((r) => r.leadUnsure !== true || holds(r, k));
+  if (k === 'same-spot' && recorded.some((r) => r.spots === 1)) return recorded.filter((r) => r.spots === 1);
+  return recorded;
+}
+
 /**
  * The mistake beaten and the one still to beat: each key's share of the
  * recorded matches it showed in, the early half of the year's against the
- * late half, SIDE matches a side at least.
+ * late half, SIDE matches a side at least, of those that could count it.
  */
 function mistakesOf(rows) {
   const recorded = rows.filter((r) => Array.isArray(r.mistakes)).sort((a, b) => a.at - b.at);
   if (recorded.length < MIN_RECORDED) return null;
   const half = Math.floor(recorded.length / 2);
-  const early = recorded.slice(0, half);
-  const late = recorded.slice(recorded.length - half);
   const keys = new Map();
   for (const r of recorded) for (const m of r.mistakes) if (!keys.has(m.key) || r.at >= keys.get(m.key).at) keys.set(m.key, { title: m.title, at: r.at });
-  const rate = (side, k) => side.filter((r) => r.mistakes.some((m) => m.key === k)).length;
+  const rate = (side, k) => side.filter((r) => holds(r, k)).length;
   const list = [...keys.entries()].map(([k, v]) => {
-    const e = rate(early, k);
-    const l = rate(late, k);
-    return { key: k, title: mistakeTitle(k, v.title), early: e, late: l, side: half, drop: e / half - l / half };
-  });
+    const some = countedOf(recorded, k);
+    const side = Math.floor(some.length / 2);
+    const e = rate(some.slice(0, side), k);
+    const l = rate(some.slice(some.length - side), k);
+    return { key: k, title: mistakeTitle(k, v.title), early: e, late: l, side, drop: e / side - l / side };
+  }).filter((m) => m.side >= SIDE);
   // Counted in whole matches, never shares: 3 of 5 down to 2 of 5 is 20 points,
   // which 0.6 - 0.4 in floating point is not.
-  const beaten = list.filter((m) => m.early >= 3 && 10 * m.early >= 3 * half && 5 * (m.early - m.late) >= half)
+  const beaten = list.filter((m) => m.early >= 3 && 10 * m.early >= 3 * m.side && 5 * (m.early - m.late) >= m.side)
     .sort((a, b) => b.drop - a.drop || b.early - a.early || (a.key < b.key ? -1 : 1))[0] || null;
-  const still = list.filter((m) => (!beaten || m.key !== beaten.key) && m.late >= 3 && 10 * m.late >= 3 * half)
+  const still = list.filter((m) => (!beaten || m.key !== beaten.key) && m.late >= 3 && 10 * m.late >= 3 * m.side)
     .sort((a, b) => b.late - a.late || a.drop - b.drop || (a.key < b.key ? -1 : 1))[0] || null;
   if (!beaten && !still) return null;
-  return { recorded: recorded.length, side: half, beaten, still };
+  // The slide's line under the bars: the halves by their number, where every bar is out of them.
+  const whole = [beaten, still].every((m) => !m || m.side === half);
+  const note = `Your ${recorded.length} recorded matches, ${whole ? `the first ${half} against the last ${half}.`
+    : 'the early half against the late half of those that could count it.'}`;
+  return { recorded: recorded.length, side: half, beaten, still, note };
 }
 
 /** Fights: the gun, the agent that got the player most, first fights, the longest run of wins. */
@@ -492,7 +540,11 @@ function fightsOf(rows) {
   }
   const weaponKills = sum(weapons.map((w) => w.n));
   const gun = weapons[0] && weapons[0].n >= 10 ? { name: weapons[0].name, kills: weapons[0].n, share: pct(weapons[0].n, weaponKills) } : null;
-  const nemesis = killers[0] && killers[0].n >= 5 ? { agent: killers[0].name, times: killers[0].n } : null;
+  // "More than any other agent" (renderer/wrapped/wrapped.js) only where it is
+  // (9.2.3, as valorant-review.js strictLead): with Jett and Reyna on 12 each
+  // mergeCounts' alphabet named Jett, so a tie at the top names nobody.
+  const ahead = killers[0] && !(killers[1] && killers[1].n === killers[0].n) ? killers[0] : null;
+  const nemesis = ahead && ahead.n >= 5 ? { agent: ahead.name, times: ahead.n } : null;
   const first = riotRounds >= 40 ? { fk, fd, rounds: riotRounds, matches: riotRows.length, fkRate: round1((100 * fk) / riotRounds), fdRate: round1((100 * fd) / riotRounds) } : null;
   const streak = longest >= 2 ? longest : null;
   if (!gun && !nemesis && !first && !streak) return null;
@@ -655,7 +707,7 @@ function summaryOf(st) {
     figures.push({ n: v.time.matches, label: 'matches reviewed' });
     if (v.time.hours > 0) figures.push({ n: v.time.hours, label: v.time.estimated ? 'hours, about' : 'hours played' });
     if (v.agents[0]) figures.push({ n: v.agents[0].name, label: 'main agent', agent: v.agents[0].name });
-    if (v.best) figures.push({ n: v.best.grade.score, label: 'best grade', letter: v.best.grade.letter });
+    if (v.best) figures.push({ n: v.best.grade.score, label: 'best grade' });
     if (v.winRate !== null) figures.push({ n: `${v.winRate}%`, label: 'matches won' });
     const big = v.highlights ? v.highlights.threeK + v.highlights.fourK + v.highlights.aces : 0;
     if (big > 0) figures.push({ n: big, label: '3K or better' });
@@ -665,7 +717,7 @@ function summaryOf(st) {
     if (!v && l.champion) figures.push({ n: l.champion.name, label: 'main champion' });
   }
   if (st.extras.trainer) figures.push({ n: st.extras.trainer, label: 'Trainer runs' });
-  if (st.extras.drills) figures.push({ n: st.extras.drills, label: 'drills practised' });
+  if (st.extras.drills) figures.push({ n: st.extras.drills, label: 'drills practiced' });
   return { title: v ? { id: v.title.id, name: v.title.name } : null, figures: figures.slice(0, 6), agent: v && v.agents[0] ? v.agents[0].name : null, champion: !v && l && l.champion ? l.champion.name : null };
 }
 

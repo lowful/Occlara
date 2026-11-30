@@ -1,5 +1,341 @@
 [
   {
+    "version": "9.2.4",
+    "date": "2026-11-29",
+    "title": "Your free games are yours again",
+    "summary": "Connecting your Riot ID no longer uses any of your games, and every game it used has been given back.",
+    "items": [
+      {
+        "kind": "fixed",
+        "text": "Matches graded from Riot's record when you connect your Riot ID no longer count as games, on any plan. Only a match Occlara records or a recording you import uses one."
+      },
+      {
+        "kind": "fixed",
+        "text": "Every game a Connect used before has been given back to the account it came from, on Free, Pro and Max."
+      },
+      {
+        "kind": "fixed",
+        "text": "Past matches that were saved locked because a Connect ran out of games now open in full."
+      }
+    ]
+  },
+  {
+    "version": "9.2.3",
+    "date": "2026-11-29",
+    "title": "Fairer reviews, a quieter app and many fixes",
+    "summary": "Reviews stop blaming you for what did not happen, pages load less while you play, and many small bugs are gone.",
+    "items": [
+      {
+        "kind": "fixed",
+        "text": "A match is no longer charged as a second game when our server updates while you play."
+      },
+      {
+        "kind": "fixed",
+        "text": "When a teammate leaves, your review no longer says you threw away advantages you never had. Two killers level on kills are never called the one who killed you most, and dying at Mid or a spawn no longer counts as a repeated spot."
+      },
+      {
+        "kind": "fixed",
+        "text": "A match Occlara joined partway grades Survival on the rounds it watched, and your average no longer counts AFK and remake matches."
+      },
+      {
+        "kind": "fixed",
+        "text": "A match you delete stays deleted after a restart, and Connect never grades it again."
+      },
+      {
+        "kind": "fixed",
+        "text": "A match is linked under the Riot ID you ended it with, so a different Riot ID typed afterwards is never asked for it. Windows shutting down mid match keeps the rounds read so far."
+      },
+      {
+        "kind": "fixed",
+        "text": "During a match an open AI log answers nothing, the six hour update check waits, and a saved review no longer makes pages reload behind your game."
+      },
+      {
+        "kind": "improved",
+        "text": "Faster pages: Profile, Matches, Clips, Home and Stats read far less from disk, and the update check waits until the window is up."
+      },
+      {
+        "kind": "fixed",
+        "text": "Pages that could not load now say so with Try again, instead of telling you that you have no matches, clips or Riot ID."
+      },
+      {
+        "kind": "improved",
+        "text": "Report a problem takes pictures up to 20 MB, sends your last match with the report, never cuts your words, and says why Send is off."
+      },
+      {
+        "kind": "fixed",
+        "text": "The dot beside Start is centred. Delete and Clear wait for the real answer, a drawn match reads as a draw, double clicks open one checkout, and Ctrl+W no longer quits the app."
+      },
+      {
+        "kind": "fixed",
+        "text": "Duos plays a partner clip in a sandbox and needs this version for clips. Its match sheet no longer counts you twice, and uninstalling removes the clips a partner shared."
+      },
+      {
+        "kind": "improved",
+        "text": "F6 moves the keyboard between a page and the bar, dropdowns read out the option you are on, and Enter in the Trainer plays the row you are on."
+      }
+    ]
+  },
+  {
+    "version": "9.2.2",
+    "date": "2026-11-29",
+    "title": "Fixes for matches, deletes and reviews",
+    "summary": "Occlara stays out of your way in a match, a deleted match stays deleted, and reviews read your own deaths right.",
+    "items": [
+      {
+        "kind": "fixed",
+        "text": "Crouch walking back in Valorant (Ctrl+Shift+S) could bring Occlara up over the game. During a match no Occlara shortcut can bring a window up now: only the flag key works, and it shows nothing."
+      },
+      {
+        "kind": "fixed",
+        "text": "The weekly report can no longer be opened during a match, and it closes when a match starts."
+      },
+      {
+        "kind": "fixed",
+        "text": "In League, a crash or a reconnect no longer ends the game and opens its review while you are still playing. The game keeps recording, and its deaths are still clipped."
+      },
+      {
+        "kind": "fixed",
+        "text": "A match you delete no longer comes back when Riot's record arrives later, in Valorant and League."
+      },
+      {
+        "kind": "fixed",
+        "text": "Clear clips now removes only the clips that were there when you pressed it. The clip limit no longer gets stuck on a clip another app has open, and deleting a match removes all of it or says it could not."
+      },
+      {
+        "kind": "fixed",
+        "text": "Dying to your own ability, a fall, or a teammate no longer counts as a kill, a first kill or a death an enemy made, in new and saved reviews, Moments, Duos and Wrapped."
+      },
+      {
+        "kind": "fixed",
+        "text": "A review now says correctly where each death's place comes from."
+      },
+      {
+        "kind": "fixed",
+        "text": "Ask Coach no longer cuts several true sentences, such as you trading a teammate or the spike timer running out."
+      },
+      {
+        "kind": "fixed",
+        "text": "Asking the same follow up after clicking a different round now answers about that round."
+      },
+      {
+        "kind": "fixed",
+        "text": "The AI log's death check now works when a session starts in the menu and warms up at the Range."
+      },
+      {
+        "kind": "fixed",
+        "text": "On Players, the Search button no longer stays greyed out after you open a profile from another page."
+      }
+    ]
+  },
+  {
+    "version": "9.2.1",
+    "date": "2026-11-29",
+    "title": "Fixes for clips, round links and reports",
+    "summary": "Clear clips removes every clip, round links point at the right round, and reported chats hide every name.",
+    "items": [
+      {
+        "kind": "fixed",
+        "text": "Clear clips right after a match could leave that match's clip behind. It now waits for the clip to be free and removes it, and Settings shows any clip still in use."
+      },
+      {
+        "kind": "fixed",
+        "text": "Deleting one clip, or the clip limit making room, no longer counts a clip as gone while it is still on disk, and never removes a newer match's clips in its place."
+      },
+      {
+        "kind": "fixed",
+        "text": "Ask Coach no longer turns a score or a count after a round into links to other rounds, and \"your round 5 death\" now links round 5."
+      },
+      {
+        "kind": "fixed",
+        "text": "After you click a round, a general question is no longer tied to that round. Questions about the moment itself, like \"why did I die?\", still are."
+      },
+      {
+        "kind": "fixed",
+        "text": "Clicking a round whose clip is already shown in the reply opens that clip instead of a second copy."
+      },
+      {
+        "kind": "fixed",
+        "text": "Reporting a chat now hides a Riot ID in full when its name has spaces."
+      },
+      {
+        "kind": "fixed",
+        "text": "With reduced motion on, the big Start button on Home stays centred."
+      }
+    ]
+  },
+  {
+    "version": "9.2.0",
+    "date": "2026-11-29",
+    "title": "A coach that knows the round, and links you can click",
+    "summary": "Ask Coach understands what led up to each death, every round it names is a link, and the app runs smoother.",
+    "items": [
+      {
+        "kind": "improved",
+        "text": "Ask Coach now knows the situation of each fight: how many were alive on each side, the spike, where your nearest teammate was, whether you were traded and what happened in the 30 seconds before you died."
+      },
+      {
+        "kind": "new",
+        "text": "Every round Ask Coach names is a link: click it to play that round's clip or open it in the review, and ask about it right away."
+      },
+      {
+        "kind": "new",
+        "text": "Each Ask Coach chat has its own ID you can copy, and Report on a reply sends us that chat so we can see exactly what went wrong and fix it."
+      },
+      {
+        "kind": "improved",
+        "text": "Ask Coach no longer repeats back what you said you did as if it saw it, and keeps facts from the match record."
+      },
+      {
+        "kind": "improved",
+        "text": "Reviews are sharper: fewer empty or repeated lines, and Further explain sticks to what happened to you in that death."
+      },
+      {
+        "kind": "improved",
+        "text": "The live rating is asked about once, during setup or on Home, with Off the default. The warning and the switch beside Start are gone, and it stays in Settings."
+      },
+      {
+        "kind": "improved",
+        "text": "The moon is the same as on the website and sharper on high resolution screens."
+      },
+      {
+        "kind": "improved",
+        "text": "Smoother: Clips scrolls without stutter, and the window and Home open faster."
+      },
+      {
+        "kind": "fixed",
+        "text": "The Start button and its record dot are centred."
+      },
+      {
+        "kind": "fixed",
+        "text": "Security fixes across the app and our server, and invite rewards now count only once your friend plays a recorded game."
+      }
+    ]
+  },
+  {
+    "version": "9.1.0",
+    "date": "2026-11-28",
+    "title": "One score, a live rating and calmer pages",
+    "summary": "Every score is out of 100, the live rating can show while you play, and updates wait in the bar.",
+    "items": [
+      {
+        "kind": "new",
+        "text": "One score: every grade is out of 100 with no letters, and the match rating is shown out of 100 too, so 8.3 now reads 83."
+      },
+      {
+        "kind": "new",
+        "text": "The live rating can show on the Recording screen while you play. It stays off until you turn it on beside Start or in Settings."
+      },
+      {
+        "kind": "improved",
+        "text": "Start takes you straight to the Recording screen, and every animation in the app holds still while a match records."
+      },
+      {
+        "kind": "new",
+        "text": "Updates download in the background and wait in a green button at the top right, so you restart when it suits you."
+      },
+      {
+        "kind": "improved",
+        "text": "Home: your last match is one card you can click, each repeated mistake shows whether it is getting better or worse, and the moon is the real Moon, slowly turning."
+      },
+      {
+        "kind": "new",
+        "text": "Your rank card shows your tier's own icon and how much RR you need for the next rank."
+      },
+      {
+        "kind": "new",
+        "text": "Matches: simpler rows, your grade across the top, delete a match with its clips, and once you have played enough, the best and worst times of day for you to play."
+      },
+      {
+        "kind": "new",
+        "text": "The review plays your best highlight at the top, shows what moved your rating in every round, and Replay rating can pause and step through each moment."
+      },
+      {
+        "kind": "new",
+        "text": "Clips: your best clip at the top, filters by map, agent and more, delete a clip, open it in its folder, and see how much space clips take."
+      },
+      {
+        "kind": "improved",
+        "text": "Practice is calmer and grouped into Mechanics, Game sense and Awareness."
+      },
+      {
+        "kind": "improved",
+        "text": "Your mouse side buttons go back and forward between pages, and a back arrow on a review takes you where you came from."
+      },
+      {
+        "kind": "fixed",
+        "text": "Reviews and Ask Coach know the spike's plant and defuse times again, a clutch only counts when you survived the round, and one mistake always has one name."
+      }
+    ]
+  },
+  {
+    "version": "9.0.1",
+    "date": "2026-11-28",
+    "title": "A new moon",
+    "summary": "Occlara has a new logo, a full moon in the night sky, and a calmer loading screen.",
+    "items": [
+      {
+        "kind": "new",
+        "text": "A new logo: a full moon with its seas and craters, lit from the upper left and falling to indigo, on the app icon, in the top bar and on the Recording screen."
+      },
+      {
+        "kind": "improved",
+        "text": "The loading screen is one calm motion: the moon comes out of the night, then the name fades in beneath it."
+      },
+      {
+        "kind": "improved",
+        "text": "The tray icon shows the moon, and while a match records it turns into the same ring and dot as the Start button."
+      }
+    ]
+  },
+  {
+    "version": "9.0.0",
+    "date": "2026-11-28",
+    "title": "A new look",
+    "summary": "Occlara has a whole new look, calmer and smoother, with your fix for next match first.",
+    "items": [
+      {
+        "kind": "new",
+        "text": "A new design across the app: a night sky with the moon over Home, your agent standing in front of it, and calmer pages that each lead with one thing."
+      },
+      {
+        "kind": "new",
+        "text": "Home leads with your fix for next match, then your last match, your grade over your last four matches and what keeps costing you."
+      },
+      {
+        "kind": "improved",
+        "text": "Four places instead of eight: Home, Matches, Practice and Clips. Patterns and Stats live inside Matches, the aim Trainer inside Practice, and Ask Coach opens from a review or the profile menu."
+      },
+      {
+        "kind": "new",
+        "text": "Review ready: when a review is done, a card drops in and opens into it while your grade counts up."
+      },
+      {
+        "kind": "new",
+        "text": "Your agent's full portrait on Home and at the top of every review."
+      },
+      {
+        "kind": "new",
+        "text": "Medals on the review for things you really did, such as your best grade in your last four matches."
+      },
+      {
+        "kind": "improved",
+        "text": "Clips leads with the best moments of your newest match, then shows every death and highlight as a frame you can filter, with a still from each clip that was kept."
+      },
+      {
+        "kind": "improved",
+        "text": "Start is the clearest button in the app, with a record icon beside the word, and buttons, pages and sheets move more smoothly."
+      },
+      {
+        "kind": "improved",
+        "text": "The Recording screen is quieter: the time, map, agent, score, round and round tape, and nothing on it pulses."
+      },
+      {
+        "kind": "new",
+        "text": "A new app icon: the crescent in glass on a night sky."
+      }
+    ]
+  },
+  {
     "version": "8.21.0",
     "date": "2026-11-26",
     "title": "Match rating",
@@ -351,7 +687,7 @@
       },
       {
         "kind": "improved",
-        "text": "Practise this opens the drills for the mistake the review's focus is about, and drill goals are counts you can beat rather than results the enemy decides."
+        "text": "Practice this opens the drills for the mistake the review's focus is about, and drill goals are counts you can beat rather than results the enemy decides."
       },
       {
         "kind": "fixed",
@@ -411,7 +747,7 @@
     "items": [
       {
         "kind": "new",
-        "text": "Practice: a plan built from your own repeated mistakes, with drills for your rank, a goal for each, and a plain check on whether the mistake is going away. Mark drills as practised and see your streak."
+        "text": "Practice: a plan built from your own repeated mistakes, with drills for your rank, a goal for each, and a plain check on whether the mistake is going away. Mark drills as practiced and see your streak."
       },
       {
         "kind": "new",
@@ -423,7 +759,7 @@
       },
       {
         "kind": "improved",
-        "text": "Home suggests today's practice, and each review has a Practise this link under its fix."
+        "text": "Home suggests today's practice, and each review has a Practice this link under its fix."
       },
       {
         "kind": "improved",

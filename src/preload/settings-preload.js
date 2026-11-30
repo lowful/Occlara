@@ -70,6 +70,13 @@ contextBridge.exposeInMainWorld('occlara', {
   // just applied), after which the line is read again.
   getClipsUsage: () => ipcRenderer.invoke(C.CLIPS_USAGE),
   clearClips:    () => ipcRenderer.invoke(C.CLIPS_CLEAR),
+  // Whether Occlara Duos is open (duos.md), as the account menu's row asks it,
+  // for what the recording lines say of where a duo's clips go; null mid match.
+  duosLive:      () => ipcRenderer.invoke(C.DUOS_STATE, { only: 'live' }),
+  // The row a page opened Settings at (9.1, Clips' Storage card), once: 'clips' | null.
+  settingsAt:    () => ipcRenderer.invoke(C.SETTINGS_AT),
+  // What Occlara keeps on this PC and the room left (9.1, STORAGE_GET).
+  getStorage:    () => ipcRenderer.invoke(C.STORAGE_GET),
   onReviews:     (cb) => subscribe(C.PUSH_REVIEWS, cb),
   onState:  (cb) => subscribe(C.PUSH_STATE, cb),
   onStatus: (cb) => subscribe(C.PUSH_STATUS, cb),
@@ -93,4 +100,6 @@ contextBridge.exposeInMainWorld('occlara', {
   // DISCORD_URL, never mid match), and the What's new page.
   openDiscord:  () => ipcRenderer.invoke(C.DISCORD_OPEN, DISCORD_URL),
   openWhatsNew: () => ipcRenderer.send(C.SHELL_NAV, 'whatsnew'),
+  // Report a problem, from the colophon's "Found a bug" line (feedback.md).
+  openFeedback: () => ipcRenderer.send(C.SHELL_NAV, 'feedback'),
 });

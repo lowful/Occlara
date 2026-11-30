@@ -106,15 +106,15 @@ const LIVE_SEGS = [['livemap', 'liveMap'], ['liveagent', 'liveAgent'], ['livesco
 
 /*
  * THE LIVE RATING (the owner's second exception, 2026-11-26,
- * docs/claude/screen-silence.md "The live rating"). OFF by default. Turning
- * it on asks first, with the warning in full; Off asks nothing. The stream
- * widget's switch is locked (as the AI log's is) while the rating is off, and
- * turning the rating off turns the widget off too. The widget's address is
+ * docs/claude/screen-silence.md "The live rating"). OFF by default. On and
+ * Off are written at once: no warning and no confirm since 28 Nov 2026 (the
+ * owner), because it shows a number and what happened, never advice. The
+ * stream widget's switch is locked (as the AI log's is) while the rating is
+ * off, and turning the rating off turns the widget off too. The widget's address is
  * main's (state.ratingWidget, only while it is served), copied by main.
  */
 const lrSeg = document.getElementById('liverating');
 const lrsSeg = document.getElementById('liveratingstream');
-const lrConfirm = document.getElementById('lr-confirm');
 const lrWidget = document.getElementById('lr-widget');
 const lrSize = document.getElementById('lr-size');
 const lrUrl = document.getElementById('lr-url');
@@ -159,23 +159,12 @@ function paintLiveRating() {
 lrSeg.addEventListener('click', async (e) => {
   const btn = e.target.closest('button');
   if (!btn) return;
-  if (btn.dataset.val === 'on') {
-    if (lrOn) return;
-    lrConfirm.hidden = false;
-    document.getElementById('lr-keep-off').focus();
-    return;
-  }
-  lrConfirm.hidden = true;
-  lrOn = false; lrStream = false;
+  const next = btn.dataset.val === 'on';
+  if (next === lrOn) return;
+  lrOn = next;
+  if (!next) lrStream = false;
   paintLiveRating();
-  await window.occlara.setConfig({ liveRating: false, liveRatingStream: false }).catch(() => {});
-});
-document.getElementById('lr-keep-off').addEventListener('click', () => { lrConfirm.hidden = true; });
-document.getElementById('lr-turn-on').addEventListener('click', async () => {
-  lrConfirm.hidden = true;
-  lrOn = true;
-  paintLiveRating();
-  await window.occlara.setConfig({ liveRating: true }).catch(() => {});
+  await window.occlara.setConfig(next ? { liveRating: true } : { liveRating: false, liveRatingStream: false }).catch(() => {});
 });
 lrsSeg.addEventListener('click', async (e) => {
   const btn = e.target.closest('button');
@@ -229,6 +218,7 @@ const recSeg = document.getElementById('recording');
 const recResSeg = document.getElementById('recordingres');
 // The live rating says when recording off or at 480p keeps it off.
 for (const seg of [recSeg, recResSeg]) seg.addEventListener('click', () => setTimeout(paintLiveRating, 0));
+const recLead = document.getElementById('rec-lead');
 const recHint = document.getElementById('rec-hint');
 const recNote = document.getElementById('rec-note');
 const recRetry = document.getElementById('rec-retry');
@@ -290,8 +280,28 @@ const still = () => (recGame === 'lol' ? "Your review is still built from the ga
 // A second capture of the same game doubles the work (2026-11-09): the
 // GPU's own replay recorders are the one thing a player can turn off.
 const SMOOTHEST = 'For the smoothest game, turn off NVIDIA Instant Replay, AMD ReLive or Xbox Game Bar capture while Occlara records.';
+const VAL_RECORDS = 'On records each match on this PC at about 30 frames a second (15 at 480p, the lightest size, whose death moments are less sharp) while the coach reads your screen; if your PC cannot keep up while you play, recording stops for that session and the coach keeps reading. Off records nothing, and the coach still reads your screen at the speed set above. The video stays on this PC: once a review is built, a short clip of each moment it looked at is kept beside it and the rest is deleted. ';
+/*
+ * WHERE THE VIDEO GOES (9.2.3): nowhere, as the row's hint (index.html
+ * rec-lead) and the folded one say, but for Occlara Duos. While Duos is open
+ * the clips of a match played with a duo partner go up to Occlara's private
+ * storage after it, while the Duos page's upload switch is on (duos.md, "The
+ * clips and the bucket"), which would make both lines false, so they say it
+ * then. And only then: with Duos off there is no word of it anywhere (duos.md,
+ * "The switch"). A League game is never shared, so its lines never say it.
+ * Main says whether Duos is open, as it tells the Duos row (DUOS_STATE, asked
+ * { only: 'live' }, null mid match), as the page loads and each time it comes
+ * in. An app before 9.2.3 cannot say it, and the server takes no clip from
+ * one (routes/duos.js SANDBOXED_FROM). The 30 days is duos.js
+ * DUO.KEEP_DAYS, which test:duos holds it to.
+ */
+const REC_HERE = 'Recorded on this PC, so the review can show a clip of each moment.';
+const REC_LEAD = `${REC_HERE} The video never leaves this PC.`;
+const DUO_CLIPS = "while the upload switch on the Duos page is on, the clips of a match you played with your duo go to Occlara's private storage for your partner, and are deleted 30 days after the match.";
+const REC_LEAD_DUOS = `${REC_HERE} The video never leaves this PC, except a duo's clips: ${DUO_CLIPS}`;
+const REC_HINT_DUOS = `${VAL_RECORDS}The one exception is a duo's clips: ${DUO_CLIPS} ${SMOOTHEST}`;
 const REC_HINT = {
-  valorant: 'On records each match on this PC at about 30 frames a second (15 at 480p, the lightest size, whose death moments are less sharp) while the coach reads your screen; if your PC cannot keep up while you play, recording stops for that session and the coach keeps reading. Off records nothing, and the coach still reads your screen at the speed set above. The video stays on this PC: once a review is built, a short clip of each moment it looked at is kept beside it and the rest is deleted. ' + SMOOTHEST,
+  valorant: VAL_RECORDS + SMOOTHEST,
   lol: "On records each game on this PC at about 30 frames a second (15 at 480p, the lightest size, whose death moments are less sharp); if your PC cannot keep up while you play, recording stops for that session. Off records nothing. Either way your review is built from the game's own record. The video stays on this PC: once a review is built, short clips of up to six of your deaths, spread across the game, are kept beside it and the rest is deleted. " + SMOOTHEST,
 };
 // Capture speed and Performance are about reading the screen, and say what
@@ -302,12 +312,25 @@ const READ_HINTS = [
   { el: document.getElementById('capture-hint'), lol: `In League of Legends this does nothing: ${OWN_RECORD}. It sets how often a Valorant match is read.` },
   { el: document.getElementById('perf-hint'), lol: `In League of Legends this does nothing: ${OWN_RECORD}. It is for Valorant.` },
 ].filter((h) => h.el).map((h) => ({ ...h, own: h.el.textContent }));
+let duosOpen = false;
 function paintRecHint() {
-  recHint.textContent = REC_HINT[recGame] || REC_HINT.valorant;
+  const hint = REC_HINT[recGame] || REC_HINT.valorant;
+  const shared = duosOpen && hint === REC_HINT.valorant;
+  recHint.textContent = shared ? REC_HINT_DUOS : hint;
+  recLead.textContent = shared ? REC_LEAD_DUOS : REC_LEAD;
   for (const h of READ_HINTS) h.el.textContent = h[recGame] || h.own;
 }
 // Before anything asks main: the hint is the page's own words.
 paintRecHint();
+/** Whether Duos is open, said again; null mid match or sealed leaves what was painted. */
+async function askDuos() {
+  if (typeof window.occlara.duosLive !== 'function') return;
+  const s = await Promise.resolve(window.occlara.duosLive()).catch(() => null);
+  if (!s) return;
+  duosOpen = s.duos === true;
+  paintRecHint();
+}
+askDuos();
 const REC_NOTE = {
   autoOff: () => `Recording turned itself off: your PC was busy in two sessions this week. ${still()}`,
   noEncoder: () => `This PC has no hardware video encoder Occlara can record with, so matches are not recorded. ${still()}`,
@@ -410,8 +433,13 @@ function paintClips(u) {
   clipUsage.textContent = n
     ? `Clips kept beside your reviews: ${sizeText(u.bytes)} of ${cap} GB, ${n} clip${n === 1 ? '' : 's'} from ${u.reviews} review${u.reviews === 1 ? '' : 's'}.`
     : `No clips kept yet. They take up to ${cap} GB together.`;
-  clipClear.disabled = !n;
+  clipClear.disabled = !n || clearing;
 }
+// Clear clips asked and not answered yet (9.2.3). A clip held open is tried
+// again for a few seconds, and main tells the pages as each try's clips go,
+// so the usage is read again here in the middle of it: the line follows, and
+// the button stays off until the answer.
+let clearing = false;
 let clipsTimer = null;
 function readClips() {
   clearTimeout(clipsTimer);
@@ -445,12 +473,49 @@ clipClear.addEventListener('click', async () => {
     return;
   }
   disarmClear();
+  clearing = true;
   clipClear.disabled = true;
   const u = await window.occlara.clearClips().catch(() => null);
-  if (u) paintClips(u);
+  clearing = false;
+  // Refused mid match or sealed ({ ok: false }): nothing to paint of it, so
+  // the usage is asked again, which turns the button back on.
+  if (u && u.ok !== false) paintClips(u);
   else readClips();
 });
 window.occlara.onReviews(() => readClips());
+
+/*
+ * OPENED AT THE CLIPS ROW (9.1, Clips' Storage card, "Clear clips or change
+ * the limit"): main keeps the row a page asked for a few seconds, and the
+ * page takes it once as it comes on screen, then brings the row into view
+ * and puts the keyboard on its first control, rather than leaving the
+ * player at the top to find it.
+ */
+// The row taken as the page first loaded, { at, until }: brought into view
+// again as the page is let in, once the groups above it have landed.
+let askedAtLoad = null;
+async function goToAskedRow(phase) {
+  if (typeof window.occlara.settingsAt !== 'function') return;
+  let at = null;
+  try { at = await window.occlara.settingsAt(); } catch { at = null; }
+  if (!at && phase === 'enter' && askedAtLoad && Date.now() <= askedAtLoad.until) at = askedAtLoad.at;
+  askedAtLoad = phase === 'load' && at ? { at, until: Date.now() + 5000 } : null;
+  if (at !== 'clips') return;
+  // The row as it is now (readClips waits a beat), so the keyboard lands on
+  // Clear clips when there are clips, else on the limit the player has
+  // chosen (markSeg's .active), never on the first size in the row.
+  try { paintClips(await window.occlara.getClipsUsage()); } catch { /* the row as painted */ }
+  const row = clipClear.closest('.row') || clipClear;
+  row.scrollIntoView({ block: 'center' });
+  const first = clipClear.disabled
+    ? (clipCapSeg.querySelector('button.active') || clipCapSeg.querySelector('button'))
+    : clipClear;
+  if (first && typeof first.focus === 'function') first.focus({ preventScroll: true });
+}
+if (typeof window.occlara.onPage === 'function') {
+  window.occlara.onPage((m) => { if (m && m.phase === 'enter') { goToAskedRow('enter'); askDuos(); } });
+}
+goToAskedRow('load');
 
 /**
  * Game picker, built from the shared registry rather than hand-written markup.
@@ -529,32 +594,64 @@ function buildGamePicker(current, includeUnavailable) {
 const UPDATE_TEXT = {
   checking:    'checking for updates...',
   current:     'up to date',
-  downloading: (v) => `downloading ${v}...`,
-  ready:       (v) => `${v} ready, restart to apply`,
+  downloading: (v, info) => (Number.isFinite(info.percent) ? `downloading ${v}, ${info.percent}%` : `downloading ${v}...`),
+  // 9.1: the bar's updater installs it (its "Restart to update"), so the
+  // line says where, in the bar's own words. The bar hides it while
+  // recording, so then the line says it waits for the recording to stop.
+  ready:       (v) => (recordingNow ? `${v} ready, restart to update from the bar once you stop recording` : `${v} ready, restart to update from the bar`),
   offline:     'could not reach the update server',
   dev:         'dev build',
   idle:        '',
 };
+let versionNow = null;     // what main last said (APP_VERSION), drawn again as recording starts and stops
+let recordingNow = false;
 function paintVersion(info) {
   if (!info) return;
+  versionNow = info;
   const vEl = document.getElementById('version');
   const sEl = document.getElementById('update-state');
   vEl.textContent = 'Version ' + (info.current || '?');
   const t = UPDATE_TEXT[info.state];
-  sEl.textContent = typeof t === 'function' ? t(info.version || '') : (t || '');
+  sEl.textContent = typeof t === 'function' ? t(info.version || '', info) : (t || '');
   sEl.classList.toggle('ok', info.state === 'current');
   sEl.classList.toggle('new', info.state === 'ready' || info.state === 'downloading');
 }
 window.occlara.getVersion().then(paintVersion).catch(() => {});
+// THE LINE FOLLOWS THE DOWNLOAD (9.1). It was read once as the page loaded,
+// so with Settings open it said "downloading..." long after the download
+// had landed. While a download or a check is under way it is asked again
+// every few seconds (only while the page is on screen), and again as the
+// page comes back; recording starting or stopping draws it again.
+const askVersion = () => { window.occlara.getVersion().then(paintVersion).catch(() => {}); };
+setInterval(() => {
+  if (document.visibilityState === 'hidden' || !versionNow) return;
+  if (versionNow.state === 'downloading' || versionNow.state === 'checking') askVersion();
+}, 3000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'hidden') askVersion(); });
+const takeRecording = (s) => {
+  const now = !!(s && s.isCoaching);
+  if (now === recordingNow) return;
+  recordingNow = now;
+  if (versionNow) paintVersion(versionNow);
+};
+window.occlara.onState(takeRecording);
+window.occlara.getState().then(takeRecording).catch(() => {});
 // The version opens What's new (the changelog page); Check for updates beside
 // it forces a fresh check, so the player can confirm on demand.
 document.getElementById('version').addEventListener('click', () => window.occlara.openWhatsNew());
+// The colophon's "Found a bug" line opens Report a problem, as the profile
+// menu's row does (the review of 9.2.2: it named the email alone).
+document.getElementById('report-open').addEventListener('click', () => {
+  if (typeof window.occlara.openFeedback === 'function') window.occlara.openFeedback();
+});
 document.getElementById('whatsnew-open').addEventListener('click', () => window.occlara.openWhatsNew());
 document.getElementById('discord-open').addEventListener('click', () => {
   Promise.resolve(window.occlara.openDiscord()).catch(() => {});
 });
+// The version already known stays on the line while the check runs (9.2.3):
+// painted with none, it read "Version ?" until main's answer came back.
 document.getElementById('update-check').addEventListener('click', () => {
-  paintVersion({ current: null, state: 'checking' });
+  paintVersion({ current: versionNow ? versionNow.current : null, state: 'checking' });
   window.occlara.getVersion().then((cur) => {
     paintVersion({ ...cur, state: 'checking' });
     return window.occlara.checkUpdate();
@@ -1047,7 +1144,9 @@ acct('acct-signout').addEventListener('click', () => window.occlara.signOut());
 acct('acct-manage').addEventListener('click', () => window.occlara.openAccount());
 acct('acct-upgrade').addEventListener('click', () => window.occlara.openUpgrade());
 acct('acct-invite').addEventListener('click', () => window.occlara.openInvite());
-if (typeof window.occlara.onAccount === 'function') window.occlara.onAccount((v) => { if (!acctSigningIn) paintAccount(v); });
+// The push every page hears carries no key and no email (9.2, index.js
+// accountForPage): Settings asks main again for its own whole view.
+if (typeof window.occlara.onAccount === 'function') window.occlara.onAccount(() => { if (!acctSigningIn) refreshAccount(); });
 window.addEventListener('focus', refreshAccount);
 refreshAccount();
 

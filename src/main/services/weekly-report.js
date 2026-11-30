@@ -13,6 +13,7 @@
  */
 
 const { repeatTitle, specificOf, countable } = require('../../shared/insights');
+const { held } = require('../../shared/chat-context');
 
 // Rank ladder for trend arrows: "Gold 2" -> a comparable number. Unknown -> null.
 const RANK_LADDER = ['iron', 'bronze', 'silver', 'gold', 'platinum', 'diamond', 'ascendant', 'immortal', 'radiant'];
@@ -199,4 +200,17 @@ function assembleReport(input) {
   };
 }
 
-module.exports = { assembleReport, weekKey, rankIndex, trendDirection, WEEK_MS };
+/**
+ * The library rows the report may read, newest first: one game's (or all),
+ * with a held match left out (chat-context.js held: a stop mid match, its
+ * review not yet checked, so that match may still be being played). Ask
+ * Coach leaves it out by the same rule, and the report did not: its grade
+ * went into the averages and its own sentences under each habit, "Latest
+ * match: ...". Held is decided against every row, whatever the game.
+ */
+function readableRows(rows, game, now) {
+  const all = (Array.isArray(rows) ? rows : []).filter(Boolean);
+  return all.filter((r) => (!game || r.game === game) && !held(r, all, now));
+}
+
+module.exports = { assembleReport, readableRows, weekKey, rankIndex, trendDirection, WEEK_MS };

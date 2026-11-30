@@ -30,6 +30,8 @@ contextBridge.exposeInMainWorld('occlara', {
   // Jump an already open window to another session, or to one match of one
   // when a review's eye is pressed while this one is on screen.
   onShow:   (cb) => ipcRenderer.on(C.AILOG_SHOW, (_e, target) => cb(target)),
+  // The seal has come on (9.2.3): the coach's answers in this window go.
+  onSeal:   (cb) => ipcRenderer.on(C.AILOG_SEAL, () => cb()),
   // Only the keyboard hint's counter needs this, but it goes through the same
   // config channels every other surface uses rather than a private store, so
   // "have they seen it" lives with the rest of the preferences.
@@ -37,3 +39,6 @@ contextBridge.exposeInMainWorld('occlara', {
   setConfig: (patch) => ipcRenderer.invoke(C.CONFIG_SET, patch),
   close:  () => window.close(),
 });
+
+// Still while a match is recorded (9.1, the owner's item 9): html.rec-still on this document (still.js).
+require('./still').stillSync(ipcRenderer);

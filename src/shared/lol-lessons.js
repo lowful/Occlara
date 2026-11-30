@@ -94,11 +94,6 @@ function skill(id) {
   return SKILLS.find((s) => s.id === String(id || '')) || null;
 }
 
-/** The skill a metric belongs to, or null. */
-function skillForMetric(metricId) {
-  return SKILLS.find((s) => s.metric === String(metricId || '')) || null;
-}
-
 /**
  * The skills a player in this role should be shown.
  *
@@ -113,4 +108,4 @@ function forRole(role) {
 
 function metric(id) { return METRICS[String(id || '')] || null; }
 
-module.exports = { SKILLS, METRICS, CLASSES, skills, skill, skillForMetric, forRole, metric };
+module.exports = { SKILLS, METRICS, CLASSES, skills, skill, forRole, metric };

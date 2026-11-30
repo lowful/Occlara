@@ -23,6 +23,10 @@
  */
 
 const DATA = require('./valorant-data.generated.json');
+// The one rule for a clutch won (9.1): only where the player lived through the round.
+const { clutchWonAlive } = require('./insights');
+// A saved card's round by today's rule for a death no enemy made (the review truth audit).
+const { savedOwnSide } = require('./valorant-verify');
 
 // ── DUO RULES START (word for word the same in src/shared/duos.js) ────────
 const DUO = Object.freeze({
@@ -116,10 +120,10 @@ function deathMsOf(card) {
   if (e) return e.ms;
   return riot && num(riot.sec) ? riot.sec * 1000 : null;
 }
-/** The player's own kills in a round, Riot's ms, in order. */
+/** The player's own kills in a round, Riot's ms, in order: of an enemy, never themselves or a teammate. */
 function killMsOf(card) {
   const feed = card && card.riot && Array.isArray(card.riot.feed) ? card.riot.feed : [];
-  return feed.filter((k) => k && k.by === 'me' && num(k.ms)).map((k) => k.ms).sort((a, b) => a - b);
+  return feed.filter((k) => k && k.by === 'me' && k.on !== 'me' && k.on !== 'mate' && num(k.ms)).map((k) => k.ms).sort((a, b) => a - b);
 }
 
 /**
@@ -146,25 +150,34 @@ function sheetOf(saved) {
     const died = c.died === true;
     const dms = died ? deathMsOf(c) : null;
     const kills = killMsOf(c).map(secOf).filter((x) => x !== null && x <= 200).slice(0, 5);
+    // A review saved before the review truth audit (Nov 2026) kept the
+    // player's own agent as the killer of a fall, "not traded" over it and the
+    // fall as the round's first kill and death: read by today's rule, the one
+    // the kills above take (valorant-verify.js savedOwnSide).
+    const own = riot ? savedOwnSide(riot, died) : null;
     const row = {
       n: c.n,
       side: c.sideKey === 'attacking' ? 'atk' : c.sideKey === 'defending' ? 'def' : null,
       won: c.result === 'won' ? true : c.result === 'lost' ? false : null,
       died,
       kills: died && dms !== null ? kills.filter((s) => s <= secOf(dms) + 1) : kills,
-      fk: !!(riot && riot.firstKill),
+      fk: !!(own && own.firstKill),
     };
     if (died) {
       const s = secOf(dms);
       if (s !== null && s <= 200) row.sec = s;
       const place = (riot && typeof riot.place === 'string' && riot.place) || (typeof c.spot === 'string' && c.spot) || null;
       if (place) row.place = place.slice(0, 40);
-      if (riot && riot.killer) row.killer = String(riot.killer).slice(0, 24);
+      if (own && own.killer) row.killer = String(own.killer).slice(0, 24);
       if (riot && riot.weapon) row.weapon = String(riot.weapon).slice(0, 32);
-      row.fd = !!(riot && riot.firstDeath);
-      if (riot && typeof riot.traded === 'boolean') row.traded = riot.traded;
-      if (riot && isObj(riot.alive) && Number.isInteger(riot.alive.mates) && Number.isInteger(riot.alive.enemies)) {
-        row.alive = { mates: Math.max(0, Math.min(4, riot.alive.mates)), enemies: Math.max(0, Math.min(5, riot.alive.enemies)) };
+      row.fd = !!(own && own.firstDeath);
+      if (own && typeof own.traded === 'boolean') row.traded = own.traded;
+      // No standing of a round a side may have been short of five in (9.2.3,
+      // the card's `uneven`, riot-rounds.js unevenRounds): its count is five a
+      // side, so the sheet carries none and the chip says none.
+      if (riot && riot.uneven !== true && isObj(riot.alive) && Number.isInteger(riot.alive.mates) && Number.isInteger(riot.alive.enemies)) {
+        // The record counts the player among the mates; the sheet's are the others (sideOf adds them back).
+        row.alive = { mates: Math.max(0, Math.min(4, riot.alive.mates - 1)), enemies: Math.max(0, Math.min(5, riot.alive.enemies)) };
       }
       const cause = c.forensics && typeof c.forensics.cause === 'string' ? c.forensics.cause : null;
       if (cause && CAUSE_KEYS.includes(cause)) row.cause = cause;
@@ -393,8 +406,8 @@ function homeModel(me, matches, o = {}) {
 }
 
 function headWords(h) {
-  if (!h) return { agent: null, grade: null, letter: null };
-  return { agent: h.agent, grade: h.grade ? String(h.grade.score) : null, letter: h.grade ? h.grade.letter : null };
+  if (!h) return { agent: null, grade: null };
+  return { agent: h.agent, grade: h.grade ? String(h.grade.score) : null };
 }
 function matchRow(m, now) {
   const head = m.mine || m.theirs || {};
@@ -419,7 +432,15 @@ function sideOf(r) {
   if (r.fd) chips.push({ word: 'First death', tone: 'bad' });
   if (r.died && r.traded === true) chips.push({ word: 'Traded', tone: null });
   if (r.died && r.traded === false) chips.push({ word: 'Not traded', tone: 'bad' });
-  if (r.clutch) chips.push({ word: `Clutch 1v${r.clutch.vs}${r.clutch.won === true ? ', won' : r.clutch.won === false ? ', lost' : ''}`, tone: r.clutch.won ? 'good' : null });
+  // Won only where the player lived through it (insights.js clutchWonAlive,
+  // the rule of every other surface): left last and killed, a round the spike
+  // won after is no clutch of theirs, so the chip says the 1vN and no outcome;
+  // the round's Won and the death line say the rest.
+  if (r.clutch) {
+    const won = clutchWonAlive({ clutch: r.clutch, died: r.died === true ? true : r.died === false ? false : null });
+    const how = won ? ', won' : r.clutch.won === false ? ', lost' : '';
+    chips.push({ word: `Clutch 1v${r.clutch.vs}${how}`, tone: won ? 'good' : null });
+  }
   const kills = r.kills.length ? `${plural(r.kills.length, 'kill')} at ${r.kills.map(clockText).join(', ')}` : 'No kill';
   let death = 'Survived';
   if (r.died) {
@@ -478,7 +499,7 @@ function matchModel(m, o = {}) {
   });
   const scoreOf = (s, flip) => (s && s.score ? (flip ? `${s.score.them}-${s.score.us}` : `${s.score.us}-${s.score.them}`) : null);
   const score = scoreOf(mine) || scoreOf(theirs, true);
-  const g = (s) => (s && s.grade ? { score: String(s.grade.score), letter: s.grade.letter } : null);
+  const g = (s) => (s && s.grade ? { score: String(s.grade.score) } : null);
   return {
     ref: m.ref, partner: m.partner, expiresAt: m.expiresAt || null,
     title: [head.map || 'A shared match', score].filter(Boolean).join(', '),

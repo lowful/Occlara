@@ -21,6 +21,13 @@
  * own start and length decide again (confirm()). A duplicate is a match
  * counted twice in every pattern and twice in the role baseline.
  *
+ * NOT A MATCH THE PLAYER DELETED (9.2.3). It is not in the library, so a run
+ * filed it again from Riot's record under a new id, after a restart or in the
+ * same session. A delete that took is kept on disk for a year, the newest 500
+ * (review-store.js entomb), and while it is kept a match it names, by its
+ * Riot match id or by the time a recording never linked claimed, is left out
+ * (plan(), deletedHolds()), not filed new.
+ *
  * ONLY THE ACCOUNT IN SETTINGS. A run is for one Riot ID, and it stops before
  * listing and before every save once Settings holds another: a typo that was
  * somebody's real account, corrected, never files their matches, and what the
@@ -77,7 +84,7 @@ const passing = (status) => status === 0 || status === 408 || status === 429 || 
 
 function idle() {
   return { state: 'idle', account: null, late: false, found: 0, have: 0, skipped: 0, pending: 0, ambiguous: 0, old: 0,
-    total: 0, done: 0, graded: 0, upgraded: 0, failed: 0, items: [], error: null, message: null };
+    deleted: 0, total: 0, done: 0, graded: 0, upgraded: 0, failed: 0, items: [], error: null, message: null };
 }
 
 /** The window, map, agent and score a saved review would be linked with. */
@@ -143,6 +150,45 @@ function openOf(library) {
     // "not in the list" included, and its times are the file's.
     .filter((e) => e && e.meta && !e.meta.matchId && !e.meta.imported && e.meta.source !== 'riot' && e.review && e.review.kind === 'valorant')
     .map((e) => ({ id: e.meta.id, verified: !!e.review.verified, w: windowOf(e) }));
+}
+
+/**
+ * WHAT A SAVED RECORDING CLAIMS OF RIOT'S LIST (openOf), from its whole entry
+ * as the store keeps it ({ id, at, review }): { verified, w }, or null for any
+ * review that claims by its match id or not at all (linked, imported, from
+ * Riot's record alone, League). Kept when the player deletes it (index.js
+ * deleteMatch, review-store.js entomb), so a full run leaves out the match
+ * the recording would have claimed, while the delete is kept (deletedHolds).
+ */
+function claimOf(entry) {
+  const r = entry && entry.review;
+  if (!r || typeof r !== 'object' || !entry.id) return null;
+  const meta = { id: entry.id, at: Number.isFinite(entry.at) ? entry.at : r.at, matchId: r.matchId || null,
+    imported: r.imported === true, source: r.source || null };
+  const open = openOf([{ meta, review: r }])[0];
+  return open ? { verified: open.verified, w: open.w } : null;
+}
+
+/**
+ * The kept deletes' claims as claimsOf reads them, [{ id, verified, w }]: a
+ * row whose claim is not one (a file edited by hand) is passed over, never a
+ * throw in the run.
+ */
+function deletedOpen(gone) {
+  const out = [];
+  for (const g of Array.isArray(gone) ? gone : []) {
+    const c = g && g.claim;
+    const w = c && c.w;
+    if (!w || !Number.isFinite(w.startedAt) || !Number.isFinite(w.endedAt) || !(w.endedAt > w.startedAt)) continue;
+    const m = w.mctx && typeof w.mctx === 'object' ? w.mctx : {};
+    const s = m.score && typeof m.score === 'object' ? m.score : {};
+    out.push({ id: String(g.id), verified: !!c.verified, w: { startedAt: w.startedAt, endedAt: w.endedAt, mctx: {
+      map: typeof m.map === 'string' && m.map ? m.map : null,
+      agent: typeof m.agent === 'string' && m.agent ? m.agent : null,
+      score: { team: Number.isFinite(s.team) ? s.team : 0, enemy: Number.isFinite(s.enemy) ? s.enemy : 0, final: !!s.final },
+    } } });
+  }
+  return out;
 }
 
 /**
@@ -289,17 +335,30 @@ function sameLine(line, row) {
  * partner's typed by mistake, and checking against it would fill the
  * player's recording with that player's match (`held`, left alone).
  *
+ * A MATCH THE PLAYER DELETED IS NOT FILED AGAIN (9.2.3), while its delete is
+ * kept (a year, the newest 500). One whose Riot
+ * match id a delete kept (review-store.js entomb, `deleted`) is 'deleted',
+ * never fetched or graded, where it would have been 'new'. A recording the
+ * player kept is still checked against it as ever: the delete was of the
+ * review deleted, not of every recording of that time. One a deleted
+ * recording never linked claimed by its time is decided once Riot's record
+ * is in (deletedHolds), on the record's own start and length, as the
+ * recording would have been.
+ *
  * @param rows     every listed match, graded queue or not
  * @param library  [{ meta, review }]: every saved Valorant review's index row,
  *                 with the whole review for the ones not verified against Riot
  * @param active   Set of review ids whose own link is still running
  * @param real     optional Map matchId -> { start, end } from Riot's record
+ * @param deleted  optional, the kept deletes (review-store.js deleted()):
+ *                 [{ id, matchId, claim? }]
  * @returns [{ row, action, savedId, relink, held }], action one of
- *          'have' | 'stamp' | 'pending' | 'upgrade' | 'ambiguous' | 'new'
+ *          'have' | 'stamp' | 'pending' | 'upgrade' | 'ambiguous' | 'new' | 'deleted'
  */
-function plan(rows, library, active, real) {
+function plan(rows, library, active, real, deleted) {
   const lib = Array.isArray(library) ? library : [];
   const held = new Map(lib.filter((e) => e && e.meta && e.meta.matchId).map((e) => [e.meta.matchId, e]));
+  const gone = new Set((Array.isArray(deleted) ? deleted : []).map((g) => g && g.matchId).filter(Boolean));
   const { claims, claimed, near } = claimsOf(rows, openOf(lib), real);
   return rows.map((row, i) => {
     const h = held.get(row.matchId);
@@ -312,7 +371,8 @@ function plan(rows, library, active, real) {
       if (!sameLine(h.review.scoreline, row)) return { row, action: 'ambiguous', held: true };
       return { row, action: 'upgrade', savedId: h.meta.id, relink: true };
     }
-    return claimStep(row, claims.get(i) || [], claimed, active, near.get(i));
+    const step = claimStep(row, claims.get(i) || [], claimed, active, near.get(i));
+    return step.action === 'new' && gone.has(row.matchId) ? { row, action: 'deleted' } : step;
   });
 }
 
@@ -333,7 +393,7 @@ function whyNot(res) {
   if (/not found|Name#TAG/i.test(err)) {
     return { error: 'not-found', message: 'Riot has no account under that ID. Check the name and the tag.' };
   }
-  return { error: 'unreachable', message: "Riot's record could not be reached. Try again in a few minutes from Matches." };
+  return { error: 'unreachable', message: "Riot's record could not be reached. Try again in a few minutes with Connect in Settings." };
 }
 
 /**
@@ -356,7 +416,7 @@ function lateSummary(s, stopped) {
     parts.push(`${plural(s.ambiguous, 'match', 'matches')} could not be told apart from a recording, `
       + `so ${s.ambiguous === 1 ? 'it was' : 'they were'} left alone.`);
   }
-  if (stopped && n) parts.push('Riot stopped answering, so the rest can be checked later from Matches.');
+  if (stopped && n) parts.push('Riot stopped answering, so the rest can be checked later with Connect in Settings.');
   return parts.join(' ');
 }
 
@@ -379,12 +439,15 @@ function summary(s, stopped) {
   if (n) parts.push(`Graded ${plural(n, 'recent match', 'recent matches')} from Riot's record.`);
   else if (stopped) parts.push("Riot's record could not be reached, so nothing was graded.");
   else if (s.failed) parts.push("None of your recent matches could be fetched from Riot's record.");
-  else if (s.have && !s.pending && !s.ambiguous && !s.old) parts.push('Your recent matches are already in your library.');
+  else if (s.have && !s.pending && !s.ambiguous && !s.old && !s.deleted) parts.push('Your recent matches are already in your library.');
   // A match graded and then too old to keep was new; the old line says why.
   else if (!s.old) parts.push('There was nothing new to grade.');
-  if (s.have && (n || stopped || s.failed || s.pending || s.ambiguous || s.old)) {
+  if (s.have && (n || stopped || s.failed || s.pending || s.ambiguous || s.old || s.deleted)) {
     parts.push(`${plural(s.have, 'was', 'were')} already in your library.`);
   }
+  // A match the player deleted (9.2.3) is no match the library holds, and is
+  // said as left out, never as nothing new.
+  if (s.deleted) parts.push(`${plural(s.deleted, 'match you deleted was', 'matches you deleted were')} left out.`);
   if (s.failed && n) parts.push(`${plural(s.failed, 'match', 'matches')} could not be fetched.`);
   // A stop still linking holds back the match before it too, so this names
   // the wait, not whose recording each one is.
@@ -398,7 +461,7 @@ function summary(s, stopped) {
   if (s.old) {
     parts.push(`${plural(s.old, 'match was', 'matches were')} older than anything your library keeps.`);
   }
-  if (stopped && n) parts.push('Riot stopped answering, so the rest can be graded later from Matches.');
+  if (stopped && n) parts.push('Riot stopped answering, so the rest can be graded later with Connect in Settings.');
   return parts.join(' ');
 }
 
@@ -465,7 +528,7 @@ class Backfill {
       .catch((e) => {
         this.deps.log('[backfill] stopped on an error:', e && e.message);
         this.update(run, { state: 'error', error: 'failed',
-          message: 'Grading your recent matches stopped on an error. Try again from Matches.' });
+          message: 'Grading your recent matches stopped on an error. Try again with Connect in Settings.' });
       })
       .finally(() => { if (this.running === run) this.running = null; });
     return this.getStatus();
@@ -661,8 +724,10 @@ class Backfill {
       d.history.set([...rows, ...back].sort((a, b) => ((a && a.at) || 0) - ((b && b.at) || 0))
         .slice(-valorantReview.BASELINE_GAMES));
     } catch (e) { d.log('[backfill] could not put the baseline back', e && e.message); }
-    d.log(`[backfill] took back ${saved.length} reviews and put back ${changed.length + evicted.size} for ${run.account}, `
-      + 'which is no longer the Riot ID in Settings');
+    // Never whose: a Riot ID taken out of Settings is often another player's,
+    // and debug.log carries no other player's name (games.md).
+    d.log(`[backfill] took back ${saved.length} reviews and put back ${changed.length + evicted.size}: `
+      + 'the Riot ID they were graded for is no longer the one in Settings');
   }
 
   /** One request, at least GAP_MS after the last. Never throws. */
@@ -743,6 +808,45 @@ class Backfill {
   whole(id) {
     const d = this.deps;
     return d.whole ? d.whole(id) : ((d.library().find((e) => e && e.meta && e.meta.id === id) || {}).review || null);
+  }
+
+  /**
+   * The kept deletes (review-store.js deleted()), asked afresh each time: a
+   * file a scanner held at one ask answers with the session's own deletes
+   * then and is read again at the next (deletedHolds asks before every match
+   * it would file). [] when none, or when the store cannot be asked.
+   */
+  deletedNow() {
+    const d = this.deps;
+    if (!d.deleted) return [];
+    try {
+      const rows = d.deleted();
+      return Array.isArray(rows) ? rows : [];
+    } catch (e) {
+      d.log('[backfill] the deleted matches could not be read:', e && e.message);
+      return [];
+    }
+  }
+
+  /**
+   * WHETHER THIS IS A MATCH THE PLAYER DELETED (9.2.3), asked of a match about
+   * to be filed new from Riot's record, after confirm() has decided on its
+   * record. Its Riot match id kept with a delete, or the time a deleted
+   * recording never linked claimed, by the very claims a recording still in
+   * the library makes (claimsOf, any of them: one that would have left the
+   * match alone leaves it alone now), on Riot's own start and length once its
+   * record is in (run.real). Read afresh, so a recording deleted while the run
+   * goes on, no longer in confirm()'s library, still keeps its match.
+   */
+  deletedHolds(run, row) {
+    const gone = this.deletedNow();
+    if (!gone.length || !row) return false;
+    if (gone.some((g) => g && g.matchId && g.matchId === row.matchId)) return true;
+    const open = deletedOpen(gone);
+    if (!open.length) return false;
+    const i = run.rows.findIndex((r) => r.matchId === row.matchId);
+    if (i < 0) return false;
+    return (claimsOf(run.rows, open, run.real).claims.get(i) || []).length > 0;
   }
 
   /**
@@ -870,7 +974,7 @@ class Backfill {
     // The library is read once: the recordings' windows are kept with the run
     // for confirm(), and the index alone says later which got linked since.
     const library = d.library();
-    const planned = plan(listedRows, library, d.activeIds());
+    const planned = plan(listedRows, library, d.activeIds(), null, this.deletedNow());
     run.rows = listedRows;
     run.open = openOf(library);
     // STAMPS NEED NO REQUEST AND GRADE NOTHING, so they run over every listed
@@ -925,6 +1029,7 @@ class Backfill {
       have: count('have') + stamped,
       failed: stampFailed,
       pending, ambiguous, skipped: pending + ambiguous,
+      deleted: count('deleted'),
       total: todo.length, done: 0,
       items: todo.map((s) => itemOf(s.row, 'pending')).reverse(),
     });
@@ -970,6 +1075,14 @@ class Backfill {
           this.update(run, { done: this.status.done + 1, skipped: this.status.skipped + 1 });
           continue;
         }
+        // A MATCH THE PLAYER DELETED (9.2.3): its Riot match id kept with the
+        // delete, or the time a deleted recording claimed. Filed, it was back
+        // in Matches under a new id after every Connect.
+        if (now.action === 'new' && this.deletedHolds(run, now.row)) {
+          if (item) item.status = 'deleted';
+          this.update(run, { done: this.status.done + 1, deleted: this.status.deleted + 1 });
+          continue;
+        }
         try { built = this.build(now, got.riot, run.account); } catch (e) { d.log('[backfill] could not build', step.row.matchId, e.message); }
       }
       if (built === false) {
@@ -1004,11 +1117,12 @@ class Backfill {
       if (now.action === 'new' && d.evicts) {
         try { evicted = d.evicts(built.review) || []; } catch (e) { d.log('[backfill] could not read what a save pushes out', e && e.message); }
       }
-      // A REVIEW FROM RIOT'S RECORD ALONE COUNTS AS A GAME (8.7): claimed by
-      // its Riot match id before it is saved, and saved locked when the
-      // account has none left (the review page then shows Riot's numbers
-      // and the upgrade card). Anything but the server's own no is granted
-      // (account-service.js claim), and an upgrade of a recording is the
+      // A REVIEW FROM RIOT'S RECORD ALONE IS NO GAME (29 Nov 2026, the owner):
+      // the server grants the claim and counts nothing (usage.js 'riot'). Until
+      // then each one used a game and, past the last, was saved locked, so a
+      // free player who connected first had none left before recording a
+      // match. Asked still, so the server alone decides it; review-store.js
+      // opens the ones already locked. An upgrade of a recording is the
       // recording's game, counted as it was read.
       if (now.action === 'new' && d.claim && built.review.matchId) {
         let got = null;
@@ -1019,7 +1133,6 @@ class Backfill {
         // taken back (takeBack: the Riot ID was someone else's).
         if (got && got.granted !== false && !got.skipped && Array.isArray(run.claimed)) run.claimed.push(clientMatchId);
         if (run.cancelled) return;
-        if (got && got.granted === false) built.review.locked = true;
       }
       // A review that never reached the library is not graded, and gets no
       // baseline row: the library and the baseline would disagree about it.
@@ -1082,5 +1195,5 @@ class Backfill {
   }
 }
 
-module.exports = { Backfill, plan, windowOf, spansOf, claimsOf, sameLine, queueOk, passing, summary, lateSummary,
+module.exports = { Backfill, plan, windowOf, spansOf, claimsOf, claimOf, sameLine, queueOk, passing, summary, lateSummary,
   lateWanted, MAX_MATCHES, GAP_MS, RETRY_MS, QUEUES, SETTLE_MS, LATE_EVERY_MS, LATE_RECENT_MS, LATE_AGAIN_MS };

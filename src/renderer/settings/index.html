@@ -25,6 +25,8 @@
            below it mean. Hidden when only one game is available. -->
       <div id="gamepick" class="gamepick no-drag" hidden></div>
       <button id="close" class="icon-btn no-drag" title="Close"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg></button>
+      <!-- ORBIT: the page's grey sub line under its title. -->
+      <p class="page-sub">How Occlara records your matches, and what it shows you.</p>
     </header>
 
     <!-- THE TRAINING LOG (8.7): every setting is one ruled group, a heading,
@@ -69,7 +71,7 @@
         <div class="row">
           <div class="row-text">
             <h3>Record match video</h3>
-            <p class="hint">Recorded on this PC, so the review can show a clip of each moment. The video never leaves this PC.</p>
+            <p class="hint" id="rec-lead">Recorded on this PC, so the review can show a clip of each moment. The video never leaves this PC.</p>
           </div>
           <div class="ctl ctl-pair">
             <div class="seg" id="recording">
@@ -200,7 +202,7 @@
         <div class="row sub">
           <div class="row-text">
             <h4>Map</h4>
-            <p class="hint">The map you are playing on, with its art behind the card.</p>
+            <p class="hint">The map you are playing on.</p>
           </div>
           <div class="seg ctl" id="livemap">
             <button data-val="on">On</button>
@@ -210,7 +212,7 @@
         <div class="row sub">
           <div class="row-text">
             <h4>Agent</h4>
-            <p class="hint">Your agent and its portrait, once it is read off your own HUD.</p>
+            <p class="hint">Your agent and its portrait. Occlara does not read it during the match yet, so for now your review takes it from Riot's record.</p>
           </div>
           <div class="seg ctl" id="liveagent">
             <button data-val="on">On</button>
@@ -238,32 +240,21 @@
           </div>
         </div>
         <!-- THE LIVE RATING (the owner's second exception, 2026-11-26,
-             docs/claude/screen-silence.md "The live rating"): OFF by default,
-             a plain warning beside it and a confirm before it turns on. Main
-             decides everything (index.js syncLiveRating, liveView); this page
-             only writes the two switches and shows the widget's address. -->
+             docs/claude/screen-silence.md "The live rating"): OFF by default.
+             No warning and no confirm since 28 Nov 2026 (the owner): it shows
+             a number and what happened, never advice, and the player is
+             asked once, in onboarding or on Home. Main decides everything
+             (index.js syncLiveRating, liveView); this page only writes the
+             two switches and shows the widget's address. -->
         <div class="row sub" id="lr-row">
           <div class="row-text">
             <h4>Live rating</h4>
-            <p class="hint">Your match rating, 0.0 to 10.0, on the Recording screen while you play, moving as the kill feed shows your kills and deaths. Marked provisional: it usually reads lower than the confirmed rating in your review, and assists are not counted live.</p>
-            <p class="hint lr-warn" id="lr-warn">It shows a number about your play while you play. Riot does not approve apps that show real-time data that changes how you play. Occlara shows a number and what happened, never what to do. Your choice.</p>
+            <p class="hint">Your match rating, out of 100, on the Recording screen while you play, moving as the kill feed shows your kills and deaths. Marked provisional: it usually reads lower than the confirmed rating in your review, and assists are not counted live.</p>
             <p class="hint lr-needs" id="lr-needs" hidden>Needs Record match video on, at 720p or 1080p: the kill feed is read from the recording five times a second there. At 480p or with recording off too few of your kills were found to show a number, so the live rating stays off.</p>
           </div>
           <div class="seg ctl" id="liverating">
             <button data-val="on">On</button>
             <button data-val="off">Off</button>
-          </div>
-        </div>
-        <div class="rec-confirm" id="lr-confirm" role="alertdialog" aria-labelledby="lr-confirm-title" aria-describedby="lr-confirm-body" hidden>
-          <div class="rec-confirm-clip">
-            <div class="rec-confirm-box">
-              <p class="rec-confirm-title" id="lr-confirm-title">Show your rating while you play?</p>
-              <p class="hint rec-confirm-body" id="lr-confirm-body">Riot does not approve apps that show real-time data that changes how you play. Occlara shows a number and what happened, never what to do. Turning it on is your choice.</p>
-              <div class="rec-confirm-actions">
-                <button id="lr-keep-off" class="btn btn-primary sm" type="button">Keep it off</button>
-                <button id="lr-turn-on" class="btn btn-ghost sm" type="button">Turn it on</button>
-              </div>
-            </div>
           </div>
         </div>
         <div class="row sub" id="lrs-row">
@@ -382,6 +373,9 @@
           <div class="kv"><span>Pause / resume</span><kbd>Ctrl+Shift+P</kbd></div>
           <div class="kv"><span>Settings</span><kbd>Ctrl+Shift+S</kbd></div>
         </div>
+        <!-- Let go mid match (hotkeys.js hold): they are Valorant's crouch
+             and walk with a letter, and one pulled the window over the game. -->
+        <p class="hint keys-hint">During a match these shortcuts are let go, so your game gets the keys.</p>
       </section>
 
       <!-- WHAT'S NEW AND THE COMMUNITY: two ruled rows, each one line and its
@@ -442,7 +436,11 @@
 
       <section class="wip">
         <p class="wip-line">Occlara is a work in progress.</p>
-        <p class="wip-line">Found a bug or have feedback? Email
+        <!-- Report a problem (docs/claude/feedback.md) is the way in: the
+             page the profile menu's row opens. The email stays beside it. -->
+        <p class="wip-line">Found a bug or have feedback? Use
+          <button id="report-open" class="ver-link" type="button" title="Open Report a problem">Report a problem</button>
+          in the profile menu, or email
           <span id="support-email" class="wip-mail" title="Click to copy">support@occlara.app</span>
         </p>
         <p class="wip-line ver">

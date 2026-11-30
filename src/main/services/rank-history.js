@@ -16,6 +16,17 @@
  * once in three minutes, as it does Stats' Refresh. The history held stays
  * only as what a read that fails falls back to, as it always was.
  *
+ * A LINK THAT LANDS MID MATCH IS READ AT ONCE, HERE (9.2.3, `atLink`). The
+ * read past both caches is Home's, set off by the push of the save that
+ * linked, and since 9.2.3 that push waits for the match being played (index.js
+ * pushLibrary). Left to Home, the read came at the end of that NEXT match,
+ * before Riot had published it, and used up the server's one refresh in three
+ * minutes: that match's own link, seconds later, was answered from the five
+ * minute cache, and its RR, and the rank card, stayed a game behind until Home
+ * asked again six minutes on. So a link landing then has main read the history
+ * itself, one small request that tells no page anything, at the moment Home's
+ * went out before 9.2.3.
+ *
  * AN OUTAGE KEEPS THE LAST GOOD HISTORY (8.7.9). An answer with no points
  * never replaces a held one that has points for the same Riot ID, and a read
  * that fails returns what is held. With a `disk` the last good history is
@@ -60,11 +71,14 @@ class RankHistory {
    * @param now  the clock, a test's own
    * @param disk optional { load() => object|null, save(object) }, the last
    *             good history kept across restarts (userData)
+   * @param atLink optional () => riotId|null: the Riot ID to read the history
+   *             of as soon as a link lands, or null while a page will
    */
-  constructor({ get, now, disk }) {
+  constructor({ get, now, disk, atLink }) {
     this.get = get;
     this.now = now || Date.now;
     this.disk = disk || null;
+    this.atLink = typeof atLink === 'function' ? atLink : null;
     this.diskRead = false;
     this.diskRecord = null;
     this.cache = { at: 0, riotId: '', data: null, seq: 0 };
@@ -107,9 +121,16 @@ class RankHistory {
     this.cache = { at: 0, riotId: '', data: null, seq: this.seq };
   }
 
-  /** A review was just linked to Riot's record, so Riot has published a match. */
+  /**
+   * A review was just linked to Riot's record, so Riot has published a match:
+   * the next read goes past both caches. Where no page will make that read
+   * until the match being played is over (atLink), it is made now.
+   */
   published() {
     this.links++;
+    let id = null;
+    try { id = this.atLink ? this.atLink() : null; } catch { id = null; }
+    if (id) this.read(id, false).catch(() => {});
   }
 
   /**

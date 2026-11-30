@@ -9,6 +9,7 @@ const { pageWritable } = require('./config-keys');
 const { normaliseSettings: normaliseTrainerSettings } = require('../../shared/trainer-math');
 const store = require('../services/store');
 const advancedCoaching = require('../services/advanced-coaching');
+const liveRatingAsk = require('../services/live-rating-ask');
 const updater = require('../updater');
 const pcCheck = require('../services/pc-check');
 const { resOf } = require('../services/recorder');
@@ -47,13 +48,14 @@ function registerIpc(deps) {
 
   // ── the account (8.7) ─────────────────────────────────────────────────────
   if (account) {
-    safeHandle(C.ACCOUNT_GET, async () => account.view());
+    // The account key and the email go to Settings' own view alone (9.2, index.js accountForPage).
+    safeHandle(C.ACCOUNT_GET, async (e) => account.view(fromPage(e, 'settings')));
     safeHandle(C.ACCOUNT_SIGNIN, async () => account.signIn());
     safeHandle(C.ACCOUNT_SIGNOUT, async () => account.signOut());
     safeHandle(C.ACCOUNT_COPY_KEY, async () => account.copyKey());
     safeHandle(C.REFERRAL_GET, async () => account.referral());
     safeHandle(C.REFERRAL_COPY, async () => account.copyLink());
-    ipcMain.on(C.ACCOUNT_SIGNIN_CANCEL, () => guard('signInCancel', () => account.cancel()));
+    safeOn(C.ACCOUNT_SIGNIN_CANCEL, () => guard('signInCancel', () => account.cancel()));
   }
   // ── the Profile page (8.8) ────────────────────────────────────────────────
   // Main builds the page and opens its two links, each checked in index.js
@@ -127,7 +129,7 @@ function registerIpc(deps) {
     safeHandle(C.PRACTICE_MARK, async (_e, id) => practice.mark(typeof id === 'string' ? id : null));
     safeHandle(C.PRACTICE_REMOVE, async (_e, id) => practice.remove(typeof id === 'string' ? id : null));
     safeHandle(C.PRACTICE_TODAY, async () => practice.today());
-    ipcMain.on(C.PRACTICE_OPEN, (_e, key, title) => guard('practiceOpen', () => practice.open(typeof key === 'string' ? key : null, typeof title === 'string' ? title : null)));
+    safeOn(C.PRACTICE_OPEN, (_e, key, title) => guard('practiceOpen', () => practice.open(typeof key === 'string' ? key : null, typeof title === 'string' ? title : null)));
   }
   // ── the Trainer (docs/claude/trainer.md) ──────────────────────────────────
   // All local, and every one quiet mid match or sealed (trainer-store.js busy()).
@@ -138,8 +140,8 @@ function registerIpc(deps) {
     // Fight it again (shared/trainer-replay.js): null, and { ok: false, error: 'match' }, mid match or sealed.
     safeHandle(C.TRAINER_REPLAYS, async () => trainer.replays());
     safeHandle(C.TRAINER_REPLAYS_SEEN, async () => trainer.seen());
-    ipcMain.on(C.TRAINER_OPEN, (_e, id) => guard('trainerOpen', () => trainer.open(typeof id === 'string' ? id : null)));
-    ipcMain.on(C.TRAINER_PLAYING, (e, on) => guard('trainerPlaying', () => {
+    safeOn(C.TRAINER_OPEN, (_e, id) => guard('trainerOpen', () => trainer.open(typeof id === 'string' ? id : null)));
+    safeOn(C.TRAINER_PLAYING, (e, on) => guard('trainerPlaying', () => {
       // Only the Trainer's own page may let the keys go.
       if (on === true && !/[\\/]renderer[\\/]trainer[\\/]index\.html/.test(decodeURIComponent(String((e && e.sender && e.sender.getURL && e.sender.getURL()) || '')))) return;
       trainer.playing(on === true);
@@ -147,10 +149,10 @@ function registerIpc(deps) {
   }
   if (changelog) {
     safeHandle(C.CHANGELOG_NOTICE, async () => changelog.notice());
-    ipcMain.on(C.CHANGELOG_SEEN, (_e, version) => guard('changelogSeen', () => changelog.seen(version)));
+    safeOn(C.CHANGELOG_SEEN, (_e, version) => guard('changelogSeen', () => changelog.seen(version)));
   }
-  ipcMain.on(C.OPEN_UPGRADE, () => guard('upgrade', () => shell.openExternal(UPGRADE_URL)));
-  ipcMain.on(C.OPEN_ACCOUNT, () => guard('account', () => shell.openExternal(ACCOUNT_URL)));
+  safeOn(C.OPEN_UPGRADE, () => guard('upgrade', () => shell.openExternal(UPGRADE_URL)));
+  safeOn(C.OPEN_ACCOUNT, () => guard('account', () => shell.openExternal(ACCOUNT_URL)));
 
   // ── request/response ──────────────────────────────────────────────────────
   safeHandle(C.LICENSE_ACTIVATE, async (_e, key) => license.activate(key));
@@ -164,18 +166,46 @@ function registerIpc(deps) {
     // (config-keys.js): the sign in, the licence fields, the key and every
     // other key main alone writes are never a page's to set.
     const keep = pageWritable(partial);
-    // THE LIVE RATING turns ON only from Settings' own page, past its warning
-    // and its confirm (settings.js): from any other page the switch can only
-    // go off. Turning it off is anyone's.
+    // THE LIVE RATING turns ON through CONFIG_SET only from Settings' own
+    // page: from any other page the switch can only go off. Turning it off
+    // is anyone's. No warning and no confirm (the owner, 28 Nov 2026): it
+    // shows a number and what happened, never advice. Settings setting it
+    // either way answers its one question for good (live-rating-ask.js).
     if (keep.liveRating === true && !fromSettings(_e)) delete keep.liveRating;
     if (keep.liveRatingStream === true && !fromSettings(_e)) delete keep.liveRatingStream;
     for (const [k, v] of Object.entries(keep)) store.set(k, v);
+    if (typeof keep.liveRating === 'boolean' && fromSettings(_e)) store.set('liveRatingAsked', true);
     controller.onConfigChanged?.();
     return { ok: true, config: snapshotConfig() };
   });
 
+  // THE LIVE RATING'S ONE QUESTION (the owner, 28 Nov 2026,
+  // services/live-rating-ask.js): Off or On, asked once. Taken from
+  // onboarding's own window and its main frame (its "Live rating while you
+  // play" step, the tour run again after a logout included), and from Home's
+  // own view and its main frame only while main is asking there
+  // (controller.liveRatingAskOpen: onboarded, not yet answered, Valorant,
+  // nothing recording, no seal, no review being built). Anything but a
+  // boolean, or any other sender, writes nothing.
+  safeHandle(C.LIVE_RATING_ANSWER, async (_e, on) => {
+    const now = () => ({ ok: false, on: store.get('liveRating') === true });
+    if (typeof on !== 'boolean') return now();
+    const fromTour = fromPage(_e, 'onboarding');
+    const fromHome = !fromTour && fromPage(_e, 'home') && controller.liveRatingAskOpen?.() === true;
+    if (!fromTour && !fromHome) return now();
+    const r = liveRatingAsk.answer(store, on);
+    if (!r.ok) return now();
+    controller.onConfigChanged?.();
+    return { ok: true, on: store.get('liveRating') === true };
+  });
+
   safeHandle(C.STATE_GET, async () => controller.getState());
   safeHandle(C.SHELL_GET, async () => controller.getShell());
+  // The history (9.1, the owner's item 7): a page's back arrow or its mouse's side buttons, and what it allows now.
+  safeHandle(C.HISTORY_GO, async (_e, m) => (controller.navHistory ? controller.navHistory(m && typeof m === 'object' ? { dir: m.dir, from: m.from, fallback: m.fallback } : null) : null));
+  safeHandle(C.HISTORY_GET, async () => (controller.historyState ? controller.historyState() : null));
+  // Still while recording (9.1, the owner's item 9): what a surface loading now should be.
+  safeHandle(C.STILL_GET, async () => (controller.stillState ? controller.stillState() : { still: false }));
   safeHandle(C.LIVE_GET, async () => (controller.getLive ? controller.getLive() : null));
   // The stream widget's address to the clipboard, main's to copy (the live rating).
   safeHandle(C.STREAM_WIDGET_COPY, async (_e, size) => (controller.copyRatingWidget ? controller.copyRatingWidget(size === 'compact' ? 'compact' : 'standard') : { ok: false }));
@@ -184,6 +214,12 @@ function registerIpc(deps) {
   // Ask Coach's match (8.5.0): the list and the chip, main's to decide.
   safeHandle(C.CHAT_MATCHES, async () => controller.chatMatches());
   safeHandle(C.CHAT_MATCH, async (_e, id) => controller.chatMatch(typeof id === 'string' ? id : null));
+  // A round link, a reply reported, an ID copied (Nov 2026): main decides each, nothing mid match.
+  safeHandle(C.CHAT_ROUND, async (_e, id, round) => (controller.chatRound
+    ? controller.chatRound(typeof id === 'string' ? id : null, Number.isInteger(round) ? round : null) : { ok: false }));
+  safeHandle(C.CHAT_REPORT, async (_e, report) => (controller.chatReport
+    ? controller.chatReport(report && typeof report === 'object' ? report : {}) : { ok: false }));
+  safeHandle(C.CHAT_COPY, async (_e, text) => (controller.chatCopy ? controller.chatCopy(text) : { ok: false }));
 
   safeHandle(C.STATS_TEST, async () => controller.testTracker());
 
@@ -206,10 +242,14 @@ function registerIpc(deps) {
   safeHandle(C.IMPORT_START, async (_e, id) => controller.importStart(typeof id === 'string' ? id : null));
   safeHandle(C.IMPORT_CANCEL, async () => controller.importCancel());
   safeHandle(C.IMPORT_CLOSE, async () => controller.importClose());
-  safeHandle(C.IMPORT_DELETE, async (_e, id) => controller.importDelete(typeof id === 'string' ? id : null));
   safeHandle(C.IMPORT_ACTION, async (_e, what, id) => controller.importAction(String(what || ''), typeof id === 'string' ? id : null));
   safeHandle(C.CLIPS_USAGE, async () => controller.clipsUsage());
   safeHandle(C.CLIPS_CLEAR, async () => controller.clearClips());
+  // Deleting and storage (9.1, the owner's item 18): a whole match, one clip, a clip's file in Explorer, what is kept.
+  safeHandle(C.MATCH_DELETE, async (_e, id) => controller.deleteMatch(typeof id === 'string' ? id : null));
+  safeHandle(C.CLIP_DELETE, async (_e, id, name) => controller.deleteClip(typeof id === 'string' ? id : null, typeof name === 'string' ? name : null));
+  safeHandle(C.CLIP_REVEAL, async (_e, id, name) => controller.revealClip(typeof id === 'string' ? id : null, typeof name === 'string' ? name : null));
+  safeHandle(C.STORAGE_GET, async () => controller.storage());
   // Onboarding's PC check (8.3.1): what Node can tell of this PC, and the
   // recorder's encoder asks for the page to put to WebCodecs. Called through
   // the module, so check:onboardingriot can stand facts in for this PC's.
@@ -232,38 +272,44 @@ function registerIpc(deps) {
   safeHandle(C.AILOG_ASK, async (_e, payload) => controller.askAboutFrame(payload));
   safeHandle(C.APP_VERSION, async () => updater.getStatus());
   safeHandle(C.APP_UPDATE_CHECK, async () => updater.checkNow());
+  // THE UPDATER IN THE BAR (9.1): what its control may show (null while the
+  // player is playing), and its "Restart to update", taken from the bar's own
+  // document alone (the main window, registry 'main') and refused mid match.
+  safeHandle(C.UPDATE_GET, async () => updater.view());
+  safeHandle(C.UPDATE_INSTALL, async (e) => (fromPage(e, 'main') ? updater.install() : { ok: false, error: 'not-ready' }));
 
   // ── fire-and-forget commands ──────────────────────────────────────────────
-  ipcMain.on(C.COACH_START,    () => guard('start',    () => controller.start()));
-  ipcMain.on(C.COACH_STOP,     () => guard('stop',     () => controller.stop()));
-  ipcMain.on(C.COACH_PAUSE,    () => guard('pause',    () => controller.pauseResume()));
+  safeOn(C.COACH_START,    () => guard('start',    () => controller.start()));
+  safeOn(C.COACH_STOP,     () => guard('stop',     () => controller.stop()));
+  safeOn(C.COACH_PAUSE,    () => guard('pause',    () => controller.pauseResume()));
   // The one window (8.1): a page by its id, and the top strip's buttons.
-  ipcMain.on(C.SHELL_NAV,      (_e, page) => guard('nav', () => controller.showPage(String(page || ''))));
-  ipcMain.on(C.SHELL_WINDOW,   (_e, action) => guard('window', () => controller.windowAction(String(action || ''))));
+  safeOn(C.SHELL_NAV,      (_e, page) => guard('nav', () => controller.showPage(String(page || ''))));
+  safeOn(C.SHELL_WINDOW,   (_e, action) => guard('window', () => controller.windowAction(String(action || ''))));
   // A page painted itself armed (8.2), checked against the view that sent it.
-  ipcMain.on(C.PAGE_READY,     (e, page) => guard('pageReady', () => controller.pageReady(String(page || ''), e.sender)));
-  ipcMain.on(C.OPEN_SETTINGS,  () => guard('settings', () => controller.openSettings()));
-  ipcMain.on(C.OPEN_HISTORY,   () => guard('history',  () => controller.openHistory()));
-  ipcMain.on(C.OPEN_CHAT,      () => guard('chat',     () => controller.openChat()));
+  safeOn(C.PAGE_READY,     (e, page) => guard('pageReady', () => controller.pageReady(String(page || ''), e.sender)));
+  safeOn(C.OPEN_SETTINGS,  (_e, at) => guard('settings', () => controller.openSettings(at === 'clips' ? 'clips' : null)));
+  // The row Settings was opened at (9.1), taken once by Settings as it shows.
+  safeHandle(C.SETTINGS_AT, async () => (typeof controller.settingsAt === 'function' ? controller.settingsAt() : null));
+  safeOn(C.OPEN_HISTORY,   () => guard('history',  () => controller.openHistory()));
+  safeOn(C.OPEN_CHAT,      () => guard('chat',     () => controller.openChat()));
   // Home's Rank journey names the journey; anything else a page sends is Stats as it is.
-  ipcMain.on(C.OPEN_STATS,     (_e, what) => guard('stats', () => controller.openStats(what === 'journey' ? 'journey' : null)));
-  ipcMain.on(C.OPEN_WEEKLY,    () => guard('weekly',   () => controller.openWeekly()));
-  ipcMain.on(C.OPEN_LEARN,     () => guard('learn',    () => controller.openLearn()));
-  ipcMain.on(C.OPEN_REVIEW,    () => guard('review',   () => controller.openReview()));
-  ipcMain.on(C.OPEN_AILOG,     (_e, sessionId) => guard('ailog', () => controller.openAiLog(sessionId)));
-  ipcMain.on(C.OPEN_CHAT_SEEDED, (_e, seed) => guard('chatSeeded', () => controller.openChatSeeded(seed)));
+  safeOn(C.OPEN_STATS,     (_e, what) => guard('stats', () => controller.openStats(what === 'journey' ? 'journey' : null)));
+  safeOn(C.OPEN_WEEKLY,    () => guard('weekly',   () => controller.openWeekly()));
+  safeOn(C.OPEN_LEARN,     () => guard('learn',    () => controller.openLearn()));
+  safeOn(C.OPEN_AILOG,     (_e, sessionId) => guard('ailog', () => controller.openAiLog(sessionId)));
+  safeOn(C.OPEN_CHAT_SEEDED, (_e, seed) => guard('chatSeeded', () => controller.openChatSeeded(seed)));
   // At one of its rounds when a page names one (8.7, Moments): a positive
   // integer and nothing else reaches the review.
-  ipcMain.on(C.REVIEW_OPEN,    (_e, id, round) => guard('reviewOpen',
+  safeOn(C.REVIEW_OPEN,    (_e, id, round) => guard('reviewOpen',
     () => controller.openReviewById(id, Number.isInteger(round) && round > 0 ? round : null)));
-  ipcMain.on(C.REVIEW_AILOG,   (_e, id, at) => guard('reviewAiLog', () => controller.openReviewAiLog(id, at)));
+  safeOn(C.REVIEW_AILOG,   (_e, id, at) => guard('reviewAiLog', () => controller.openReviewAiLog(id, at)));
   // The account page, or the sign up page for the licence window's "Get one":
   // a page names which, never a URL.
-  ipcMain.on(C.OPEN_PURCHASE,  (_e, which) => guard('purchase',
+  safeOn(C.OPEN_PURCHASE,  (_e, which) => guard('purchase',
     () => shell.openExternal(which === 'signup' ? SIGNUP_URL : PURCHASE_URL)));
-  ipcMain.on(C.LICENSE_LOGOUT, () => guard('logout',   () => controller.logout()));
-  ipcMain.on(C.ONBOARDING_DONE,() => guard('onboarding', () => controller.finishOnboarding()));
-  ipcMain.on(C.APP_QUIT,       () => guard('quit',     () => controller.quit()));
+  safeOn(C.LICENSE_LOGOUT, () => guard('logout',   () => controller.logout()));
+  safeOn(C.ONBOARDING_DONE,() => guard('onboarding', () => controller.finishOnboarding()));
+  safeOn(C.APP_QUIT,       () => guard('quit',     () => controller.quit()));
 }
 
 /** A write that came from Settings' own page (its frame's file under renderer/settings). */
@@ -273,8 +319,10 @@ function registerIpc(deps) {
  * webContents' main frame. Never told by a URL, which another page or a frame
  * inside one could carry.
  */
-function fromSettings(e) {
-  const view = registry.get('settings');
+function fromSettings(e) { return fromPage(e, 'settings'); }
+/** The same test for any page or window by its registry id (the live rating's question: Home, onboarding). */
+function fromPage(e, id) {
+  const view = registry.get(id);
   const wc = view && view.webContents;
   if (!wc || (typeof wc.isDestroyed === 'function' && wc.isDestroyed())) return false;
   if (!e || e.sender !== wc) return false;
@@ -352,15 +400,25 @@ function snapshotConfig() {
 /**
  * Whether a call came from one of our own pages (8.11). web-guard already holds
  * every window to our files, so this is the second lock: a frame that is not a
- * file under src/renderer is refused. A call with no frame to read (a stand in
- * in a test, a frame already gone) is let through, as before.
+ * file under src/renderer is refused.
+ *
+ * A REAL CALL WITHOUT A FRAME TO READ IS REFUSED (9.2). Every message a page
+ * sends has its webContents as `sender`; its frame is null only once that frame
+ * has navigated or gone, and its URL empty only before it has a document, and
+ * neither is a page of ours to answer. Before 9.2 both were let through, and
+ * the fire and forget channels below (start, stop, quit, the account's links)
+ * never asked at all. Only an event with no sender, which no page can send (a
+ * check's ipcMain.emit in main, a test's stand in), is taken without a frame.
+ * test:ipcsender drives every channel this file registers.
  */
 function fromOwnPage(event) {
-  const f = event && event.senderFrame;
-  if (!f) return true;
+  if (!event || !event.sender) return true;
+  let f = null;
+  try { f = event.senderFrame; } catch { return false; }
+  if (!f) return false;
   let url = '';
-  try { url = f.url; } catch { return true; }
-  return !url || isOwnPage(url);
+  try { url = f.url; } catch { return false; }
+  return !!url && isOwnPage(url);
 }
 
 function safeHandle(channel, fn) {
@@ -375,6 +433,17 @@ function safeHandle(channel, fn) {
       console.error(`[ipc] ${channel} failed:`, err.message);
       return { ok: false, error: err.message };
     }
+  });
+}
+
+/** A fire and forget channel, held to our own pages as an invoke is (9.2). */
+function safeOn(channel, fn) {
+  ipcMain.on(channel, (event, ...args) => {
+    if (!fromOwnPage(event)) {
+      console.warn(`[ipc] ${channel} refused: not one of our pages`);
+      return;
+    }
+    fn(event, ...args);
   });
 }
 

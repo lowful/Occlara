@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Welcome tour. Five short pages instead of one long list, because the old
+ * Welcome tour. Six short pages instead of one long list, because the old
  * single card asked the player to read five numbered steps and a settings
  * question before they could get to a match.
  *
@@ -76,6 +76,8 @@ function go(next) {
   connectBtn.classList.toggle('btn-primary', !connected);
   // The PC check runs as its page opens, once (checkPc).
   if (pages[index] && pages[index].id === 'ob-watch') checkPc();
+  // The live rating's question is answered as its step is shown (lrShown).
+  if (pages[index] && pages[index].id === 'ob-live') lrShown();
 }
 
 backBtn.addEventListener('click', () => go(index - 1));
@@ -105,14 +107,23 @@ window.addEventListener('keydown', (e) => {
  * every match) picks and goes on, as Enter in a form's last field sends it.
  * Enter anywhere else is Next, as it was. The Riot ID field and Connect take
  * their Enter for themselves (below).
+ *
+ * THE FLAG KEY'S OWN BUTTONS NEVER TURN THE PAGE (9.2.3). Change waits for
+ * the next key pressed, on its own page, and Turn off hides itself: decided
+ * after the click, Change was then the page's only control left, Next was
+ * pressed, and the tour went on with the control still waiting at the
+ * window. The next key was swallowed, a refusal written on the page left
+ * behind, or an F key bound with nothing on screen saying so. So whether the
+ * page turns is decided before the click, and never for them.
  */
 function enterKey(e) {
   const btn = e.target && typeof e.target.closest === 'function' ? e.target.closest('button') : null;
   if (!btn) { nextBtn.click(); return; }
   e.preventDefault();
   if (btn.disabled) return;
+  const goOn = btn !== nextBtn && !btn.closest('#ob-flagkey') && lastControl(btn);
   btn.click();
-  if (btn !== nextBtn && lastControl(btn)) nextBtn.click();
+  if (goOn) nextBtn.click();
 }
 
 /** Whether `el` is the last control of its page that can be used, in the page's own order. */
@@ -360,6 +371,59 @@ async function checkPc() {
   }
 }
 
+// ── Live rating while you play (the owner, 28 Nov 2026) ─────────────────────
+// THE LIVE RATING'S ONE QUESTION, asked here once (docs/claude/screen-silence.md
+// "The live rating"): Off the default choice, no warning and no confirm, since
+// it shows a number and what happened, never advice. Main sets the switch and
+// marks the question answered (LIVE_RATING_ANSWER, services/live-rating-ask.js),
+// so Home never asks it again. THE STEP SHOWN IS THE ANSWER AS IT STANDS: Off,
+// or on a tour run again after a logout whatever is saved, sent once the saved
+// value is known, so a choice made in Settings is never reset by passing it;
+// a pick answers again, as every choice in the tour saves the moment it is
+// made. Declared before go(0) runs at the foot of the page.
+const lrOffBtn = document.getElementById('ob-lr-off');
+const lrOnBtn = document.getElementById('ob-lr-on');
+let lrPick = false;          // what the step shows: Off until the saved value or a pick says otherwise
+let lrPicked = false;        // the player picked on this step
+let lrSent = false;          // the step was shown, its answer as it stands asked for
+let lrDelivered = false;     // an answer from this step was handed to main
+let lrSaved = null;          // the saved value, once read
+const lrRead = Promise.resolve()
+  .then(() => window.occlara.getConfig())
+  .then((cfg) => { lrSaved = !!(cfg && cfg.liveRating === true); if (!lrPicked) { lrPick = lrSaved; paintLr(); } })
+  .catch(() => { lrSaved = false; });
+
+function paintLr() {
+  if (!lrOffBtn || !lrOnBtn) return;
+  lrOffBtn.setAttribute('aria-checked', String(!lrPick));
+  lrOnBtn.setAttribute('aria-checked', String(lrPick));
+  // One stop for Tab, the picked choice (radioKey moves between them).
+  lrOffBtn.tabIndex = lrPick ? -1 : 0;
+  lrOnBtn.tabIndex = lrPick ? 0 : -1;
+}
+function lrAnswer(on) {
+  if (!window.occlara || typeof window.occlara.answerLiveRating !== 'function') return;
+  lrDelivered = true;
+  Promise.resolve(window.occlara.answerLiveRating(on === true)).catch(() => {});
+}
+/** The step was shown: its answer as it stands, once, after the saved value is read. */
+function lrShown() {
+  if (lrSent) return;
+  lrSent = true;
+  lrRead.then(() => { if (!lrPicked) lrAnswer(lrPick); });
+}
+function lrChoose(on) {
+  lrPicked = true;
+  // A pick of what is shown, already answered, says nothing new.
+  const changed = on !== lrPick || !lrDelivered;
+  lrPick = on;
+  paintLr();
+  if (changed) lrAnswer(on);
+}
+if (lrOffBtn) lrOffBtn.addEventListener('click', () => lrChoose(false));
+if (lrOnBtn) lrOnBtn.addEventListener('click', () => lrChoose(true));
+paintLr();
+
 // The Riot ID saves as it is typed, like Settings, so leaving the tour at any
 // point keeps it.
 const riotEl = document.getElementById('ob-riot');
@@ -520,7 +584,8 @@ function paintBackfill(s) {
     const grade = document.createElement('span');
     const tone = x.grade && window.GradeView ? window.GradeView.gradeTone(x.grade) : '';
     grade.className = 'ob-bf-grade' + (tone ? ' ' + tone : '');
-    grade.textContent = x.grade ? `${x.grade.score} ${x.grade.letter}` : '';
+    grade.textContent = x.grade ? String(x.grade.score) : '';
+    if (x.grade) grade.title = `Grade ${x.grade.score}`;
     if (x.grade && x.grade.provisional) grade.title = 'Provisional: some of the record was missing';
     row.append(name, res, grade);
     bfList.append(row);

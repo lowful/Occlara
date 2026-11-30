@@ -31,8 +31,11 @@
  * Pure, no Electron.
  */
 
+const { gaveBack } = require('./uneven');
 const { isAvoidable } = require('./death-causes');
 const { satOut, satOutNote } = require('./sat-out');
+// What a League mode, or the map it is played on, has none of.
+const lolGrader = require('./lol-grader');
 
 // "1 deaths", "traded a teammate 1 times" and "of the 1 deaths" all reached the
 // evidence lines, which are the sentences a player checks the grade against.
@@ -125,6 +128,36 @@ const NONE_AVOIDABLE = 'no avoidable death on record';
 const NONE_COUNTED = 'no death with your team ahead in a lost round';
 
 /*
+ * WHAT DECISIONS LEAVES UNJUDGED (9.2.3, the deep hunt, riot-record.md "A
+ * side short of five"). An untraded death in a lost round whose five a side
+ * standing Riot's record proves wrong or cannot rule out (`uneven`) is
+ * neither a flag nor a clean round where the team may have been ahead: the
+ * count holds a player too many on one side, so the lead may be real or none
+ * at all. Counted clean, the leaver match of test:riotrecord said "no
+ * avoidable death on record" at 91, though its round 8 stood 4 against 3
+ * (five a side 5 against 3), a real advantage given back that grades 78
+ * alone; the five a side flags gave 66. So such a round leaves the rounds
+ * Decisions is judged over, and the evidence says how many, in place of the
+ * line that says nothing was found (88 there).
+ *
+ * BY WHICH SIDE MAY BE SHORT (uneven.js gaveBack, the second review of the
+ * branch). Ours, and a counted lead is the one in doubt. Theirs alone, and a
+ * counted lead is a real one and a flag, as it always was, while a level
+ * count may hide a lead: the enemy leaver's seven deaths that really stood 5
+ * against 4 and 4 against 3 read level, were counted clean and gave 96 with
+ * "no death with your team ahead in a lost round".
+ *
+ * It never says a team was short: in a queue of smaller teams every round is
+ * uneven by its roster, though the teams were whole, so it says what the
+ * record cannot. A round flagged by anything else stays flagged. A five a
+ * side match has none, byte for byte.
+ */
+const UNJUDGED = 'not judged in ';
+const unjudgedLine = (n) => `${UNJUDGED}${plural(n, 'round')} where Riot's record cannot say how many were alive`;
+/** Whether a category's evidence line is that one: a category that left rounds unjudged is never a best (progress.js). */
+const isUnjudged = (line) => typeof line === 'string' && line.startsWith(UNJUDGED);
+
+/*
  * A SHORT MATCH IS JUDGED OVER TWELVE ROUNDS (8.5.0, the player's choice).
  * Decisions is a curve over the share of rounds a death was flagged in, so in
  * a six round Swiftplay one flag is a sixth of the match: one label moved the
@@ -172,10 +205,18 @@ function valorant(input) {
   const isVerified = verified.length > 0;
   const role = input.role || null;
   const sl = input.scoreline || null;
+  // THE SCORE'S ROUND COUNT GOES WITH THE SCOREBOARD'S DEATHS (9.2.3, the
+  // deep hunt), both the whole match's. From the screen alone the deaths are
+  // the rounds the coach watched, and so is what they are over: a session
+  // started in round 15 of a 13 to 9 holds rounds 15 to 22, and Survival read
+  // its 5 deaths over the score's 22 rounds, 97 and "5 deaths in 22 rounds"
+  // above 8 round cards (the real Abyss match watched from round 15: 97 and
+  // "9 deaths in 24 rounds", where its 10 rounds grade 58).
+  const scoreboard = !!(sl && num(sl.deaths) !== null);
   const total = isVerified ? verified.length
-    : (num(input.totalRounds) ? Math.max(0, num(input.totalRounds) - satOutCount) : rows.length);
+    : (scoreboard && num(input.totalRounds) ? Math.max(0, num(input.totalRounds) - satOutCount) : rows.length);
   const deaths = isVerified ? verified.filter((r) => r.died).length
-    : (sl && num(sl.deaths) !== null ? sl.deaths : rows.filter((r) => r.died).length);
+    : (scoreboard ? sl.deaths : rows.filter((r) => r.died).length);
   const notes = [];
   // LINKED, AND EVERY VERIFIED ROUND SAT OUT (8.8 review). The link is read on
   // every round, not the rounds played: a whole match AFK left no verified row
@@ -333,8 +374,10 @@ function valorant(input) {
   if (total >= 3 && (hasFeed || looked.length)) {
     const flagged = new Set();
     // A traded death keeps the advantage, so it is not one given back (8.7.2).
-    const thrown = verified.filter((r) => r.died && r.aliveAtDeath && r.aliveAtDeath.mates > r.aliveAtDeath.enemies && r.result === 'lost'
-      && r.traded !== true);
+    // Nor is a death in a round whose five a side standing Riot's record
+    // proves wrong or cannot rule out (9.2.3, insights.js the same), unless
+    // the enemy alone may be short: the lead it counts is then a real one.
+    const thrown = verified.filter((r) => gaveBack(r) === true);
     for (const r of thrown) flagged.add(r.n);
     // An ultimate held through a death is a flag only where it could have won
     // or escaped the fight (8.7.2): a Sentinel's or a Controller's is a site
@@ -346,20 +389,35 @@ function valorant(input) {
     for (const r of ult) flagged.add(r.n);
     const avoid = looked.filter((r) => isAvoidable(r.forensics.cause));
     for (const r of avoid) flagged.add(r.n);
-    let s = curve(decisionsShare(flagged.size, total), DECISIONS_CURVE);
-    const clutches = verified.filter((r) => r.clutch && r.clutch.won === true).length;
-    s += Math.min(8, clutches * 4);
-    decisions.score = s;
-    if (thrown.length) decisions.evidence.push(`died with the team ahead in numbers and lost the round ${times(thrown.length)}`);
-    if (ult.length) decisions.evidence.push(`died with the ultimate ready ${times(ult.length)}`);
-    if (looked.length) {
-      decisions.evidence.push(looked.length === 1
-        ? `the one death the coach looked at was ${avoid.length ? '' : 'not '}avoidable`
-        : `${avoid.length} of the ${looked.length} deaths the coach looked at ${avoid.length === 1 ? 'was' : 'were'} avoidable`);
+    // Neither flagged nor clean (unjudgedLine): an untraded death in a lost
+    // round the team may have been ahead in, the record unable to say, and
+    // flagged by nothing else, leaves the rounds judged.
+    const unjudged = verified.filter((r) => gaveBack(r) === null && !flagged.has(r.n));
+    const judged = total - unjudged.length;
+    if (judged >= 3) {
+      let s = curve(decisionsShare(flagged.size, judged), DECISIONS_CURVE);
+      // A clutch won ALIVE (9.1, the AI audit; insights.js clutchWonAlive): a
+      // player who died after being left last, the round then won by the spike,
+      // won it for the team and was credited a clutch here and in the lists.
+      const clutches = verified.filter((r) => r.clutch && r.clutch.won === true && r.died === false).length;
+      s += Math.min(8, clutches * 4);
+      decisions.score = s;
+      if (thrown.length) decisions.evidence.push(`died with the team ahead in numbers and lost the round ${times(thrown.length)}`);
+      if (ult.length) decisions.evidence.push(`died with the ultimate ready ${times(ult.length)}`);
+      if (looked.length) {
+        decisions.evidence.push(looked.length === 1
+          ? `the one death the coach looked at was ${avoid.length ? '' : 'not '}avoidable`
+          : `${avoid.length} of the ${looked.length} deaths the coach looked at ${avoid.length === 1 ? 'was' : 'were'} avoidable`);
+      }
+      if (clutches) decisions.evidence.push(`won ${clutches} clutch${clutches === 1 ? '' : 'es'}`);
+      if (unjudged.length) decisions.evidence.push(unjudgedLine(unjudged.length));
+      if (!decisions.evidence.length) decisions.evidence.push(input.riotOnly ? NONE_COUNTED : NONE_AVOIDABLE);
+      if (judged < SHORT_MATCH_ROUNDS) decisions.evidence.push(SHORT_MATCH_LINE);
+    } else {
+      // Under the floor once those rounds are out: no score, never one on a
+      // share of two (decisionsShare of none gave the curve's top, 96).
+      notes.push(`Decisions is not graded: too few rounds are left to judge once ${plural(unjudged.length, 'round')} where Riot's record cannot say how many were alive ${unjudged.length === 1 ? 'is' : 'are'} set aside.`);
     }
-    if (clutches) decisions.evidence.push(`won ${clutches} clutch${clutches === 1 ? '' : 'es'}`);
-    if (!decisions.evidence.length) decisions.evidence.push(input.riotOnly ? NONE_COUNTED : NONE_AVOIDABLE);
-    if (total < SHORT_MATCH_ROUNDS) decisions.evidence.push(SHORT_MATCH_LINE);
   }
 
   return finish([survival, impact, teamplay, decisions], !isVerified, notes);
@@ -386,10 +444,18 @@ function lol(review) {
   const g = review.game || {};
   const min = num(g.durationSec) ? g.durationSec / 60 : null;
   const support = /support|utility/i.test(g.role || '');
+  // WHAT A MODE HAS TO GRADE (9.2.3). ARAM has no wards to place, and Arena
+  // ('CHERRY') no minions, wards or objectives: graded on the Rift's terms an
+  // ARAM game took Vision 40 on a ward score of 0, and an Arena game Farming
+  // 35 on 0 CS. A mode not recorded is the Rift. By the map as well as the
+  // mode (lol-grader.js noWards): ARAM is one of several modes on the Howling
+  // Abyss, and none of them has wards.
+  const arena = lolGrader.isArena(g.mode, g.map);
+  const noWards = lolGrader.noWards(g.mode, g.map);
   const notes = [];
 
-  const farming = { key: 'farming', label: 'Farming', weight: support ? 0 : 25, score: null, evidence: [] };
-  if (!support && min && num(s.cs) !== null) {
+  const farming = { key: 'farming', label: 'Farming', weight: support || arena ? 0 : 25, score: null, evidence: [] };
+  if (!support && !arena && min && num(s.cs) !== null) {
     const cpm = s.cs / min;
     farming.score = curve(cpm, [[3.5, 35], [5, 55], [6.5, 70], [8, 85], [9.5, 96]]);
     farming.evidence.push(`${s.cs} CS, ${round1(cpm)} a minute`);
@@ -407,25 +473,31 @@ function lol(review) {
     if (f.caughtAlone) survival.evidence.push(`${f.caughtAlone} caught alone`);
   }
 
-  const vision = { key: 'vision', label: 'Vision', weight: support ? 35 : 20, score: null, evidence: [] };
-  if (min && num(s.ward) !== null) {
+  const vision = { key: 'vision', label: 'Vision', weight: noWards ? 0 : support ? 35 : 20, score: null, evidence: [] };
+  if (!noWards && min && num(s.ward) !== null) {
     const wpm = s.ward / min;
     vision.score = curve(wpm, support ? [[0.8, 40], [1.4, 60], [2, 76], [2.6, 90]] : [[0.25, 40], [0.5, 58], [0.8, 74], [1.2, 90]]);
     vision.evidence.push(`vision score ${s.ward}, ${round1(wpm)} a minute`);
   }
 
-  const objectives = { key: 'objectives', label: 'Objectives', weight: support ? 40 : 30, score: null, evidence: [] };
+  const objectives = { key: 'objectives', label: 'Objectives', weight: arena ? 0 : support ? 40 : 30, score: null, evidence: [] };
   const o = review.objectives || {};
   const forO = (o.dragonsFor || 0) + (o.baronsFor || 0) * 2 + (o.turretsFor || 0) * 0.5;
   const againstO = (o.dragonsAgainst || 0) + (o.baronsAgainst || 0) * 2 + (o.turretsAgainst || 0) * 0.5;
-  if (forO + againstO >= 2) {
+  // Null is not measured (lol-review.js objectives, a list whose names were
+  // not read): turrets alone are not the category, and "dragons 0 to 0" would
+  // be a number nothing counted.
+  const read = ['dragonsFor', 'dragonsAgainst', 'baronsFor', 'baronsAgainst', 'turretsFor', 'turretsAgainst'].every((k) => o[k] !== null);
+  if (!arena && read && forO + againstO >= 2) {
     objectives.score = curve(forO / (forO + againstO), [[0.15, 36], [0.35, 52], [0.5, 66], [0.7, 82], [0.9, 95]]);
     objectives.evidence.push(`dragons ${o.dragonsFor || 0} to ${o.dragonsAgainst || 0}, barons ${o.baronsFor || 0} to ${o.baronsAgainst || 0}, turrets ${o.turretsFor || 0} to ${o.turretsAgainst || 0}`);
   }
   const cats = [farming, survival, vision, objectives].filter((c) => c.weight > 0);
-  if (support) notes.push('Graded as a support: farming is left out and vision counts for more.');
+  if (arena) notes.push('Arena has no minions, wards or objectives: farming, vision and objectives are left out.');
+  else if (noWards) notes.push(`${lolGrader.modeOf(g.mode) === 'ARAM' ? 'ARAM' : 'The Howling Abyss'} has no wards to place: vision is left out.`);
+  if (support && !arena) notes.push(noWards ? 'Graded as a support: farming is left out.' : 'Graded as a support: farming is left out and vision counts for more.');
   return finish(cats, false, notes);
 }
 
 module.exports = { valorant, lol, letter, curve, combine, riotWords, decisionsShare, NONE_AVOIDABLE, NONE_COUNTED,
-  SHORT_MATCH_ROUNDS, TYPICAL_SHARE, SHORT_MATCH_LINE, DECISIONS_CURVE };
+  SHORT_MATCH_ROUNDS, TYPICAL_SHARE, SHORT_MATCH_LINE, DECISIONS_CURVE, unjudgedLine, isUnjudged };

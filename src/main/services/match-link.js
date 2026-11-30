@@ -11,6 +11,7 @@
  */
 
 const { isFinalScore } = require('../../shared/match-end');
+const { mapWord } = require('../../shared/log-words');
 
 // The match may have started before coaching did (coaching usually begins in
 // agent select or a round or two in), or shortly after we started watching.
@@ -124,7 +125,8 @@ function verifyCoachedMatch(lm, startedAt, endedAt, mctx) {
   const ourMap   = mctx && mctx.map;
   const ourAgent = mctx && mctx.agent;
   if (ourMap && lm.map && !sameName(ourMap, lm.map)) {
-    return { ok: false, why: `map mismatch (coached ${ourMap}, match ${lm.map})` };
+    // The coached map is the model's own words, and `why` goes to debug.log (log-words.js).
+    return { ok: false, why: `map mismatch (coached ${mapWord(ourMap)}, match ${lm.map})` };
   }
   if (ourAgent && lm.agent && !sameName(ourAgent, lm.agent)) {
     return { ok: false, why: `agent mismatch (coached ${ourAgent}, match ${lm.agent})` };
@@ -259,7 +261,7 @@ function endedEarly(lm, riot, startedAt, endedAt, mctx) {
   if (!base.ok) return base;
   const map = riot.map || (lm && lm.map) || null;
   if (!mctx.map || !map) return { ok: false, why: 'no map on both sides to confirm an early end with' };
-  if (!sameName(mctx.map, map)) return { ok: false, why: `map mismatch (coached ${mctx.map}, match ${map})` };
+  if (!sameName(mctx.map, map)) return { ok: false, why: `map mismatch (coached ${mapWord(mctx.map)}, match ${map})` };
   const agent = (riot.me && riot.me.agent) || (lm && lm.agent) || null;
   if (mctx.agent && agent && !sameName(mctx.agent, agent)) {
     return { ok: false, why: `agent mismatch (coached ${mctx.agent}, match ${agent})` };
@@ -358,18 +360,6 @@ async function linkEarly(lm, startedAt, endedAt, mctx, roundsOf, refused) {
   return null;
 }
 
-/** The scoreboard fields worth keeping on a session record. */
-function matchSummary(m) {
-  if (!m) return null;
-  return {
-    result: m.result, score: m.score,
-    kills: m.kills, deaths: m.deaths, assists: m.assists,
-    kd: m.kd, acs: m.acs, adr: m.adr,
-    headshotPct: m.headshotPct, grade: m.grade,
-    map: m.map, agent: m.agent, startedAt: m.startedAt,
-  };
-}
-
 /*
  * HOW LONG A REVIEW KEEPS TRYING TO LINK (index.js linkRiotRecord), the gap
  * before each try after the first. Riot publishes a match a few minutes after
@@ -413,7 +403,7 @@ function linkRetries(endedBy, score) {
 }
 
 module.exports = {
-  verifyCoachedMatch, pickCoachedMatch, matchSummary, sameName, linkAgentOf,
+  verifyCoachedMatch, pickCoachedMatch, sameName, linkAgentOf,
   matchEndEstimate, roundsPlayed, scoreAfter, endedEarly, earlyCandidates, linkEarly, mayGoOn, linkRetries,
   MATCH_LINK_LEAD_MS, MATCH_LINK_TRAIL_MS, ROUND_MS, CLOCK_SLACK_MS, MIN_ROUND_MS, EARLY_ASKS_PER_TRY,
   LINK_RETRY_MS, LINK_RETRY_LONG_MS, RIOT_ROUNDS_RETRY_MS,

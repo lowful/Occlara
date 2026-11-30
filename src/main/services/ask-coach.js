@@ -34,8 +34,14 @@
  */
 
 const chatContext = require('../../shared/chat-context');
+// The chat and reply IDs, the round links and the round in focus (Nov 2026).
+const Links = require('../../shared/chat-links');
+// The coach's words as the player reads them: Practice, never practise (9.1).
+const { practiceSpelling } = require('../../shared/plain-text');
 const patternsOf = require('../../shared/patterns');
 const breakdownOf = require('../../shared/breakdown');
+// A saved card's round by today's rule for a death no enemy made (the review truth audit).
+const { savedOwnSide } = require('../../shared/valorant-verify');
 
 // Every review the breakdown counts (review-store.js MAX_REVIEWS), when a held
 // match's are left out of it.
@@ -43,6 +49,16 @@ const LIBRARY_MAX = 300;
 
 const MID_MATCH = 'A match is in progress. Ask Coach is back once it ends.';
 const HELD_FRAME = 'This match may still be going on. Ask about its frames once Riot\'s record has it, or in 90 minutes.';
+/*
+ * NEITHER A SIGN IN NOR A KEY (after 9.2.2), said by Ask Coach and the frame
+ * chat (index.js askAboutFrame) as Report a problem says it (shared/feedback.js
+ * SAID.auth). It comes when the server stops taking a sign in while the player
+ * records: the session ends only once the recording stops, and between matches
+ * a question met three words from before accounts, licence in the US spelling,
+ * where Ask Coach and Report a problem say licence (test:chatcontext holds
+ * them gone from main).
+ */
+const SIGNED_OUT = 'Sign in from Settings, or add your licence key, to ask your coach.';
 const FILL_GAP_MS = 3000;
 // How long a question waits for a fill already under way before it is asked without it.
 const FILL_WAIT_MS = 8000;
@@ -159,8 +175,8 @@ class AskCoach {
 
   /**
    * "Ask about this match" (OPEN_CHAT_SEEDED { reviewId, round? }): the
-   * review picked, or, held, refused with when its hold lifts. What the page
-   * takes once (CHAT_SEED).
+   * review picked, or, held, refused with when its hold lifts and its game
+   * (heldOf). What the page takes once (CHAT_SEED).
    */
   seed(seed) {
     const id = seed && typeof seed.reviewId === 'string' ? seed.reviewId : null;
@@ -169,14 +185,17 @@ class AskCoach {
     const rows = this.rows();
     const row = rows.find((r) => r.id === id);
     if (row && chatContext.held(row, rows, this.now())) {
-      return { reviewId: id, held: true, until: chatContext.holdEndsAt(row) };
+      return { reviewId: id, held: true, ...heldOf(row) };
     }
     this.pick = { id, how: 'seeded' };
     const g = entry.review.game || {};
     return {
       reviewId: id,
       round: Number.isInteger(seed.round) && seed.round > 0 && seed.round <= 40 ? seed.round : null,
-      title: [g.map, g.agent || g.champion, g.score].filter(Boolean).join(' ') || 'last',
+      // A League map by its name, never the API's 'Map11' (chat-context.js
+      // mapWords, 9.2.3): the page asks "Go through my <title> match with me"
+      // in the player's own words.
+      title: [chatContext.mapWords(entry.game, entry.review), g.agent || g.champion, g.score].filter(Boolean).join(' ') || 'last',
       ...chatContext.startersOf(entry.review),
     };
   }
@@ -301,7 +320,7 @@ class AskCoach {
     }
     const recentSessions = (d.reviews.recent(game, 6) || []).filter((e) => e && !this.isHeld(e.id)).slice(0, 3).map((e) => ({
       date: new Date(e.at).toLocaleDateString([], { month: 'short', day: 'numeric' }),
-      map: e.review.game && e.review.game.map, overall: e.review.grade && e.review.grade.score,
+      map: chatContext.mapWords(e.game, e.review), overall: e.review.grade && e.review.grade.score,
       scores: Object.fromEntries(((e.review.grade && e.review.grade.categories) || []).map((c) => [c.key, c.score])),
       strengths: d.countable(e.review).strengths.slice(0, 2).map((x) => x.title).join('. '),
       weaknesses: d.countable(e.review).mistakes.slice(0, 2).map((x) => x.title).join('. '),
@@ -326,12 +345,12 @@ class AskCoach {
    *
    * @returns { ok: true, reply, honest, match, moved, from }
    *        | { ok: true, which: { map, count }, match } | { ok: true, none: { map }, match }
-   *        | { ok: false, kind: 'mid-match' | 'held' | 'chat-daily' | 'chat-cap' | 'error', error, resetsAt?, until? }
+   *        | { ok: false, kind: 'mid-match' | 'held' | 'chat-daily' | 'chat-cap' | 'error', error, resetsAt?, until?, game? }
    */
   async chat(messages, opts) {
     const d = this.d;
     const key = d.store.get('licenseKey');
-    if (!key) return { ok: false, kind: 'error', error: 'No license active.' };
+    if (!key) return { ok: false, kind: 'error', error: SIGNED_OUT };
     // NOTHING MID MATCH, not even the request.
     if (d.matchInProgress()) return { ok: false, kind: 'mid-match', error: MID_MATCH };
     const thread = (Array.isArray(messages) ? messages : []).filter((m) => m && typeof m.content === 'string' && m.content.trim())
@@ -341,16 +360,10 @@ class AskCoach {
     const o = opts || {};
     if (o.reviewId === 'none') this.pick = { id: null, how: 'none' };
     else if (typeof o.reviewId === 'string' && o.reviewId && o.reviewId !== this.pick.id) {
-      if (this.isHeld(o.reviewId)) {
-        const row = this.row(o.reviewId);
-        return { ok: false, kind: 'held', until: chatContext.holdEndsAt(row) };
-      }
+      if (this.isHeld(o.reviewId)) return { ok: false, kind: 'held', ...heldOf(this.row(o.reviewId)) };
       if (this.row(o.reviewId)) this.pick = { id: o.reviewId, how: this.pick.how === 'seeded' && this.pick.id === o.reviewId ? 'seeded' : 'picked' };
     }
-    if (this.pick.id && this.isHeld(this.pick.id)) {
-      const row = this.row(this.pick.id);
-      return { ok: false, kind: 'held', until: chatContext.holdEndsAt(row) };
-    }
+    if (this.pick.id && this.isHeld(this.pick.id)) return { ok: false, kind: 'held', ...heldOf(this.row(this.pick.id)) };
     const game = this.game();
     const list = this.list(game);
     const chosen = this.chosen(list);
@@ -390,11 +403,29 @@ class AskCoach {
     // one of four keys, never a tier or a Riot ID, and nothing when unknown.
     const band = game === 'valorant' && typeof d.rankBand === 'function' ? safe(() => d.rankBand()) : null;
     if (band) context.rankBand = band;
+    /*
+     * THE ROUND IN FOCUS (Nov 2026, the round links, chat-links.js focusOf): a
+     * question that names no round, asked right after the player clicked one,
+     * or a follow up that points back ("that's what I did", "that round"),
+     * is about that round, and the server is told it as the asked round, so
+     * its full record (the kill feed in order, the plant, the look) is in the
+     * prompt and the gates hold the answer to it. A question that names its
+     * own round, or a general one, is sent as before.
+     */
+    const rounds = entry && entry.game === 'valorant' ? roundsOfReview(entry.review) : [];
+    const focus = rounds.length && !pick.moved && context.ask && typeof context.ask === 'object' && !context.ask.round && !(context.ask.rounds || []).length
+      ? Links.focusOf(send, rounds, Number.isInteger(o.focus) ? o.focus : null) : null;
+    if (focus) context.ask = { ...context.ask, round: focus.round, rounds: [focus.round], focus: focus.how };
+    // THE CHAT AND ITS REPLIES (chat-trace.js on the server): the page's chat
+    // ID and the reply IDs this thread holds, so a reply is traced with its
+    // conversation. Checked here: anything else is not sent.
+    const chat = Links.isChatId(o.chatId)
+      ? { id: o.chatId, replies: [...new Set((Array.isArray(o.replies) ? o.replies : []).filter(Links.isReplyId))].slice(-24) } : null;
     // Asked again here: the fill and the tracker took time, and a match may have begun.
     if (d.matchInProgress()) return { ok: false, kind: 'mid-match', error: MID_MATCH };
     let res;
     try {
-      res = await d.api.post('/api/coach/chat', { messages: send, context }, key, CHAT_TIMEOUT_MS);
+      res = await d.api.post('/api/coach/chat', { messages: send, context, ...(chat ? { chat } : {}) }, key, CHAT_TIMEOUT_MS);
     } catch (e) {
       this.log('[chat] failed:', e && e.message);
       return { ok: false, kind: 'error', error: 'Could not reach the coach server.' };
@@ -403,8 +434,13 @@ class AskCoach {
     const match = label(pick.id);
     if (res && res.ok && typeof data.reply === 'string' && data.reply) {
       const clips = data.honest ? [] : clipsFor(data.clips, have, data.reply);
-      return { ok: true, reply: data.reply, honest: !!data.honest, match, moved: !!pick.moved, from: from ? chatContext.labelOf(from) : null,
-        ...(clips.length ? { clips } : {}) };
+      return { ok: true, reply: practiceSpelling(data.reply), honest: !!data.honest, match, moved: !!pick.moved, from: from ? chatContext.labelOf(from) : null,
+        ...(clips.length ? { clips } : {}),
+        // The reply's ID from the server, for the page's Report control and the next question.
+        ...(Links.isReplyId(data.replyId) ? { replyId: data.replyId } : {}),
+        // The match's rounds, for the page's round links, and those with a clip on this PC.
+        ...(rounds.length && !data.honest ? { reviewId: entry.id, rounds, clipRounds: have.map((c) => c.round) } : {}),
+        ...(focus ? { focus: focus.round } : {}) };
     }
     // NO GAMES LEFT (8.7.3, the server's chatLocked): the page says it as a
     // line of its own with the way to the Profile page, never as an error.
@@ -417,6 +453,44 @@ class AskCoach {
     }
     this.log(`[chat] status=${res && res.status} ${(data && (data.error || data.message)) || 'no reply'}`);
     return { ok: false, kind: 'error', error: d.failureText(res && res.status, data) };
+  }
+
+  /*
+   * A ROUND LINK CLICKED (Nov 2026, CHAT_ROUND): the round's own clip when
+   * this review keeps one on the PC, for the page to play in the clip player,
+   * else the review opened at that round's row (deps.openReview). Only a
+   * round this Valorant review has, never mid match and never of a held match.
+   */
+  round(reviewId, n) {
+    const d = this.d;
+    if (d.matchInProgress()) return { ok: false, error: 'match' };
+    const entry = typeof reviewId === 'string' && reviewId ? d.reviews.get(reviewId) : null;
+    if (!entry || entry.game !== 'valorant' || !Number.isInteger(n)) return { ok: false, error: 'round' };
+    if (!roundsOfReview(entry.review).includes(n)) return { ok: false, error: 'round' };
+    if (this.isHeld(entry.id)) return { ok: false, error: 'held' };
+    const clip = this.clipsOf(entry).find((c) => c.round === n);
+    if (clip) {
+      return { ok: true, clip: { round: n, url: clip.url, death: typeof clip.death === 'number' && Number.isFinite(clip.death) ? clip.death : null, frames: clip.frames || null } };
+    }
+    if (typeof d.openReview !== 'function') return { ok: false, error: 'round' };
+    d.openReview(entry.id, n);
+    return { ok: true, opened: true };
+  }
+
+  /**
+   * A reported chat's match, as the report names it (feedback-service.js
+   * chatMatch): never a name. With its Riot match ID (the review of 9.2.2),
+   * which the server looks the match's name set up by, to scrub a name the
+   * player typed when the chat's trace is gone, and leaves off the kept
+   * match; a trace the server still holds keeps its own matchId on the
+   * report, as since 9.2 (feedback.md, "A reported chat").
+   */
+  reportMatch(reviewId) {
+    const row = this.row(reviewId);
+    if (!row) return null;
+    const l = chatContext.labelOf(row);
+    return { reviewId: row.id, map: l.map || null, agent: l.agent || null, mode: l.mode || null, result: l.result || null, score: l.score || null, day: l.day || null,
+      matchId: typeof row.matchId === 'string' && row.matchId ? row.matchId : null };
   }
 
   /**
@@ -436,6 +510,10 @@ class AskCoach {
     const card = e && Array.isArray(e.review.rounds) ? e.review.rounds.find((c) => c && c.n === rec.round) : null;
     if (!card || !card.riot) return { held: false, riot: null };
     const r = card.riot;
+    // A review saved before the review truth audit named the player's own
+    // agent as a fall's killer, "not traded" over it and the fall as the
+    // round's first death: read by today's rule (valorant-verify.js savedOwnSide).
+    const own = savedOwnSide(r, card.died);
     const site = /^[ABC]$/.test(String(r.plantSite || '')) ? r.plantSite : null;
     return {
       held: false,
@@ -444,11 +522,15 @@ class AskCoach {
         won: card.result === 'won' ? true : card.result === 'lost' ? false : null,
         died: !!card.died,
         sec: typeof r.sec === 'number' ? r.sec : null,
-        killer: r.killer || null,
+        killer: own.killer || null,
         weapon: r.weapon || null,
-        firstDeath: !!r.firstDeath,
-        traded: typeof r.traded === 'boolean' ? r.traded : null,
-        alive: r.alive || null,
+        firstDeath: !!own.firstDeath,
+        traded: typeof own.traded === 'boolean' ? own.traded : null,
+        // No standing of a round a side may have been short of five in (9.2.3,
+        // the card's `uneven`): the route says it as Riot's exact record, "4
+        // against 3 standing" of a round that stood 3 against 3, and no gate
+        // of frame chat reads it.
+        alive: r.uneven === true ? null : (r.alive || null),
         plantSite: site,
         afterPlant: !!r.afterPlant,
       },
@@ -458,6 +540,22 @@ class AskCoach {
 
 function safe(fn) {
   try { return fn(); } catch { return null; }
+}
+
+/*
+ * A HELD REVIEW REFUSED, AS THE PAGE IS TOLD IT (seed, chat): when its hold
+ * lifts on time, and its game, so the page says it in that game's words
+ * (chat.js heldLine). Riot's record never links a League review, so a held
+ * League game's line never names that way out, and it is a game, not a match.
+ */
+function heldOf(row) {
+  return { until: chatContext.holdEndsAt(row), game: (row && row.game) || null };
+}
+
+/** The round numbers a Valorant review's cards hold, in order. */
+function roundsOfReview(review) {
+  const cards = review && Array.isArray(review.rounds) ? review.rounds : [];
+  return [...new Set(cards.map((c) => c && c.n).filter((n) => Number.isInteger(n) && n >= 1 && n <= 40))].sort((a, b) => a - b);
 }
 
 /*
@@ -490,4 +588,4 @@ function clipsFor(asked, have, reply) {
   return out;
 }
 
-module.exports = { AskCoach, clipsFor, CLIP_URL, MID_MATCH, HELD_FRAME, FILL_GAP_MS, FILL_WAIT_MS, CHAT_TIMEOUT_MS };
+module.exports = { AskCoach, clipsFor, roundsOfReview, CLIP_URL, MID_MATCH, HELD_FRAME, SIGNED_OUT, FILL_GAP_MS, FILL_WAIT_MS, CHAT_TIMEOUT_MS };

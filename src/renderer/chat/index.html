@@ -25,6 +25,8 @@
            game and general questions, the shared dropdown (shared/dropdown.js). -->
       <div class="h-match no-drag" id="match-pick"></div>
       <button id="close" class="icon-btn no-drag" title="Close" data-i18n-title="common.close"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg></button>
+      <!-- ORBIT: the page's grey sub line under its title. -->
+      <p class="page-sub">Questions about your matches, answered from their reviews.</p>
     </header>
 
     <!-- The conversation: the coach's words as the page's own text, the
@@ -43,10 +45,15 @@
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4Z"/></svg>
       </button>
     </form>
+    <!-- This conversation's chat ID, quietly, with a copy button (Nov 2026):
+         what a player pastes in Discord so the owner can find the chat. -->
+    <div class="chat-foot" id="chat-foot" hidden></div>
   </div>
 
   <script src="../shared/dropdown.js"></script>
   <script src="../shared/i18n-apply.js"></script>
+  <!-- The chat and reply IDs and the round links, shared with main. -->
+  <script src="../../shared/chat-links.js"></script>
   <script src="../review/clip-time.js"></script>
   <script src="../review/clip-player.js"></script>
   <script src="chat.js"></script>

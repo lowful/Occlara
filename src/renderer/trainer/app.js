@@ -15,6 +15,7 @@ import { createAudio } from './audio.js';
 import { controllerFor, EXTRA } from './scenarios.js';
 import { arenaPlan } from './world.js';
 import { paintShotGraph } from './shot-graph.js';
+import { rowToChoose } from './keys.js';
 
 const M = window.OcclaraTrainerMath;
 const bridge = window.occlara;
@@ -818,8 +819,14 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (typing || e.repeat) return;
-  if (phase === 'menu' && tabNow === 'play' && e.code === 'Enter') { e.preventDefault(); begin(byId(selected)); }
-  else if (phase === 'report' && performance.now() - reportAt > 700) {
+  if (phase === 'menu' && tabNow === 'play' && e.code === 'Enter') {
+    e.preventDefault();
+    // A row Tab reached and nothing chose is chosen by its own click first,
+    // so Enter plays the row under the focus ring (keys.js).
+    const row = rowToChoose(e.target);
+    if (row) row.click();
+    begin(byId(selected));
+  } else if (phase === 'report' && performance.now() - reportAt > 700) {
     // Not in its first moments: a reload pressed as the run ended is no Retry.
     if (e.code === 'KeyR') begin(current);
     else if (e.code === 'Enter') { e.preventDefault(); begin(nextOf(current) || current); }
@@ -848,11 +855,12 @@ bridge.onTrainer(() => { load(); });
 
 async function load() {
   const got = await bridge.getRuns().catch(() => null);
-  if (!got) return;
+  // A read main could not make (safeHandle's { ok: false }) keeps every run and best on screen.
+  if (!got || got.ok === false) return;
   runs = got.runs || [];
   if (typeof bridge.getReplays === 'function') {
     const rp = await bridge.getReplays().catch(() => null);
-    if (rp) { const had = replays; replays = Array.isArray(rp.list) ? rp.list : []; for (const r of had) if (!replays.some((x) => x.id === r.id) && [selected, asked, current && current.pick].includes(REPLAY + r.id)) replays.unshift(r); fresh = Array.isArray(rp.fresh) ? rp.fresh.filter((id) => replays.some((r) => r.id === id)) : []; }
+    if (rp && rp.ok !== false) { const had = replays; replays = Array.isArray(rp.list) ? rp.list : []; for (const r of had) if (!replays.some((x) => x.id === r.id) && [selected, asked, current && current.pick].includes(REPLAY + r.id)) replays.unshift(r); fresh = Array.isArray(rp.fresh) ? rp.fresh.filter((id) => replays.some((r) => r.id === id)) : []; }
   }
   if (got.replay && got.replay.id && !replays.some((r) => r.id === got.replay.id)) replays.unshift(got.replay);
   if (!byId(selected)) selected = 'flick-grid';

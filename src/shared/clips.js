@@ -84,8 +84,33 @@
  * Plain JavaScript, so main and the tests read the same numbers.
  */
 
+// The one rule for a clutch the player won (9.1): Riot's record says they
+// lived through the round. insights.js loads only plain shared modules, none
+// of which loads this one.
+const { clutchWonAlive } = require('./insights');
+
 // A clip's file name, and nothing else: no path, no other type.
 const CLIP_RE = /^[rdh]\d{1,3}-clip\.mkv$/;
+
+// A clip's POSTER (Orbit's Clips page, 28 Nov 2026): one still of the clip,
+// made once by the bundled ffmpeg and kept beside it under its own name
+// (r2-clip.mkv, r2-poster.jpg), deleted with it. Not a clip, so the clip
+// scheme never serves it and the cap never counts it (a few KB beside MB).
+const POSTER_RE = /^[rdh]\d{1,3}-poster\.jpg$/;
+/** The poster's name for a clip's, or null for a name that is not a clip's. */
+const posterNameOf = (clip) => (CLIP_RE.test(String(clip || '')) ? String(clip).replace(/-clip\.mkv$/, '-poster.jpg') : null);
+/**
+ * Where in its clip a poster is taken, in seconds: just before the death (its
+ * place in the clip, ms), else just before a highlight's first kill, else a
+ * second in. One rule for the Clips page and the review, which share the file.
+ */
+function posterAt(c) {
+  const ms = (x) => typeof x === 'number' && Number.isFinite(x);
+  const death = c && ms(c.death) ? c.death : null;
+  const first = c && Array.isArray(c.kills) && c.kills.length && ms(c.kills[0]) ? c.kills[0] : null;
+  const at = death !== null ? death - 800 : first !== null ? first - 300 : 1000;
+  return Math.max(0, at) / 1000;
+}
 
 const BEFORE_MS = 11000;
 const AFTER_MS = 4000;
@@ -292,12 +317,18 @@ function cutsClips(prefs) {
  * won, 3 a 3K, 4 a 2K, the order a review's MAX_HIGHLIGHT_CLIPS are filled
  * in. Null for a round that is no highlight with a kill in it: a highlight
  * clip is of kills, so a clutch won with none (a defuse, the clock) has
- * none, nor has a first kill streak, which is no one moment.
+ * none, nor has a first kill streak, which is no one moment. A clutch is
+ * the player's only where Riot's record says they lived through the round
+ * (`died: false`, 9.1, insights.js clutchWonAlive itself, the rule every
+ * list, the grade, Clips and Wrapped take): a round won after they died
+ * ranks by its kills alone. A card's `riot` carries no `died`; pass the
+ * card's own with it ({ ...card.riot, died: card.died }). The review page
+ * ranks its best highlight by this very function (review-preload.js).
  */
 function highlightRank(r) {
   const kills = r && typeof r.kills === 'number' && Number.isFinite(r.kills) ? r.kills : 0;
   if (kills < 1) return null;
-  const won = !!(r.clutch && typeof r.clutch.vs === 'number' && r.clutch.won === true);
+  const won = clutchWonAlive({ clutch: r.clutch, died: r.died });
   if (kills >= 5) return 0;
   if (kills === 4) return 1;
   if (won) return 2;
@@ -411,7 +442,7 @@ function pickSpread(list, max) {
 }
 
 module.exports = {
-  CLIP_RE, BEFORE_MS, AFTER_MS, LEAD_MS, DROP_LEAD_MS, MAX_CLIPS, CAPS_GB, DEFAULT_CAP_GB, GB, MIME, LOOK_AT,
+  CLIP_RE, POSTER_RE, posterNameOf, posterAt, BEFORE_MS, AFTER_MS, LEAD_MS, DROP_LEAD_MS, MAX_CLIPS, CAPS_GB, DEFAULT_CAP_GB, GB, MIME, LOOK_AT,
   FLAG_BEFORE_MS, FLAG_AFTER_MS, FLAG_SCREEN_LEAD_MS, FLAG_MAX_MS,
   KILL_BEFORE_MS, KILL_AFTER_MS, KILL_JOIN_MS, HIGHLIGHT_MAX_MS, KILL_MIN_BEFORE_MS, KILL_MIN_AFTER_MS, KEYFRAME_MS, PIECE_SLACK_MS, MAX_HIGHLIGHT_CLIPS,
   highlightClip, highlightRank, pickHighlights, killWindows, highlightMarks,

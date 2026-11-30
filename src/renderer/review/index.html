@@ -19,8 +19,56 @@
   <link rel="stylesheet" href="rating.css" />
 </head>
 <body>
+  <!-- THE MEDALS' METAL (Orbit, 27 Nov 2026): each a light top to a dark
+       foot, and the face inside it the other way, from the tokens. The one
+       place a gradient paints (check-palette.js GRADIENT_ALLOWED). -->
+  <svg class="medal-defs" width="0" height="0" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="mg-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color: var(--gold-1)"/><stop offset="1" style="stop-color: var(--gold-2)"/></linearGradient>
+      <linearGradient id="mg-gold-in" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color: var(--gold-2)"/><stop offset="1" style="stop-color: var(--gold-1)"/></linearGradient>
+      <linearGradient id="mg-silver" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color: var(--silver-1)"/><stop offset="1" style="stop-color: var(--silver-2)"/></linearGradient>
+      <linearGradient id="mg-silver-in" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color: var(--silver-2)"/><stop offset="1" style="stop-color: var(--silver-1)"/></linearGradient>
+      <linearGradient id="mg-bronze" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color: var(--bronze-1)"/><stop offset="1" style="stop-color: var(--bronze-2)"/></linearGradient>
+      <linearGradient id="mg-bronze-in" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color: var(--bronze-2)"/><stop offset="1" style="stop-color: var(--bronze-1)"/></linearGradient>
+    </defs>
+  </svg>
   <div class="sheet glass">
-    <header class="drag">
+    <!-- THE SKY (Orbit): the stars and the whole moon behind the hero, the
+         site's moon (shared/sky.js, 9.2), put up only once the page is on
+         screen, so never mid match. It slides up with
+         the page as it scrolls, slower than the page: only its inner layer
+         moves (9.1), under a frame that stays put and holds the soft top
+         edge, so the moon fades out under the head, never cut by it.
+         Valorant alone. -->
+    <div id="v-sky" class="v-sky" aria-hidden="true" hidden>
+      <div id="v-sky-in" class="v-sky-in">
+        <canvas id="v-stars" class="v-stars"></canvas>
+        <div id="v-moon" class="v-moon"></div>
+      </div>
+    </div>
+    <!-- REVIEW READY (Orbit's signature, review.js readyFirst): said only as
+         the loading screen gives way to the whole review, never mid match
+         (it waits for the page to be on screen), then it opens into the
+         review. Its line is the grade and how it moved on the last match. -->
+    <div id="v-ready" class="v-ready" role="status" aria-live="polite" hidden>
+      <img class="v-ready-ic" src="../../../assets/icon.png" alt="" width="40" height="40" />
+      <div class="v-ready-text"><b>Review ready</b><span id="v-ready-line"></span></div>
+      <span id="v-ready-time" class="v-ready-time">now</span>
+    </div>
+    <!-- THE HEAD (9.1, the owner's items 6, 7 and 18): a slim row of glass
+         controls over the sky, nothing in it large enough to be cut. At the
+         left the way back to where the player came from (review.js goBack,
+         the history's back with Matches as the fallback, named by the
+         history's backLabel); at the right the eye, Share image and the
+         match's own menu, which holds Delete match behind a confirm. The
+         page's name stays its heading for a screen reader and the site's
+         proof (export-site-proof.js reads it), the hero under it says which
+         match this is. -->
+    <header class="drag v-head">
+      <button id="back" class="btn v-back no-drag" type="button" aria-label="Back to Matches" title="Back to Matches">
+        <svg class="v-back-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>
+        <span id="back-label" class="v-back-label">Matches</span>
+      </button>
       <div class="h-brand">
         <img src="../../../assets/logo-mark.svg" alt="" width="18" height="18" />
         <h2>Match review</h2>
@@ -30,15 +78,36 @@
              its row in Matches follows (shared/log-eye.js). Absent where
              nothing was recorded, disabled once the log no longer holds it. -->
         <span id="eye-host" class="eye-host no-drag" hidden></span>
-        <button id="ask" class="btn btn-ghost sm no-drag" hidden>Ask about this match</button>
         <!-- The Verdict as an image (8.7, docs/claude/verdict.md): drawn on
              this PC, saved or copied from here, never uploaded. Shown only
              beside a Verdict. -->
-        <button id="share" class="btn btn-ghost sm no-drag" aria-expanded="false" aria-controls="share-sheet" hidden>Share image</button>
-        <button id="matches" class="btn btn-ghost sm no-drag">All matches</button>
+        <button id="share" class="btn btn-ghost sm v-glass no-drag" aria-expanded="false" aria-controls="share-sheet" hidden><svg class="v-share-ic" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 13v5.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V13"/></svg>Share image</button>
+        <!-- THE MATCH'S MENU (9.1, item 18): Delete match, behind a confirm
+             (review.js openMore, askDelete). Shown with a saved review. -->
+        <div class="v-more-wrap no-drag">
+          <button id="more" class="icon-btn v-glass v-more-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu" aria-label="More for this match" title="More" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><circle cx="5.5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18.5" cy="12" r="1.7"/></svg></button>
+          <div id="more-menu" class="v-menu" role="menu" aria-label="This match" hidden>
+            <button id="delete-match" class="v-menu-item danger" type="button" role="menuitem"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 7h15M9.5 7V5.2c0-.7.5-1.2 1.2-1.2h2.6c.7 0 1.2.5 1.2 1.2V7M6.5 7l.8 11.6c.1 1 .9 1.4 1.7 1.4h6c.8 0 1.6-.4 1.7-1.4L17.5 7M10.2 11v5M13.8 11v5"/></svg>Delete match</button>
+          </div>
+        </div>
       </div>
       <button id="close" class="icon-btn no-drag" title="Close" aria-label="Close"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg></button>
     </header>
+
+    <!-- DELETE MATCH, ITS CONFIRM (9.1, item 18): what goes, said plainly,
+         Keep it first and focused, Delete match in coral. On delete, main
+         takes the page back where the player came from, or to Matches. -->
+    <div id="del-scrim" class="v-del-scrim" hidden>
+      <section id="del-dialog" class="v-del" role="alertdialog" aria-modal="true" aria-labelledby="del-title" aria-describedby="del-body">
+        <h3 id="del-title" class="v-del-title">Delete this match?</h3>
+        <p id="del-body" class="v-del-body">Its review, its clips and the frames kept of it are removed from this PC. This cannot be undone.</p>
+        <p id="del-said" class="v-del-said" role="status" hidden></p>
+        <div class="v-del-acts">
+          <button id="del-keep" class="btn btn-ghost md" type="button">Keep it</button>
+          <button id="del-go" class="btn btn-ghost danger md" type="button">Delete match</button>
+        </div>
+      </section>
+    </div>
 
     <!-- THE SHARE SHEET, under the header (8.7, review.js openShare): the
          image as it will be saved, its three sizes and two grounds, and Save
@@ -150,21 +219,44 @@
             <div class="vd-end">
               <span id="v-rr" class="v-rr" hidden></span>
               <div id="v-result" class="v-result"></div>
+              <div id="v-score" class="v-score"></div>
             </div>
           </div>
+          <!-- THE BEST HIGHLIGHT (9.1, the owner's item 16): where a highlight's
+               clip was kept, the best of the match (review.js bestHighlight,
+               clips.js highlightRank's order) plays here, muted, in a loop,
+               in the agent's place; nothing where none was kept. Still while
+               a match is recorded, the window is hidden, it is out of view or
+               less motion is asked; its own button pauses it. Placed right
+               after the match's line, where it stands on screen, so the
+               keyboard reaches it before the hero's actions; it is laid out
+               by position, so the order changes nothing of the picture. -->
+          <figure id="v-hl" class="vd-hl" hidden>
+            <div class="vd-hl-frame">
+              <video id="v-hl-video" class="vd-hl-video" muted loop playsinline preload="none" disablepictureinpicture aria-hidden="true"></video>
+              <button id="v-hl-toggle" class="icon-btn vd-hl-toggle" type="button" aria-label="Pause the highlight" title="Pause"><svg class="vd-hl-ic-pause" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><rect x="6.5" y="5.5" width="3.6" height="13" rx="1"/><rect x="13.9" y="5.5" width="3.6" height="13" rx="1"/></svg><svg class="vd-hl-ic-play" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M8.2 5.4v13.2a.8.8 0 0 0 1.22.68l10.3-6.6a.8.8 0 0 0 0-1.36L9.42 4.72A.8.8 0 0 0 8.2 5.4z"/></svg></button>
+            </div>
+            <figcaption class="vd-hl-cap">
+              <span class="o-eyebrow">Best highlight</span>
+              <button id="v-hl-round" class="vd-hl-round" type="button"></button>
+            </figcaption>
+          </figure>
           <div class="vd-main">
             <div id="v-grade" class="vd-grade-host" hidden></div>
             <div class="vd-said">
               <p id="v-stat" class="vd-stat" hidden></p>
             </div>
-            <div id="v-score" class="v-score"></div>
           </div>
+          <!-- THE MEDALS (Orbit): for real things only, main's own facts: the
+               best grade or a first letter in the last matches, a run, the
+               place in the lobby by rating. Never another player's name. -->
+          <div id="v-medals" class="vd-medals" hidden></div>
           <!-- THE FIX FOR NEXT MATCH (8.7): the one 44px line on the page,
                straight under the Verdict's row and before the numbers, so it
                is read before anything is counted. Last match's top mistake
                and how it went in this one above it (progress.js focus). -->
           <div id="v-focus-wrap" class="v-focus" hidden>
-            <div class="v-focus-label">Next match</div>
+            <div class="v-focus-label">Your fix for next match</div>
             <p id="v-focus" class="v-focus-text"></p>
             <!-- How last match's top mistake went, one quiet line UNDER the
                  fix with its own label (it stood over "Next match" and read
@@ -174,6 +266,14 @@
               <p id="v-focus-was" class="v-focus-was" hidden></p>
             </div>
           </div>
+          <!-- ASK ABOUT THIS MATCH, the hero's action (Ask Coach on this match),
+               and Every round, down to the rounds. -->
+          <div class="vd-actions">
+            <button id="ask" class="btn btn-primary no-drag" type="button" hidden><span class="btn-label"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 5h13A1.5 1.5 0 0 1 20 6.5v9a1.5 1.5 0 0 1-1.5 1.5H11l-4.5 3.5V17h-1A1.5 1.5 0 0 1 4 15.5v-9A1.5 1.5 0 0 1 5.5 5z"/></svg>Ask about this match</span><span class="btn-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></button>
+            <button id="v-every" class="btn btn-link" type="button">Every round</button>
+          </div>
+          <!-- THE AGENT, floating at the hero's right: the bundled portrait. -->
+          <div id="v-agent" class="vd-agent" aria-hidden="true" hidden></div>
           <div id="v-stats-wrap" class="v-stats-wrap" hidden>
             <div id="v-stats" class="v-stats"></div>
             <p id="v-against-note" class="v-against-note" hidden></p>
@@ -192,19 +292,19 @@
           <ul id="v-summary" class="v-summary"></ul>
         </section>
 
-        <!-- THE MATCH RATING (docs/claude/rating.md, rating-view.js): 0.0 to
-             10.0 from 6.0, each move the change in the chance to win the
+        <!-- THE MATCH RATING (docs/claude/rating.md, rating-view.js): shown
+             out of 100 from 60 (3.0 to 10.0 from 6.0 inside), each move the change in the chance to win the
              round the player's action caused, from Riot's kill feed. The
              number, the line across the match by round with its biggest
              swings marked, the three biggest gains and losses (each opens its
              round), the place in the lobby by agent and number, and the
              replay. A review from the screen alone says what would rate it. -->
         <section class="block rt" id="v-rating-wrap" aria-labelledby="rt-title" hidden>
-          <h3 id="rt-title">Match rating</h3>
+          <h3 id="rt-title" title="How much you moved your team's chance to win each round, out of 100. 60 is an even match.">Match rating</h3>
           <div class="rt-head">
             <div class="rt-big">
               <span id="rt-value" class="rt-value"></span>
-              <span class="rt-out">out of 10</span>
+              <span class="rt-out">out of 100</span>
             </div>
             <div class="rt-side">
               <p id="rt-place" class="rt-place" hidden></p>
@@ -260,36 +360,6 @@
 
         <p class="v-foot">Read silently. Nothing was coached on your screen while you played.</p>
       </div>
-
-      <!-- THE RATING'S REPLAY (rating-view.js play): the rating from 6.0
-           through the match, event by event, a few seconds a round. Over the
-           page, skippable by Skip, a click on the ground, Esc or any key.
-           Played only on screen, never mid match. -->
-      <section id="rt-replay" class="rt-replay" role="dialog" aria-modal="true" aria-labelledby="rt-r-title" hidden>
-        <div class="rt-stage">
-          <div class="rt-r-top">
-            <span id="rt-r-title" class="rt-r-title">Match rating</span>
-            <span id="rt-r-round" class="rt-r-round"></span>
-            <span id="rt-r-score" class="rt-r-score">0 : 0</span>
-          </div>
-          <div class="rt-r-mid">
-            <div id="rt-r-badge" class="rt-r-badge t-fair">
-              <span id="rt-r-num" class="rt-r-num">6.0</span>
-            </div>
-            <span id="rt-r-delta" class="rt-r-delta" aria-hidden="true"></span>
-            <ol id="rt-r-feed" class="rt-r-feed" aria-hidden="true"></ol>
-          </div>
-          <p id="rt-r-label" class="rt-r-label"></p>
-          <div id="rt-r-line" class="rt-line rt-r-line" aria-hidden="true"></div>
-          <div class="rt-r-acts">
-            <button id="rt-r-skip" class="btn btn-ghost sm" type="button">Skip</button>
-            <button id="rt-r-close" class="btn btn-ghost sm" type="button" hidden>Close</button>
-            <button id="rt-r-again" class="btn btn-ghost sm" type="button" hidden>Watch again</button>
-          </div>
-          <!-- Only full time is announced; the steps are seen, not read out. -->
-          <p id="rt-r-said" class="sr-only" aria-live="polite"></p>
-        </div>
-      </section>
 
       <div id="review" hidden>
         <!-- WHAT WAS PLAYED. First, and named, so the player can tell at a
@@ -352,9 +422,64 @@
         </section>
       </div>
     </main>
+
+    <!-- THE RATING'S REPLAY (rating-view.js play): the rating from 60
+         through the match, event by event, a few seconds a round, over the
+         page and outside its scroll. Since 9.1 (the owner's item 16) a
+         player: pause and play, the previous and the next event, full time,
+         and beside the badge the moment itself, its kept clip from just
+         before it, or its kept frame, where one exists (review.js mediaOf).
+         Played only on screen, never mid match. -->
+    <section id="rt-replay" class="rt-replay" role="dialog" aria-modal="true" aria-labelledby="rt-r-title" hidden>
+      <div class="rt-stage">
+        <div class="rt-r-top">
+          <span id="rt-r-title" class="rt-r-title">Match rating</span>
+          <span id="rt-r-round" class="rt-r-round"></span>
+          <span id="rt-r-score" class="rt-r-score">0 : 0</span>
+        </div>
+        <div class="rt-r-body">
+          <div class="rt-r-left">
+            <div class="rt-r-mid">
+              <div id="rt-r-badge" class="rt-r-badge t-fair">
+                <span id="rt-r-num" class="rt-r-num">60</span>
+              </div>
+              <span id="rt-r-delta" class="rt-r-delta" aria-hidden="true"></span>
+            </div>
+            <p id="rt-r-label" class="rt-r-label"></p>
+            <ol id="rt-r-feed" class="rt-r-feed" aria-hidden="true"></ol>
+          </div>
+          <!-- The moment: its clip or its frame, or the map with a line saying none was kept. -->
+          <figure id="rt-r-media" class="rt-r-media" aria-hidden="true">
+            <div id="rt-r-art" class="rt-r-art"></div>
+            <img id="rt-r-frame" class="rt-r-frame" alt="" />
+            <video id="rt-r-video" class="rt-r-video" muted playsinline preload="none" disablepictureinpicture></video>
+            <figcaption id="rt-r-cap" class="rt-r-cap"></figcaption>
+          </figure>
+        </div>
+        <div id="rt-r-line" class="rt-line rt-r-line" aria-hidden="true"></div>
+        <div class="rt-r-acts">
+          <div class="rt-r-transport" role="group" aria-label="Replay controls">
+            <button id="rt-r-prev" class="icon-btn rt-r-tbtn" type="button" aria-label="Previous event" title="Previous event (Left arrow)" aria-keyshortcuts="ArrowLeft"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M6 5.5h2.2v13H6zM18.5 5.6v12.8a.6.6 0 0 1-.92.5L9.4 12.5a.6.6 0 0 1 0-1l8.18-6.4a.6.6 0 0 1 .92.5z"/></svg></button>
+            <button id="rt-r-toggle" class="icon-btn rt-r-tbtn rt-r-play" type="button" aria-label="Pause" title="Pause (Space)" aria-keyshortcuts="Space"><svg class="rt-ic-pause" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><rect x="6.5" y="5.5" width="3.6" height="13" rx="1"/><rect x="13.9" y="5.5" width="3.6" height="13" rx="1"/></svg><svg class="rt-ic-play" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M8.2 5.4v13.2a.8.8 0 0 0 1.22.68l10.3-6.6a.8.8 0 0 0 0-1.36L9.42 4.72A.8.8 0 0 0 8.2 5.4z"/></svg></button>
+            <button id="rt-r-next" class="icon-btn rt-r-tbtn" type="button" aria-label="Next event" title="Next event (Right arrow)" aria-keyshortcuts="ArrowRight"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M15.8 5.5H18v13h-2.2zM5.5 5.6v12.8a.6.6 0 0 0 .92.5l8.18-6.4a.6.6 0 0 0 0-1L6.42 5.1a.6.6 0 0 0-.92.5z"/></svg></button>
+            <span class="rt-r-keys" aria-hidden="true">Space plays and pauses, the arrows step</span>
+          </div>
+          <div class="rt-r-end">
+            <button id="rt-r-skip" class="btn btn-ghost sm" type="button">Full time</button>
+            <button id="rt-r-again" class="btn btn-ghost sm" type="button" hidden>Watch again</button>
+            <button id="rt-r-close" class="btn btn-ghost sm" type="button">Close</button>
+          </div>
+        </div>
+        <!-- Full time is announced, and a step the player takes by hand; the
+             steps it plays by itself are seen, not read out. -->
+        <p id="rt-r-said" class="sr-only" aria-live="polite"></p>
+      </div>
+    </section>
   </div>
 
   <script src="../shared/i18n-apply.js"></script>
+  <!-- The read's rounds as links to their rows (Nov 2026). -->
+  <script src="../../shared/chat-links.js"></script>
   <!-- The share sheet's two segmented capsules (8.7 redesign), one thumb each. -->
   <script src="../shared/seg.js"></script>
   <script src="../shared/grade-view.js"></script>
@@ -368,9 +493,14 @@
   <script src="clip-time.js"></script>
   <script src="clip-player.js"></script>
   <script src="../shared/motion.js"></script>
+  <!-- The sky behind the hero (Orbit): the stars and the moon, the site's (9.2), its craters first. -->
+  <script src="../shared/moon-sky-data.js"></script>
+  <script src="../shared/sky.js"></script>
   <!-- The match rating's block and its replay (docs/claude/rating.md). -->
   <script src="../shared/rating-badge.js"></script>
   <script src="rating-view.js"></script>
+  <!-- How a title is shown on every page: here a League mode by its name (9.2.3). -->
+  <script src="../../shared/display.js"></script>
   <script src="review.js"></script>
 </body>
 </html>

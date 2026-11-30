@@ -4,8 +4,14 @@
  * The grade and the three insight lists, drawn the same way everywhere they
  * appear: the review, the match library and Home. A match graded from Riot's
  * record alone has one list of facts in place of the three. A row that has
- * room for the letter alone draws it with letter(), and Stats takes its
+ * room for the number alone draws it with scoreBadge(), and Stats takes its
  * colours from here.
+ *
+ * ONE SCORE, NO LETTERS (9.1, the owner's item 16): a grade is shown as its
+ * number out of 100 and nothing else. letterOf() and tone() stay, because the
+ * colour of a grade is still its band's, but no function here draws a letter.
+ * The name "Grade" and its tooltip are shared/display.js NAMES.grade, mirrored
+ * as GRADE_NAME and GRADE_TIP below (test:display holds the two the same).
  *
  * TEXT ONLY, never innerHTML. Detail lines carry agent names, callouts and the
  * coach's sentences about a frame, and none of that is ours to trust as markup.
@@ -60,28 +66,64 @@
   }
 
   /**
-   * A grade object ({ score, letter }) or a bare score. The letter the grade
-   * carries wins, because it is the one printed beside the colour.
+   * A grade object ({ score }) or a bare score, toned BY ITS SCORE ALONE
+   * (9.1, one score, no letters): 80 and up good, 70 to 79 the ink (mid), 60
+   * to 69 a warning, below 60 a problem. A letter a review saved is never
+   * read, since no letter is shown beside the colour any more, and a saved
+   * one could disagree with its number (the sample library's 84 kept a B and
+   * drew in the ink while another 84 drew green): the same number always
+   * draws in the same colour, on every page.
    */
   function gradeTone(g) {
-    if (g && typeof g === 'object') return g.letter ? tone(g.letter) : scoreTone(g.score);
-    return scoreTone(g);
+    return scoreTone(g && typeof g === 'object' ? g.score : g);
   }
 
   /**
-   * THE LETTER ALONE (8.6), for a row or a chip with no room for the card:
-   * the square in its tone with the letter in it, the one drawing the library,
-   * the breakdown and Stats use rather than a letter chip each. `g` is a
-   * score or a grade ({ score, letter }), whose own letter wins; `opts.size`
-   * is 'sm' (28px) or 'xs' (20px), the card's 40px without it. No grade is a
-   * '?' in no colour, never a D.
+   * WHY A ROW HAS NO GRADE (9.1, the owner's item 11: "rows with no grade say
+   * why"): [short, long] for a library row (review-store.js metaOf), the
+   * short one standing in the row where its result and grade would read, the
+   * long one its tooltip; both say only what the row itself shows. One rule
+   * for Matches and Home's recent matches, so the two never word one row two
+   * ways. League keeps no result or score, so its row is never "too little
+   * read" for want of one (`m.game === 'lol'`), and one stopped while the
+   * game was away says so in League's words.
    */
-  function letter(g, opts) {
+  function whyUngraded(m) {
+    const r = m || {};
+    if (r.locked) return ['No games left, not graded', 'Saved while your account had no games left, so it was not graded. Open it for what Riot recorded.'];
+    // A League game stopped while it was away (a crash, a reconnect: index.js
+    // finishLolGameNow marks it), in League's words: its screen is never read.
+    // Two facts and no cause between them: a game that had really ended with
+    // no GameEnd seen (a player who leaves early) is saved the same, and Stop
+    // measured nothing less than waiting out the grace would have.
+    if (r.stoppedLive && r.game === 'lol') return ['Stopped early, not graded', 'Stop was pressed while this game was away, and too little of it was measured to grade it. Open it to see what was.'];
+    if (r.stoppedLive && !r.result) return ['Stopped early, not graded', 'Stop was pressed before this match ended, so too little of it was read to grade. Open it for what was read.'];
+    if (r.game === 'lol') return ['Not enough measured to grade', 'Not enough of this game was measured to grade it. Open it to see what was.'];
+    if (!r.result && !r.score) return ['Too little read to grade', 'Too little of this match was read to grade it: its score was never on screen long enough. Open it for what was read.'];
+    if (r.imported && !r.matchId && !r.verified) return ["Not matched to Riot's record", "This recording was not matched to Riot's record of a match, and a full grade needs it. Open it for what the screen showed."];
+    return ['Not enough measured to grade', 'Not enough of this match was measured to grade it. Open it to see what was.'];
+  }
+
+  /** The grade's name and what it measures, wherever it is named (display.js NAMES.grade). */
+  const GRADE_NAME = 'Grade';
+  const GRADE_TIP = "How well you played this match, out of 100, by the coach's read of your survival, impact, teamplay and decisions.";
+
+  /**
+   * THE NUMBER ALONE (9.1, in place of 8.6's letter), for a row or a chip with
+   * no room for the card: the grade's number in its tone, in the capsule the
+   * letter had. `g` is a score or a grade ({ score, provisional });
+   * `opts.size` is 'sm' or 'xs', the card's size without it. No grade is '--'
+   * in no colour, never a low number. Its title names it ("Grade 84").
+   */
+  function scoreBadge(g, opts) {
     const o = opts || {};
-    const grade = g && typeof g === 'object' ? g : { score: g, letter: letterOf(g) };
-    const l = grade.letter || letterOf(grade.score);
+    const grade = g && typeof g === 'object' ? g : { score: g };
+    const has = typeof grade.score === 'number' && Number.isFinite(grade.score);
     const size = o.size === 'sm' || o.size === 'xs' ? ' ' + o.size : '';
-    return el('span', 'gv-letter ' + (l ? gradeTone(grade) : 'none') + size, l || '?');
+    const b = el('span', 'gv-num ' + (has ? gradeTone(grade) : 'none') + size + (has && grade.provisional ? ' prov' : ''),
+      has ? String(Math.round(grade.score)) : '--');
+    b.title = has ? `${GRADE_NAME} ${Math.round(grade.score)}${grade.provisional ? ', provisional' : ''}. ${GRADE_TIP}` : 'No grade';
+    return b;
   }
 
   /*
@@ -102,10 +144,10 @@
   }
 
   /**
-   * The grade card: the number, the letter, and each category with the facts
+   * The grade card: the number, its name, and each category with the facts
    * it was built on. A category that could not be measured says so rather than
-   * showing a zero. `opts.compact` leaves out the row of the number and the
-   * letter, for a page that shows them already (the review, under its
+   * showing a zero. `opts.compact` leaves out the row of the number and its
+   * name, for a page that shows them already (the review, under its
    * Verdict); the categories and their evidence stay. `opts.reveal` gives each
    * bar its place in the order (--i), for the review's reveal to stagger by;
    * the card draws the same without it.
@@ -117,13 +159,14 @@
     if (!o.compact) {
       const top = el('div', 'gv-top');
       const hasScore = typeof grade.score === 'number';
-      const score = el('div', 'gv-score', hasScore ? grade.score : '--');
-      const mark = el('div', 'gv-letter ' + (hasScore ? tone(grade.letter) : 'none'), hasScore ? grade.letter : '?');
+      const score = el('div', 'gv-score' + (hasScore ? ' ' + gradeTone(grade) : ''), hasScore ? grade.score : '--');
       const meta = el('div', 'gv-meta');
-      meta.append(el('div', 'gv-label', o.label || 'Match grade'));
+      const label = el('div', 'gv-label', o.label || GRADE_NAME);
+      label.title = GRADE_TIP;
+      meta.append(label);
       meta.append(el('div', 'gv-sub', !hasScore ? 'Not enough measured to grade this match'
         : grade.provisional ? 'Provisional: some of the record is still missing' : 'Out of 100, from what the record shows'));
-      top.append(score, mark, meta);
+      top.append(score, meta);
       card.append(top);
     }
 
@@ -344,7 +387,7 @@
    */
   const CHECKING = {
     riot: { pill: 'Checking', title: "Being checked against Riot's record",
-      sub: 'Riot publishes a match 1 to 4 minutes after it ends. Its grade shows here once the review is complete.' },
+      sub: 'Riot publishes a match 90 seconds to four minutes after it ends. Its grade shows here once the review is complete.' },
     screen: { pill: 'Writing', title: 'The review is being written',
       sub: 'Its grade shows here once the review is complete.' },
   };
@@ -385,170 +428,7 @@
     return ul;
   }
 
-  /** "9:46", the hour and minutes alone, for the grade line's foot. */
-  function clock(at) {
-    if (!at) return '';
-    const d = new Date(at);
-    const h = d.getHours() % 12 || 12;
-    return `${h}:${String(d.getMinutes()).padStart(2, '0')}`;
-  }
-
-  /*
-   * THE GRADE LINE (Progress v3): grades as a line, oldest on the left, each
-   * a dot with its number over it and its time under it, the newest larger
-   * and filled. Home's last match, Matches' side card. Drawn in its own
-   * pixels at the size asked (no stretch), so the dots stay round; under two
-   * grades it draws nothing. `points` is [{ score, at }], oldest first.
-   *
-   * THE FOOT NEVER RUNS TOGETHER (8.9.1): at eight points in Matches' 216px
-   * card the times stood 25px apart and read as one string, "8:259:043:54".
-   * Each label is measured (the mono face is 0.6em a figure) and kept only
-   * when it clears the one kept to its right by a gap, newest first, so the
-   * newest is always labelled; a label the same as that one is skipped, and
-   * one at the edge is pulled inside the box. `opts.foot` names the label of a
-   * point (the clock by default).
-   *
-   * A NUMBER NEVER SITS ON THE LINE (8.9.2): every number used to stand 12px
-   * over its dot, so a point the line rose into or fell from had its number
-   * on the segment ("64" on the climb to 97, "71" and "73" on the line). Each
-   * number now takes the clear side of its dot: over a peak or a flat point,
-   * under a valley, and on a slope whichever of above, below or the two
-   * diagonals away from the line is clear (`placeNums`). A place is clear when
-   * the number's box, grown by the line's half width and a margin, crosses no
-   * segment and no dot, overlaps no number already placed, and stays between
-   * the top of the box and the foot. The plot keeps room over its highest dot
-   * and under its lowest for a number, so either side always fits. A line that
-   * still passes behind a number (nothing was clear) is cut around it by the
-   * number's halo, a stroke in the card's ground painted under the figures.
-   */
-  // Measured in the real window (Inter, 12px, 700, tabular figures).
-  const GL = { FIG: 7.4, ASC: 9, DESC: 0.5, PAD: 2.5, GAP: 5, R: 4, RNOW: 6, FOOT: 16 };
-  function numBox(cx, base, text) {
-    const half = (String(text).length * GL.FIG) / 2;
-    return { l: cx - half, r: cx + half, t: base - GL.ASC, b: base + GL.DESC };
-  }
-  /** Liang-Barsky: does the segment (x1,y1)-(x2,y2) cross the box at all? */
-  function segHitsBox(x1, y1, x2, y2, bx) {
-    const dx = x2 - x1, dy = y2 - y1;
-    let t0 = 0, t1 = 1;
-    const p = [-dx, dx, -dy, dy], q = [x1 - bx.l, bx.r - x1, y1 - bx.t, bx.b - y1];
-    for (let k = 0; k < 4; k++) {
-      if (p[k] === 0) { if (q[k] < 0) return false; continue; }
-      const t = q[k] / p[k];
-      if (p[k] < 0) { if (t > t1) return false; if (t > t0) t0 = t; } else { if (t < t0) return false; if (t < t1) t1 = t; }
-    }
-    return true;
-  }
-  /*
-   * Where each number goes: [{ x, y }] (its centre and baseline), for dots
-   * at `xy` ([[x, y]], oldest first) whose grades are `v`, in a w by h box
-   * whose foot starts GL.FOOT over the bottom.
-   */
-  function placeNums(v, xy, w, h) {
-    const n = v.length;
-    const floor = h - GL.FOOT - 2;
-    const grow = (bx, by) => ({ l: bx.l - by, r: bx.r + by, t: bx.t - by, b: bx.b + by });
-    const placed = [];
-    const out = new Array(n);
-    const cost = (i, cx, base) => {
-      const text = String(v[i]);
-      const bx = numBox(cx, base, text);
-      let c = 0;
-      if (bx.t < 1 || bx.b > floor) c += 1000;
-      const g = grow(bx, GL.PAD);
-      for (let k = 0; k < n - 1; k++) if (segHitsBox(xy[k][0], xy[k][1], xy[k + 1][0], xy[k + 1][1], g)) c += 1000;
-      for (let k = 0; k < n; k++) {
-        const rad = (k === n - 1 ? GL.RNOW : GL.R) + GL.PAD;
-        const nx = Math.min(Math.max(xy[k][0], g.l), g.r), ny = Math.min(Math.max(xy[k][1], g.t), g.b);
-        if (Math.hypot(nx - xy[k][0], ny - xy[k][1]) < rad) c += 1000;
-      }
-      for (const o of placed) {
-        if (bx.l < o.r + 2 && bx.r > o.l - 2 && bx.t < o.b + 2 && bx.b > o.t - 2) c += 1000;
-      }
-      return c;
-    };
-    // The newest first, so it has the first pick; then right to left.
-    for (let i = n - 1; i >= 0; i--) {
-      const [px, py] = xy[i];
-      const r = i === n - 1 ? GL.RNOW : GL.R;
-      const half = (String(v[i]).length * GL.FIG) / 2;
-      const prev = i > 0 ? v[i - 1] : null, next = i < n - 1 ? v[i + 1] : null;
-      const nb = [prev, next].filter((t) => t !== null);
-      // A valley (every neighbour higher) wants under; anything else over.
-      const under = nb.length && nb.every((t) => t > v[i]);
-      const upY = (gap) => py - r - gap - GL.DESC;
-      const downY = (gap) => py + r + gap + GL.ASC;
-      const near = (side) => (side === 'up' ? upY(GL.GAP) : downY(GL.GAP));
-      const want = under ? 'down' : 'up', other = under ? 'up' : 'down';
-      // In order of preference: straight over or under on its own side, the
-      // other side, then the four diagonals, then a little further out.
-      const cands = [
-        [px, near(want)], [px, near(other)],
-        [px - half + 1, near(want)], [px + half - 1, near(want)],
-        [px - half + 1, near(other)], [px + half - 1, near(other)],
-        [px, want === 'up' ? upY(GL.GAP + 6) : downY(GL.GAP + 6)],
-        [px, other === 'up' ? upY(GL.GAP + 6) : downY(GL.GAP + 6)],
-      ].map(([cx, base]) => [Math.min(Math.max(cx, half + 1), w - half - 1), base]);
-      let best = null;
-      cands.forEach(([cx, base], rank) => {
-        const c = cost(i, cx, base) + rank;
-        if (!best || c < best.c) best = { c, cx, base };
-      });
-      out[i] = { x: best.cx, y: best.base };
-      placed.push(numBox(best.cx, best.base, String(v[i])));
-    }
-    return out;
-  }
-  function gradeLine(points, w, h, opts) {
-    const SVGNS = 'http://www.w3.org/2000/svg';
-    const pts = (Array.isArray(points) ? points : []).filter((t) => t && Number.isFinite(Number(t.score)));
-    if (pts.length < 2) return null;
-    const v = pts.map((t) => Number(t.score));
-    const lo = Math.min(...v), hi = Math.max(...v);
-    const span = Math.max(hi - lo, 8);
-    const mid = (lo + hi) / 2;
-    // Room over the highest dot and under the lowest for a number and its
-    // gap, and under that the foot.
-    const room = GL.ASC + GL.DESC + GL.GAP + GL.RNOW + 1;
-    const top = room + 1, bottom = h - GL.FOOT - 2 - room;
-    const x = (i) => 18 + i * ((w - 36) / (v.length - 1));
-    const y = (n) => (top + bottom) / 2 - ((n - mid) / span) * (bottom - top);
-    const xy = v.map((n, i) => [Number(x(i).toFixed(1)), Number(y(n).toFixed(1))]);
-    const mk = (tag, attrs, text) => {
-      const n = document.createElementNS(SVGNS, tag);
-      for (const [k, val] of Object.entries(attrs)) n.setAttribute(k, String(val));
-      if (text !== undefined) n.textContent = text;
-      return n;
-    };
-    const svg = mk('svg', { viewBox: `0 0 ${w} ${h}`, width: w, height: h, class: 'grade-line', role: 'img',
-      'aria-label': `Grades ${v.join(', ')}, oldest first` });
-    svg.append(mk('polyline', { points: xy.map(([a, b]) => `${a},${b}`).join(' '), class: 'gl-line' }));
-    const numAt = placeNums(v, xy, w, h);
-    v.forEach((n, i) => {
-      const last = i === v.length - 1;
-      svg.append(mk('circle', { cx: xy[i][0], cy: xy[i][1], r: last ? GL.RNOW : GL.R, class: 'gl-dot' + (last ? ' now' : '') }));
-    });
-    // The numbers over every dot and the line, so a halo cuts the line.
-    v.forEach((n, i) => {
-      const last = i === v.length - 1;
-      svg.append(mk('text', { x: numAt[i].x.toFixed(1), y: numAt[i].y.toFixed(1), class: 'gl-num' + (last ? ' now' : '') }, String(n)));
-    });
-    const footOf = opts && typeof opts.foot === 'function' ? opts.foot : (t) => clock(t.at);
-    const FIG = 6, GAP = 10;   // gl-time is 10px mono, a figure 0.6em wide
-    let kept = null;           // the label kept to the right: { x, half, text }
-    for (let i = v.length - 1; i >= 0; i--) {
-      const text = String(footOf(pts[i]) || '');
-      if (!text) continue;
-      const half = (text.length * FIG) / 2;
-      const at = Math.min(Math.max(x(i), half), w - half);
-      if (kept && (text === kept.text || kept.x - kept.half - (at + half) < GAP)) continue;
-      svg.append(mk('text', { x: at.toFixed(1), y: h - 4, class: 'gl-time' }, text));
-      kept = { x: at, half, text };
-    }
-    return svg;
-  }
-
-  const api = { gradeLine, gradeCard, insightLists, factList, roundChips, progressStrip, chip, LEAD_NUM, letter, letterOf, tone, scoreTone, gradeTone, checking, el };
+  const api = { gradeCard, insightLists, progressStrip, chip, LEAD_NUM, scoreBadge, GRADE_NAME, GRADE_TIP, letterOf, tone, scoreTone, gradeTone, whyUngraded, checking, el };
   if (typeof window !== 'undefined') window.GradeView = api;
   // Node, for the test that holds the colour rule to grade.js. Nothing here
   // touches the DOM until a card is drawn, so requiring it is safe.

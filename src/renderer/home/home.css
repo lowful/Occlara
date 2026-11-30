@@ -1,77 +1,101 @@
 /* palette: tokens only */
-/* Home, PROGRESS V3 (9.0). Cards on the indigo black ground, each a surface
-   step (--s1) told from the ground by a low opacity ring, and art carrying
-   the colour: the last match's map dimmed behind it, the agent's portrait,
-   the kept clip's poster under the fix. Start is the loudest thing on the
-   page, in its strip at the top. No gradient and no glow: a scrim is one
-   flat colour over the art. */
+/* Home, ORBIT (27 Nov 2026). The sky behind the page: the star field, a few
+   twinkling stars and the moon's lit limb, drawn once (shared/sky.js) in
+   window coordinates so the strip of it the bar shows carries straight on
+   here. The fix for the next match is the hero, Start the loudest word in
+   it; under it the bento of the last match, the trend and what repeats, each
+   a card holding an eyebrow, a title and one real fragment of the product,
+   and never all one size. No gradient that paints: the fades are masks. */
 
 html, body { width: 100%; height: 100%; background: var(--bg); overflow: hidden; }
 
+/* ── The sky ────────────────────────────────────────────────────────────────
+   Fixed to the window, under the page, so the content scrolls over it and it
+   stays matched to the bar's strip. --bar is the bar's height (main-window.js
+   TOP_H): this view begins that far down the window. */
+.h-sky { --bar: 56px; position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+html:not(.embedded) .h-sky { --bar: 0px; }
+.h-stars {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  -webkit-mask-image: linear-gradient(rgba(0, 0, 0, 1) 0, rgba(0, 0, 0, 1) 42%, transparent 82%);
+          mask-image: linear-gradient(rgba(0, 0, 0, 1) 0, rgba(0, 0, 0, 1) 42%, transparent 82%);
+}
+.h-twinkles { position: absolute; inset: 0; }
+.sky-twinkle {
+  position: absolute; width: 2px; height: 2px; border-radius: 50%; background: var(--text); opacity: 0.16;
+  animation: hTwinkle var(--d, 7s) ease-in-out var(--dl, 0s) infinite alternate;
+}
+@keyframes hTwinkle { to { opacity: 0.72; } }
+html.ambient-off .sky-twinkle, html.rec-still .sky-twinkle { animation-play-state: paused; }
+/* The moon: 130% of the window wide, its centre high and to the right, so
+   its lit limb crosses the sky behind the hero, the site's hero view (9.2,
+   shared/sky.js). */
+.h-moon {
+  --moon-view: limb;
+  position: absolute; left: 42.5%; top: calc(-1 * var(--bar)); width: 130%; aspect-ratio: 1;
+  transform: translateY(-71.5%);
+}
+.sky-moon-img { display: block; width: 100%; height: 100%; opacity: 0; transition: opacity 1.2s var(--ease-out); -webkit-user-drag: none; }
+.sky-moon-img.ready { opacity: 1; }
+
 .home {
+  position: relative; z-index: 1;
   height: 100%;
   overflow-y: auto;
-  padding: var(--space-6) max(var(--space-8), calc((100% - 1120px) / 2)) var(--space-10);
-  display: flex; flex-direction: column; gap: var(--space-4);
+  padding: var(--space-5) max(var(--space-8), calc((100% - 1176px) / 2)) var(--space-10);
+  display: flex; flex-direction: column; gap: 20px;
 }
+/* NOTHING SLICED AT THE BAR (9.1). The page scrolls under the bar, and its
+   edge cut the hero, the cards and the trend's labels flat. Its top edge is
+   a mask now, ui.css's edge-soft: nothing faded at rest, and over the first
+   48px of a scroll a 48px soft edge comes in (longer than a sheet's 28px,
+   for the hero's display size line), so what passes under the bar
+   dissolves into the sky behind it (a mask, not a painted fade, so the stars
+   and the moon show through). */
+.home {
+  --edge-fade: 48px;
+  animation: edge-soft linear both;
+  animation-timeline: scroll(self);
+  animation-range: 0 48px;
+}
+/* NO SECTION SHRINKS (9.1). .home is a column of a fixed height that scrolls,
+   and a flex item shrinks by default down to its own min-height: the hero
+   (min-height 360px) was squeezed to that while its copy ran on below it,
+   about 60px into the bento, the more so with the live rating's switch and
+   the bigger buttons. Every section keeps its own height and the page
+   scrolls instead. */
+.home > * { flex-shrink: 0; }
 
-/* ── The head: the game and the page ────────────────────────────────────── */
-.h-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-1); }
+/* ── The head: the game, the player, the update line ────────────────────── */
+.h-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 28px; }
 .h-titles { display: flex; flex-direction: column; gap: var(--space-1); }
-.h-game { font-size: 12px; font-weight: 500; color: var(--text-mute); }
-.h-head h1 { font-size: 24px; font-weight: 600; letter-spacing: var(--track-display); line-height: 1.1; }
-/* The player's own Riot ID beside the title (9.0): the name in the ink, the
-   tag quieter, on a quiet capsule; without one, a quiet link to Settings. */
 .h-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+.h-game { font-family: var(--font-mono); font-size: 12px; font-weight: 500; letter-spacing: var(--track-eyebrow); text-transform: uppercase; color: var(--text-2); }
+/* The player's own Riot ID (9.0): the name in the ink, the tag quieter. */
 .h-player {
   display: inline-flex; align-items: baseline; gap: 2px; min-width: 0; max-width: 100%;
   height: 26px; padding: 0 12px; align-self: center;
-  border-radius: var(--r-pill); background: var(--s2); box-shadow: var(--rim-2);
-  font-size: 13px; line-height: 26px; white-space: nowrap; overflow: hidden;
+  border-radius: var(--r-control); background: var(--glass-q); border: 1px solid var(--line);
+  font-size: 13px; line-height: 24px; white-space: nowrap; overflow: hidden;
 }
 .h-player[hidden], .h-player-connect[hidden] { display: none; }
 .hp-name { font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; }
 .hp-tag { flex: none; font-weight: 500; color: var(--text-mute); }
-.h-player-connect { height: auto; padding: 0 var(--space-1); font-size: 13px; color: var(--text-dim); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
-.h-player-connect:hover { color: var(--text); text-decoration-color: var(--text-dim); }
-/* The update line, at the right of the title: a quiet sentence and its
-   link, no box. It slides in from the right once, as it appears (h-slide,
-   home.js paintNews); the Riot ID fades in with the arrival (h-fade). */
-.h-news.h-slide { animation: hSlide var(--dur-slow) var(--ease-out) both; animation-delay: var(--dur-fast); }
+.h-player-connect { height: auto; padding: 2px var(--space-2); font-size: 13px; color: var(--text-dim); }
+/* The Riot ID fades in with the arrival (h-fade). The update line is the
+   bar's What's new pill since 9.1. */
 .h-player.h-fade { animation: hFade var(--dur-base) var(--ease-out) both; animation-delay: var(--dur-fast); }
-@keyframes hSlide { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: none; } }
 @keyframes hFade { from { opacity: 0; } to { opacity: 1; } }
-.h-news { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-1); margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-dim); }
-.h-news[hidden] { display: none; }
-.h-news .btn-link { height: auto; padding: 0 var(--space-1); font-size: 13px; color: var(--text); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
-.h-news .btn-link:hover { text-decoration-color: var(--text-dim); }
 .hint { font-size: 14px; line-height: 1.5; color: var(--text-dim); }
-.label { font-size: 12px; font-weight: 500; line-height: 1.3; color: var(--text-mute); }
-
-/* ── The Start strip ────────────────────────────────────────────────────────
-   One strip, ringed in the signal at low opacity (a place of the signal,
-   check-palette.js SIGNAL_ALLOWED), Start at 60px at its right. */
-.start-strip {
-  display: flex; align-items: center; gap: var(--space-5);
-  min-height: 80px; padding: var(--space-2) var(--space-3) var(--space-2) var(--space-6);
-  border-radius: 22px;
-  background: var(--s1);
-  box-shadow: 0 0 0 1px rgba(var(--signal-rgb), 0.42);
-}
-.ss-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--good); }
-/* Recording between matches: the dot goes to the ink, Stop is the bar's. */
-.start-strip.recording .ss-dot { background: var(--text); }
-.ss-word { flex: none; font-size: 17px; font-weight: 600; letter-spacing: -0.02em; }
-.ss-line { flex: 1 1 auto; min-width: 0; max-width: 360px; font-size: 13px; line-height: 1.5; color: var(--text-mute); }
-.start-strip .btn-rec { margin-left: auto; flex: none; }
+.label:not(.o-eyebrow) { font-size: 12px; font-weight: 500; line-height: 1.3; color: var(--text-mute); }
 
 /* OCCLARA WRAPPED'S INVITATION (docs/claude/wrapped.md), 15 December to 31
-   January: one strip like Start's, the crescent, main's line and its button.
-   In the app's own look: Wrapped's colours stay inside Wrapped. */
+   January: one quiet row, the moon, main's line and its button. In the
+   app's own look: Wrapped's colours stay inside Wrapped. */
 .h-wrapped {
   display: flex; align-items: center; gap: var(--space-4);
   min-height: 64px; padding: var(--space-2) var(--space-3) var(--space-2) var(--space-6);
-  border-radius: 22px; background: var(--s1); box-shadow: var(--rim);
+  border-radius: var(--r-tile); background: var(--card); border: 1px solid var(--line);
 }
 .h-wrapped[hidden] { display: none; }
 .hw-mark { flex: none; color: var(--text); }
@@ -79,262 +103,534 @@ html, body { width: 100%; height: 100%; background: var(--bg); overflow: hidden;
 .h-wrapped.thin .hw-text { font-size: 13px; color: var(--text-dim); }
 .h-wrapped .btn { flex: none; margin-left: auto; }
 
-/* ── A card ─────────────────────────────────────────────────────────────── */
-.panel {
-  position: relative; overflow: hidden; min-width: 0;
-  display: flex; flex-direction: column; gap: var(--space-3);
-  padding: var(--space-5) var(--space-6);
-  border-radius: var(--r-panel);
-  background: var(--s1);
-  box-shadow: var(--rim);
+/* ── The hero ───────────────────────────────────────────────────────────────
+   The fix for the next match: the kicker in the grey, the headline in the
+   ink at the display size and its sub line after the colon in the grey, then
+   Start and Open last review, then the line that the review opens when the
+   match ends. No frame of its own: the sky is its ground. */
+.h-hero { position: relative; display: flex; align-items: flex-start; min-height: 360px; padding: 28px 0 8px; }
+.h-hero-copy { position: relative; z-index: 2; max-width: 760px; }
+/* The kicker speaks only when the fix is an older review's (9.1, item 8). */
+.h-kicker { margin-bottom: 14px; font-size: 15px; font-weight: 500; color: var(--text-2); }
+.h-kicker[hidden] { display: none; }
+.h-fix { max-width: 640px; }
+.h-fix-head { color: var(--text); }
+.h-fix-sub { display: block; color: var(--text-2); }
+.h-fix-sub:empty { display: none; }
+/* START AND OPEN LAST REVIEW, BIGGER (9.1, the owner's item 8): 60px, Start's
+   word 19px, the other 17px, and the live rating's quiet pill beside them on
+   the same line. */
+.h-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 36px; }
+.h-actions .btn.h-big { height: 60px; min-width: 228px; padding: 0 30px; gap: 12px; border-radius: 14px; font-size: 17px; }
+.h-actions .btn-rec.h-big { font-size: 19px; letter-spacing: -0.015em; }
+.h-actions .btn-rec.h-big .rec-ico { width: 16px; height: 16px; }
+.h-actions .btn-rec.h-big .rec-ico::after { width: 8px; height: 8px; }
+/* CENTRED AS A GROUP (item 8: Start's icon sat too far left). At rest the
+   arrow is unseen and its room (the 12px gap and its 16px) sat at the
+   label's right, so the label was pushed left of the middle by 6px, ui.css
+   nudging it back only 8 of the 14. Here the label moves by exactly half that
+   room, so the icon and the word stand in the middle; under the pointer it
+   moves into place and the arrow slides in as before. */
+.h-actions .btn.h-big:has(> .btn-arrow) > .btn-label { transform: translateX(14px); }
+.h-actions .btn.h-big:where(:not(:disabled)):is(:hover, :focus-visible) > .btn-label { transform: none; }
+/* Reduced motion (the review of the 9.2 fixes, as shell.css does for the
+   bar's Start): the 14px above outranks ui.css's reset, so the label jumped
+   left under the pointer. Here the arrow is not drawn at all, so the label is
+   the button's one child: no arrow's 16px, no 12px gap, nothing to split, and
+   transform none is centred at rest and under the pointer alike. */
+@media (prefers-reduced-motion: reduce) {
+  .h-actions .btn.h-big > .btn-arrow { display: none; }
+  .h-actions .btn.h-big:has(> .btn-arrow) > .btn-label, .h-actions .btn.h-big:where(:not(:disabled)):is(:hover, :focus-visible) > .btn-label { transform: none; }
 }
-/* THE ARRIVAL (home.js arrive, 8.9.2): the head first, then the cards one
-   after another, --stagger apart and six at most staggered, on the shared
-   m-rise (motion.css: 8px, --dur-slow, --ease-out). Once per visit of the
-   page and on a change of game, never on a repaint for the same data:
-   card-in comes off once the longest entrance is through. */
+.h-note { margin-top: 18px; max-width: 460px; font-size: 13px; line-height: 1.5; color: var(--text-2); }
+/* Recording between matches (Home is sealed mid match): Start goes, the bar
+   holds Stop, and the line says so. */
+.h-hero.recording .h-note { color: var(--text); }
+
+/* THE AGENT, in front of the moon: the bundled portrait, round, ringed by the
+   faint orbit it keeps, drifting 5px up and down over 7 seconds. Paused when
+   the window is hidden and while a match is recorded (html.ambient-off). */
+.h-agent {
+  position: absolute; z-index: 1; right: max(2%, calc(50% - 520px)); top: 34px;
+  width: 300px; height: 300px; display: grid; place-items: center;
+  pointer-events: none;
+}
+.h-agent[hidden] { display: none; }
+.h-agent::before {
+  content: ''; position: absolute; inset: 0; border-radius: 50%;
+  border: 1px dashed var(--line-2);
+}
+.h-agent-face {
+  width: 212px; height: 212px; border-radius: 50%; object-fit: cover;
+  background: var(--raised); border: 1px solid var(--line-2);
+  box-shadow: 0 30px 70px -24px rgba(0, 0, 0, 0.95);
+}
+/* THE AGENT, STANDING (home.js putAgent): the full portrait, no ring, its
+   head up under the bar and its feet fading out as the bento begins, in front
+   of the moon's lit limb. It fades in once decoded and floats with the face
+   (m-drift). The bento and the rows below sit over its faded foot. */
+.h-agent.full { display: block; width: auto; height: auto; top: -76px; right: max(1%, calc(50% - 600px)); }
+.h-agent.full::before { content: none; }
+.h-agent-full {
+  display: block; height: 540px; width: auto; max-width: none;
+  opacity: 0; transition: opacity 900ms var(--ease-out);
+  -webkit-mask-image: linear-gradient(rgba(0, 0, 0, 1) 58%, transparent 92%);
+          mask-image: linear-gradient(rgba(0, 0, 0, 1) 58%, transparent 92%);
+  -webkit-user-drag: none;
+}
+.h-agent-full.ready { opacity: 1; }
+#content { position: relative; z-index: 2; }
+
+/* ── A card on Home ─────────────────────────────────────────────────────────
+   The shared card (ui.css .o-card): --card, radius 24, the hairline, 28px in. */
+.panel { gap: var(--space-3); }
+/* THE ARRIVAL (home.js arrive): the head first, then the cards one after
+   another, --stagger apart and six at most staggered, on the shared entrance
+   (motion.css m-enter: from 8px low at .985 and a 6px blur, on the smooth
+   spring). Once per visit of the page and on a change of game, never on a
+   repaint for the same data: card-in comes off once the longest is through. */
 .card.card-in, .h-head.card-in {
-  animation: m-rise var(--dur-slow) var(--ease-out) both;
+  animation: m-enter var(--dur-enter) var(--spring-smooth) both;
   animation-delay: calc(min(var(--i, -1) + 1, 5) * var(--stagger));
 }
-/* The cards lift 2px under a pointer that hovers, transform only. */
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .panel { transition: transform var(--dur-base) var(--ease-out); }
-  .panel:hover { transform: translateY(-2px); }
-}
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
-.card-head .btn-link { padding: var(--space-2) var(--space-3); margin: calc(var(--space-2) * -1) calc(var(--space-3) * -1) calc(var(--space-2) * -1) 0; }
+.card-head .btn-link { padding: 4px var(--space-2); margin: -4px calc(var(--space-2) * -1) -4px 0; }
+/* The eyebrow beside a way out of the card keeps the button's line: the link
+   is 30px against the eyebrow's 14, so the head is 24px and centred. */
+.card-head > .o-eyebrow { margin: 0; }
 
-/* Art behind a card: the picture, then one flat scrim over it. */
-.art { position: absolute; inset: 0; pointer-events: none; }
-.art-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.art-scrim { position: absolute; inset: 0; background: var(--scrim); }
-.in { position: relative; display: flex; flex-direction: column; min-height: 100%; }
-
-/* A chip: a capsule label, dark over art. */
+/* A chip: a small label on a raised fill. */
 .chip {
   display: inline-flex; align-items: center; gap: 6px;
   height: 24px; padding: 0 10px;
-  border-radius: var(--r-pill);
-  background: var(--scrim-chip); box-shadow: var(--rim-2);
+  border-radius: var(--r-control);
+  background: var(--scrim-chip); border: 1px solid var(--line);
   font-size: 12px; font-weight: 500; color: var(--text); white-space: nowrap;
 }
 .chip.quiet { color: var(--text-dim); }
-.chip.result.win { color: var(--good); }
-.chip.result.loss { color: var(--bad); }
-.chip .score { color: var(--text); font-variant-numeric: tabular-nums; }
 .rr-chip {
   display: inline-flex; align-items: center;
   height: 24px; padding: 0 10px;
-  border-radius: var(--r-pill);
-  background: var(--s4); box-shadow: var(--rim-2);
+  border-radius: var(--r-control);
+  background: var(--raised); border: 1px solid var(--line);
   font-family: var(--font-mono); font-size: 12px; font-weight: 500; color: var(--text);
   white-space: nowrap; font-variant-numeric: tabular-nums;
 }
 .rr-chip[hidden] { display: none; }
-
-/* An agent's portrait, a ringed circle. */
-.agent-face { flex: none; border-radius: 50%; object-fit: cover; background: var(--s3); box-shadow: var(--rim-2); }
-.agent-face.lg { width: 58px; height: 58px; }
-.agent-face.sm { width: 38px; height: 38px; }
-
-/* A grade's change since the match before. */
-.delta {
-  display: inline-flex; align-items: center; height: 24px; padding: 0 9px;
-  border-radius: var(--r-pill);
-  font-family: var(--font-mono); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums;
-  background: var(--s3); color: var(--text-dim);
-}
-.delta.up { background: rgba(var(--good-rgb), 0.14); color: var(--good); }
-.delta.down { background: rgba(var(--bad-rgb), 0.14); color: var(--bad); }
+.rr-chip.gain { color: var(--good); }
+.rr-chip.loss { color: var(--bad); }
+.rr-chip.even { color: var(--text-2); }
 
 /* ── Nothing yet ────────────────────────────────────────────────────────── */
-.empty { gap: var(--space-3); padding: var(--space-6); }
-.empty h2 { font-size: 22px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.25; max-width: 28ch; }
-.empty .hint { max-width: 60ch; font-size: 13px; color: var(--text-mute); }
+.empty { gap: var(--space-3); max-width: 620px; }
+.empty .hint { max-width: 60ch; font-size: 13px; color: var(--text-2); }
 
-/* ── The rows of cards ──────────────────────────────────────────────────── */
-.rows { display: flex; flex-direction: column; gap: var(--space-4); }
-.row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.22fr); gap: var(--space-4); }
+/* ── The rows ───────────────────────────────────────────────────────────── */
+.rows { display: flex; flex-direction: column; gap: 20px; }
+.bento { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.92fr) minmax(0, 1.16fr); gap: 20px; }
+.bento > .card { height: 300px; overflow: hidden; padding: 26px 26px 24px; }
+.bento > .card[hidden] { display: none; }
+/* A card gone from the bento gives its room to the others. */
+.bento:has(> .card[hidden]) { grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); }
+.row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 20px; }
 .row.single { grid-template-columns: minmax(0, 1fr); }
-/* TODAY'S PRACTICE: one quiet line under the Fix card (its column), a link
-   to the Practice page; under the last match when there is no fix. */
-.h-practice { grid-column: 2; margin: calc(var(--space-2) * -1) 0 0; font-size: 13px; line-height: 1.5; }
-.row.single > .h-practice { grid-column: 1; }
+.row[hidden] { display: none; }
+/* TODAY'S PRACTICE: one quiet line, a link to the Practice page. */
+.h-practice { margin: -6px 0 0; font-size: 13px; line-height: 1.5; }
 .h-practice[hidden] { display: none; }
-.h-practice .btn-link { height: auto; padding: 0; font-size: 13px; color: var(--text-dim); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
-.h-practice .btn-link:hover { color: var(--text); text-decoration-color: var(--text-dim); }
+.h-practice .btn-link { height: auto; padding: 2px var(--space-2); margin-left: calc(var(--space-2) * -1); font-size: 13px; color: var(--text-dim); }
 
-/* ── The last match ─────────────────────────────────────────────────────── */
-/* TEXT OVER ART HOLDS 4.5:1 (Progress v3): the dense scrim, and the dim ink
-   as the quietest one over a map. */
-.last, .focus, .live-card { --text-mute: var(--text-dim); }
-.last { min-height: 374px; padding: 0; }
-.last .in { padding: var(--space-5) var(--space-6); gap: 0; }
-.last-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.last-head .label { color: var(--text-dim); margin-right: 2px; }
+/* ── The last match ─────────────────────────────────────────────────────────
+   9.1, the owner's item 1: the whole card is the way into the review (ui.css
+   .o-card.is-link: the stronger hairline and a 1px lift under the pointer,
+   the ring for the keyboard), and the match is its body. The map's picture
+   leads, the agent over its foot and the K/D at its top right; under it the
+   result and the score large beside the grade; one quiet line at the foot.
+   Under the pointer the picture eases in 3% and an arrow comes in at its
+   bottom right, both on transforms alone. */
+#last { gap: 0; container-type: inline-size; }
+.last-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 24px; }
 .last-head .last-rr { margin-left: auto; }
-.last-who { display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-5); }
-.who-names { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.who-name { font-size: 17px; font-weight: 600; letter-spacing: -0.02em; }
-.who-sub { font-size: 12px; color: var(--text-mute); }
-.last-grade-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3) var(--space-4); margin-top: var(--space-3); }
-#last .gv-grade.last-grade { display: flex; flex-direction: row; align-items: flex-end; gap: var(--space-3); }
+.last-when { font-family: var(--font-mono); font-size: 12px; font-weight: 500; letter-spacing: 0.02em; color: var(--text-2); white-space: nowrap; }
+.last-when::before { content: ''; display: inline-block; width: 3px; height: 3px; margin: 0 10px 3px 0; border-radius: 50%; background: var(--text-3); }
+.last-head .o-eyebrow { flex: none; }
+.last-head .last-when { margin-right: auto; }
+.lm-media {
+  position: relative; flex: 1 1 auto; min-height: 92px; margin-top: 14px;
+  border-radius: var(--r-in); overflow: hidden; background: var(--raised);
+  border: 1px solid var(--line);
+}
+.lm-map {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 40%;
+  transform: scale(1.001); transition: transform 600ms var(--spring-smooth);
+  -webkit-user-drag: none;
+}
+.lm-scrim { position: absolute; inset: 0; background: var(--scrim-soft); pointer-events: none; }
+.lm-agent {
+  position: absolute; left: 12px; bottom: 12px; width: 44px; height: 44px; border-radius: 50%;
+  object-fit: cover; background: var(--raised); border: 1px solid var(--line-2);
+  box-shadow: 0 8px 18px -8px rgba(0, 0, 0, 0.8);
+}
+/* The K/D over the picture's top right, on the scrim's glass. */
+#last .last-kd {
+  position: absolute; right: 10px; top: 10px;
+  display: inline-flex; align-items: baseline; gap: 8px;
+  height: 28px; padding: 0 10px; border-radius: var(--r-control);
+  background: var(--scrim-chip); border: 1px solid var(--line);
+  -webkit-backdrop-filter: blur(var(--glass-blur)); backdrop-filter: blur(var(--glass-blur));
+  line-height: 26px;
+}
+.kd-label { font-family: var(--font-mono); font-size: 11px; font-weight: 500; letter-spacing: var(--track-eyebrow); color: var(--text-2); }
+.kd-nums { display: inline-flex; align-items: baseline; gap: 6px; }
+.kd-ratio { font-size: 15px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--text); }
+.kd-split { font-family: var(--font-mono); font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The way in: an arrow in a glass circle, unseen at rest. */
+.lm-open {
+  position: absolute; right: 10px; bottom: 10px; width: 32px; height: 32px; border-radius: 50%;
+  display: grid; place-items: center; color: var(--text);
+  background: var(--glass); border: 1px solid var(--line-2);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  opacity: 0; transform: translateX(-6px);
+  transition: opacity var(--dur-hover-out) var(--ease-out), transform var(--dur-hover-out) var(--spring-smooth);
+}
+.lm-open svg { width: 16px; height: 16px; }
+@media (hover: hover) and (pointer: fine) {
+  #last:hover .lm-map { transform: scale(1.03); }
+  #last:hover .lm-open { opacity: 1; transform: none; transition-duration: var(--dur-hover-in), 420ms; }
+}
+#last:focus-visible .lm-open { opacity: 1; transform: none; }
+#last:active { transform: scale(0.995); transition-duration: var(--dur-press); }
+/* NO MAP PICTURE (9.1): every League match, and a Valorant map that came out
+   after the bundled art (sync:mapart). An empty raised box there was dead
+   space, so the picture's room goes: one slim line of what there is, the
+   agent's head and the K/D a step larger, the way in at its end. Alone in
+   the bento the card is as tall as what it holds; beside a card it keeps
+   that card's height, the line standing midway between the eyebrow and the
+   match, so the room left is shared out rather than one hole. */
+.bento > #last.no-map { height: auto; min-height: 0; }
+#last.no-map .lm-row { margin-top: 0; }
+.lm-media.no-map {
+  flex: none; display: flex; align-items: center; gap: 12px;
+  min-height: 0; margin: auto 0; padding: 16px 0 18px;
+  border: 0; border-radius: 0; background: none; overflow: visible;
+}
+.lm-media.no-map .lm-scrim { display: none; }
+.lm-media.no-map .lm-agent { position: static; width: 40px; height: 40px; box-shadow: none; }
+#last .lm-media.no-map .last-kd {
+  position: static; height: 36px; padding: 0 14px; line-height: 34px;
+  -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--raised);
+}
+#last .lm-media.no-map .kd-ratio { font-size: 18px; }
+.lm-media.no-map .lm-open { position: static; margin-left: auto; }
+#last.checking .lm-media.no-map { flex: none; min-height: 0; }
+
+/* The match: the result and the score large, who and when, the grade. */
+.lm-row { display: flex; align-items: flex-end; gap: 14px; margin-top: 16px; }
+.lm-meta { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 auto; }
+/* The score is never cut (9.1): where the line has no room it breaks between
+   the result and the score, each whole, never "Victory 13 : ...". */
+.lm-result {
+  font-size: 24px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.1; color: var(--text);
+  white-space: normal; overflow-wrap: anywhere;
+}
+.lm-result .result, .lm-result .score { white-space: nowrap; }
+.lm-meta .result.win { color: var(--good); }
+.lm-meta .result.loss { color: var(--bad); }
+.lm-who { font-size: 13px; line-height: 1.35; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.score { font-variant-numeric: tabular-nums; }
+#last .gv-grade.last-grade { flex: none; display: flex; flex-direction: row; align-items: flex-end; gap: 10px; }
 .gv-score.big {
-  font-size: 76px; font-weight: 600; line-height: 1; letter-spacing: -0.055em;
+  font-size: 56px; font-weight: 700; line-height: 0.82; letter-spacing: -0.055em;
   font-variant-numeric: tabular-nums; color: var(--text);
 }
-/* THE GRADE COUNTS UP ONCE (home.js playLast): CSS alone, as the review's
-   reveal does it, an integer --hn run from 0 to --to and drawn by counter()
-   over the real number, which stays the text for a test or a screen reader.
-   --dur-count on --ease-out, after the card's own delay (--d). */
+/* Not graded: a quiet chip where the grade would be. */
+.last-nograde { flex: none; height: 28px; padding: 0 12px; margin-bottom: 2px; font-size: 13px; }
+/* THE GRADE COUNTS UP ONCE (home.js playLast): CSS alone, an integer --hn run
+   from 0 to --to and drawn by counter() over the real number, which stays the
+   text for a test or a screen reader. --dur-count on --ease-out, after the
+   card's own delay (--d). The count is drawn in the grade's own tone. */
 @property --hn { syntax: '<integer>'; initial-value: 0; inherits: false; }
+#last .gv-score.big { --hn-ink: var(--text); }
+#last .gv-score.big.good { --hn-ink: var(--good); }
+#last .gv-score.big.warn { --hn-ink: var(--warn); }
+#last .gv-score.big.bad { --hn-ink: var(--bad); }
 #last .gv-score.big.counting {
   position: relative; color: transparent; counter-reset: hn var(--hn);
   animation: hCount var(--dur-count) var(--ease-out) both;
   animation-delay: var(--d, 0ms);
 }
-#last .gv-score.big.counting::after { content: counter(hn); position: absolute; top: 0; right: 0; color: var(--text); }
+#last .gv-score.big.counting::after { content: counter(hn); position: absolute; top: 0; right: 0; color: var(--hn-ink); }
 @keyframes hCount { from { --hn: 0; } to { --hn: var(--to); } }
-/* The grade line draws itself (the shared m-draw on its polyline), then its
-   dots and their numbers pop in, left to right, 30ms apart and six at most
-   staggered. Transform and opacity only; each dot scales round its centre. */
-#last .grade-line.h-dots .gl-dot, #last .grade-line.h-dots .gl-num {
-  transform-box: fill-box; transform-origin: center;
-  animation: m-pop var(--dur-base) var(--ease-out) both;
-  animation-delay: calc(var(--d, 0ms) + var(--t-slow) + min(var(--k, 0), 5) * 30ms);
+.grade-side { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding-bottom: 1px; }
+.grade-name { font-size: 13px; font-weight: 600; color: var(--text); }
+.delta { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-2); white-space: nowrap; }
+.delta.up { color: var(--good); }
+.delta.down { color: var(--bad); }
+/* The quiet line: main's progress line with its dot, or why there is no grade. */
+.lm-note {
+  display: flex; align-items: center; gap: 8px; margin: 12px 0 0;
+  font-size: 13px; line-height: 1.35; color: var(--text-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.grade-side { display: flex; align-items: center; gap: var(--space-2); padding-bottom: 10px; }
-/* The last game's K/D (9.0): the ratio large, the kills over the deaths
-   under it, at the right of the grade, on the grade's baseline. */
-.last-kd { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; padding-bottom: 8px; }
-.kd-label { font-size: 12px; font-weight: 500; color: var(--text-dim); }
-.kd-nums { display: flex; align-items: baseline; gap: var(--space-2); }
-.kd-ratio { font-size: 30px; font-weight: 600; letter-spacing: -0.04em; line-height: 1; font-variant-numeric: tabular-nums; color: var(--text); }
-.kd-split { font-family: var(--font-mono); font-size: 13px; color: var(--text-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.last-under { display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-2); }
-.last-foot { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
-/* Still being checked (8.4.1): the checking card where the grade would be. */
-.last-grade-row .gv-checking-card { flex: 1 1 100%; }
-.last-line-host { margin-top: auto; padding-top: var(--space-3); display: flex; flex-direction: column; gap: var(--space-1); }
-.line-avg { font-size: 12px; color: var(--text-mute); }
+.lm-note.mark::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--text-2); }
+.lm-note.mark.good::before { background: var(--good); }
+.lm-note.why { white-space: normal; }
+/* A narrower card (the window under about 1200 wide): the result and the
+   grade a step smaller, so "Victory 13 : 11" is never cut. */
+@container (max-width: 330px) {
+  .lm-result { font-size: 20px; }
+  .gv-score.big { font-size: 48px; }
+  .lm-row { gap: 10px; }
+}
+/* Narrower still (the card's content under about 290px): the grade's name and
+   its change go under the number instead of beside it, giving the result and
+   the score its room, and the note may take two lines. */
+@container (max-width: 290px) {
+  #last .gv-grade.last-grade { flex-direction: column; align-items: flex-end; gap: 6px; }
+  #last .grade-side { flex-direction: row; align-items: baseline; gap: 6px; padding-bottom: 0; }
+  .lm-note { white-space: normal; align-items: flex-start; }
+  .lm-note.mark::before { margin-top: 5px; }
+}
+/* Still being checked (8.4.1): the checking card under the picture, which
+   gives it the room. */
+#last.checking .lm-media { flex: 0 0 64px; min-height: 64px; }
+#last .gv-checking-card { margin-top: 14px; }
 
-/* ── The fix for next match, over its picture ───────────────────────────── */
-.focus { padding: 0; gap: 0; }
-.fix-media { position: relative; height: 236px; flex: none; background: var(--s2); overflow: hidden; }
+/* ── A trend's arrow (9.1, the owner's item 4) ──────────────────────────────
+   Up, down or a flat line in a small round, in the colour of what it means:
+   getting better in --good, worse in --bad, steady in the grey. Its words in
+   a tooltip of the app's own glass, which comes in under the pointer after a
+   breath and goes at once. */
+.way {
+  position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  min-width: 24px; height: 24px; padding: 0 6px; border-radius: var(--r-pill);
+  font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1;
+}
+.way svg { width: 14px; height: 14px; flex: none; }
+.way:not(:has(.way-n)) { padding: 0; width: 24px; }
+.way.worse { color: var(--bad); background: rgba(var(--bad-rgb), 0.12); }
+.way.better { color: var(--good); background: rgba(var(--good-rgb), 0.12); }
+/* Steady is the flat line in a round of its own, as up and down are, on the
+   quiet glass: bare before a count it read as a minus ("- 24"). */
+.way.steady { color: var(--text-dim); background: var(--glass-q-h); }
+.way.none { visibility: hidden; }
+.has-tip { cursor: default; }
+.has-tip::after {
+  content: attr(data-tip);
+  position: absolute; right: -8px; bottom: calc(100% + 8px); z-index: 5;
+  width: max-content; max-width: 236px; padding: 8px 11px;
+  border-radius: 10px; background: var(--raised); border: 1px solid var(--line-2);
+  box-shadow: var(--shadow);
+  font-size: 12px; font-weight: 500; line-height: 1.45; letter-spacing: 0; text-align: left; white-space: normal;
+  color: var(--text);
+  opacity: 0; transform: translateY(3px); pointer-events: none;
+  transition: opacity 120ms var(--ease-out), transform 120ms var(--ease-out);
+}
+.has-tip:hover::after { opacity: 1; transform: none; transition-duration: var(--dur-hover-in); transition-delay: 220ms; }
+/* The keyboard reads it too (9.1 fix): a mark is a tab stop, its words shown
+   on focus as under the pointer, at once. */
+.has-tip:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+.has-tip:focus-visible::after { opacity: 1; transform: none; transition-duration: var(--dur-hover-in); }
+/* The trend card's own arrow sits at its top, in the middle of a narrow card:
+   its words open below the whole title line, from the card's left, so they
+   are never cut by the card's edge. */
+.trend-head { position: relative; }
+.trend-head .way { position: static; }
+.trend-head .has-tip::after { left: 0; right: auto; bottom: auto; top: calc(100% + 8px); max-width: 100%; transform: translateY(-3px); }
+.trend-head .has-tip:hover::after, .trend-head .has-tip:focus-visible::after { transform: none; }
+
+/* ── The trend ──────────────────────────────────────────────────────────── */
+.trend-head { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.trend-head .o-title { margin-top: 0; }
+.trend-host { margin-top: auto; padding-top: 8px; }
+/* 9.1: the shared trend chart (shared/trend-chart.css), the card's width,
+   its own draw (TrendChart.play) once a visit, nothing under less motion. */
+.trend-host .trend-chart { width: 100%; }
+.line-avg { display: block; margin-top: 6px; font-size: 12px; color: var(--text-2); }
+
+/* ── What repeats ───────────────────────────────────────────────────────── */
+.top-list { display: flex; flex-direction: column; margin-top: 12px; }
+.top-row { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 5px 0; }
+/* Every row in the full ink (9.1, the owner's item 3: the fourth faded to grey). */
+.top-row .way { margin-right: -2px; }
+.top-bubble { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--raised); border: 1px solid var(--line); color: var(--text-dim); }
+.top-bubble svg { width: 16px; height: 16px; }
+.top-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.top-title { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top-sub { font-size: 13px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top-n { flex: none; min-width: 22px; text-align: right; font-size: 15px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* ── The moment, over its picture ───────────────────────────────────────── */
+.focus { padding: 0; gap: 0; flex-direction: row; min-height: 220px; }
+.fix-media { position: relative; flex: 0 0 52%; min-height: 220px; background: var(--raised); overflow: hidden; }
 .focus.no-media .fix-media { display: none; }
 .fix-poster { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.fix-media .art-scrim { background: var(--scrim-soft); }
+.fix-media .art-scrim { position: absolute; inset: 0; background: var(--scrim-soft); }
 .fix-poster.map + .art-scrim { background: var(--scrim); }
 .fix-chips { position: absolute; left: 14px; top: 14px; display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
 .play-mark {
   position: absolute; left: 50%; top: 50%;
-  width: 54px; height: 54px; margin: -27px 0 0 -27px;
+  width: 48px; height: 48px; margin: -24px 0 0 -24px;
   display: grid; place-items: center;
-  border: 0; border-radius: 50%;
-  background: var(--text); color: var(--bg);
-  box-shadow: var(--drop);
+  border: 1px solid var(--line-2); border-radius: 50%;
+  background: var(--glass-h); color: var(--text);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
   cursor: pointer;
-  transition: transform var(--dur-press) var(--ease-out);
+  transition: transform 420ms var(--spring-gentle), background-color var(--dur-hover-out) var(--ease-out);
 }
-.play-mark:active { transform: scale(0.97); }
-/* The poster leans in a hair under the pointer (inside the media's overflow
-   hidden) and the play mark eases up with it; transform only. */
+.play-mark:hover { background: var(--glass-h); }
+.play-mark:active { transform: scale(0.86); transition-duration: var(--dur-press); }
+/* 9.1: the mark's own centroid is on its circle's centre, so no nudge. */
+.play-mark svg { display: block; }
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .fix-poster { transition: transform var(--dur-slow) var(--ease-out); }
   .fix-media:hover .fix-poster { transform: scale(1.02); }
-  .play-mark { transition: transform var(--dur-base) var(--ease-out); }
-  .fix-media:hover .play-mark { transform: scale(1.04); }
-  .fix-media .play-mark:active { transform: scale(0.97); transition-duration: var(--dur-press); }
 }
-.play-mark svg { margin-left: 3px; }
-/* The clip playing on Home (9.0): the review's own player in the poster's
-   place, the picture at its own 16:9 with its timeline and controls under
-   it, the round and the place as one quiet line above. */
-.fix-media.playing { height: auto; padding: var(--space-4) var(--space-5) 0; display: flex; flex-direction: column; gap: var(--space-2); background: transparent; }
+/* The clip playing on Home (9.0): the review's own player in the poster's place. */
+.fix-media.playing { flex-basis: 60%; padding: var(--space-4) var(--space-5) var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); background: transparent; }
 .fix-clip-line { font-size: 12px; font-weight: 500; color: var(--text-dim); }
 .fix-media.playing .v-clip { width: 100%; }
-.fix-body { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-5) var(--space-6); flex: 1 1 auto; }
-.focus-text {
-  font-size: 23px; font-weight: 600; letter-spacing: -0.035em; line-height: 1.22;
-  text-wrap: pretty;
-}
-.focus.no-media .focus-text { font-size: 32px; line-height: 1.12; }
-.fix-foot { display: flex; gap: var(--space-2); margin-top: var(--space-2); }
+.fix-body { display: flex; flex-direction: column; gap: 10px; padding: 26px; flex: 1 1 auto; min-width: 0; }
+.focus-text { font-size: var(--t-title); font-weight: 700; letter-spacing: var(--track-title); line-height: 1.18; text-wrap: pretty; }
+.fix-foot { display: flex; gap: var(--space-2); margin-top: auto; }
 
-/* ── The rank ───────────────────────────────────────────────────────────── */
+/* ── The rank ───────────────────────────────────────────────────────────────
+   9.1, the owner's item 10: the tier's own icon at 64px beside the tier and
+   the last game's RR, the bar of the RR in the tier under them, and how far
+   to the next tier at its foot. */
 .rank { gap: var(--space-2); }
-.rank-now { display: flex; align-items: baseline; gap: var(--space-3); margin-top: var(--space-1); }
-.rank-tier { font-size: 28px; font-weight: 600; letter-spacing: -0.04em; line-height: 1.1; white-space: nowrap; }
-.rank-bar { position: relative; height: 5px; margin-top: var(--space-4); border-radius: 3px; background: var(--s4); overflow: hidden; }
-.rank-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--text); }
-.rank-foot { display: flex; justify-content: space-between; gap: var(--space-3); font-family: var(--font-mono); font-size: 11px; color: var(--text-mute); }
-
-/* ── The most repeated mistakes ─────────────────────────────────────────── */
-.top-list { display: flex; flex-direction: column; }
-.top-row { display: flex; align-items: center; gap: var(--space-3); min-height: 32px; border-top: 1px solid var(--line); }
-.top-mark { flex: none; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--bad); }
-.top-title { flex: 1 1 auto; min-width: 0; font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.top-n { flex: none; font-family: var(--font-mono); font-size: 12px; color: var(--text-mute); font-variant-numeric: tabular-nums; }
+.rank-main { display: flex; align-items: center; gap: 16px; margin-top: 12px; }
+.rank-icon {
+  flex: none; width: 64px; height: 64px; object-fit: contain;
+  opacity: 0; transform: scale(0.94); transition: opacity 360ms var(--ease-out), transform 520ms var(--spring-gentle);
+  -webkit-user-drag: none; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.55));
+}
+.rank-icon.ready { opacity: 1; transform: none; }
+.rank-icon[hidden] { display: none; }
+/* The journey's line, only where the rank card stands alone on its row
+   (the moment's card hidden): one line in the ink to its newest point, a
+   round cap standing for the dot, sized by its stroke so the stretched
+   viewBox never squashes it. */
+.rank-line { display: none; flex: 0 1 360px; min-width: 160px; height: 56px; margin-left: auto; overflow: visible; }
+.row.single .rank-line:not([hidden]) { display: block; }
+.rank-line-path { fill: none; stroke: var(--text-2); stroke-width: 1.5px; stroke-linejoin: round; stroke-linecap: round; }
+.rank-line-end { stroke: var(--text); stroke-width: 7px; stroke-linecap: round; }
+.rank-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rank-now { display: flex; align-items: center; gap: var(--space-3); }
+.rank-tier { font-size: var(--t-title); font-weight: 700; letter-spacing: var(--track-title); line-height: 1.1; white-space: nowrap; }
+.rank-points { font-size: 15px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.rank-points[hidden] { display: none; }
+.rank-rr.gain { color: var(--good); }
+.rank-rr.loss { color: var(--bad); }
+.rank-rr.even { color: var(--text-2); }
+.rank-bar { position: relative; height: 4px; margin-top: var(--space-4); border-radius: 4px; background: var(--todo-bar); overflow: hidden; }
+.rank-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--won-bar); }
+.rank-foot { display: flex; justify-content: space-between; gap: var(--space-3); margin-top: 2px; font-family: var(--font-mono); font-size: 11px; color: var(--text-2); }
+.rank.uncapped .rank-foot { margin-top: var(--space-3); }
 
 /* ── The recent matches, a row each, opening its review ─────────────────── */
-.recent { gap: var(--space-2); }
+/* THE MATCHES ROW (9.1, the owner's item 11): five things in columns, as
+   matches.css draws them, so Home and Matches read alike: the portrait, the
+   agent and the map over the day, the result, the grade, its change. */
+.recent { gap: var(--space-2); padding: 22px 22px 14px; }
+.recent .card-head { padding: 0 6px 8px; }
 .recent-list { display: flex; flex-direction: column; }
 .r-row {
-  display: flex; align-items: center; gap: var(--space-3);
-  min-height: 58px; padding: var(--space-2) var(--space-3);
-  margin: 0 calc(var(--space-3) * -1);
-  border: 0; border-top: 1px solid var(--line);
+  position: relative;
+  display: grid; grid-template-columns: 40px minmax(0, 1fr) minmax(150px, 210px) 52px 52px;
+  align-items: center; column-gap: var(--space-4);
+  min-height: 64px; padding: 12px 10px 12px 12px;
+  border: 0; border-radius: var(--r-in);
   background: transparent; color: var(--text); text-align: left;
   font: inherit; cursor: pointer;
-  border-radius: var(--r-control);
-  transition: background var(--t-fast) var(--ease);
+  transition: background-color var(--dur-hover-out) var(--ease-out);
 }
-.r-row:hover { background: rgba(255, 255, 255, 0.035); }
-.r-row:focus-visible { outline: 2px solid rgba(var(--cyan-rgb), 0.55); outline-offset: -2px; }
-/* The rows, recent matches and repeated mistakes, rise one after another
-   after their section, as it arrives, once: --stagger apart, six at most. */
+.r-row + .r-row::before { content: ''; position: absolute; left: 66px; right: 14px; top: 0; height: 1px; background: var(--line); transition: opacity var(--dur-hover-out) var(--ease-out); }
+.r-row:hover { background: var(--glass-q); transition-duration: 0s; }
+.r-row:hover::before, .r-row:hover + .r-row::before { opacity: 0; transition-duration: 0s; }
+.r-row:focus-visible { outline: 2px solid var(--accent-2); outline-offset: -2px; }
+/* The rows rise one after another after their section, as it arrives, once. */
 .recent.card-in .r-row, .top.card-in .top-row {
-  animation: m-rise var(--dur-slow) var(--ease-out) both;
+  animation: m-enter var(--dur-enter) var(--spring-smooth) both;
   animation-delay: calc(min(var(--i, 0) + 1, 5) * var(--stagger) + min(var(--j, 0), 5) * var(--stagger));
 }
-.r-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.r-title { font-size: 14px; font-weight: 600; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); }
-.r-res { font-size: 13px; font-weight: 500; color: var(--text-dim); }
+.r-face { flex: none; width: 40px; height: 40px; border-radius: 50%; object-fit: cover; background: var(--s3); box-shadow: var(--rim-2); }
+/* No agent read: the map's picture in the circle, else a quiet pin. */
+.r-face.map { filter: saturate(0.8) brightness(0.9); }
+.r-face.blank { display: inline-flex; align-items: center; justify-content: center; color: var(--text-mute); }
+.r-face.blank svg { width: 18px; height: 18px; }
+.r-name { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.r-title { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.r-when { font-size: 13px; color: var(--text-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.r-result { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+/* The result and the score, one word and one number, in the outcome's tone. */
+.r-res { font-size: 14px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .r-res.win { color: var(--good); }
 .r-res.loss { color: var(--bad); }
-/* A mark beside the result (8.7, home-model.js marks): "Best in 23",
-   "First A", "3 in a row". A filled mark, then its words. */
-.r-mark {
-  display: inline-flex; align-items: center; gap: 6px;
-  font-size: 12px; font-weight: 500; color: var(--good); white-space: nowrap;
+/* No result kept (League): the queue, quiet. */
+.r-res.quiet { font-weight: 500; color: var(--text-mute); }
+/* Why a row has no grade, where its result and grade would read. */
+.r-why { font-size: 13px; line-height: 1.35; color: var(--text-2); }
+.r-grade { display: flex; justify-content: flex-end; min-width: 0; }
+.r-score {
+  font-size: 26px; font-weight: 700; line-height: 1; letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums; color: var(--text);
 }
-.r-mark::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.r-mark.run, .r-mark.cleared { color: var(--text-dim); }
-.r-meta { font-size: 12px; color: var(--text-mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* A rated match's RR beside its grade. A gain is --good, a loss --bad, no
-   change dim, and the sign is always printed. */
-.r-rr { flex: none; font-family: var(--font-mono); font-size: 12px; font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums;
-  height: 24px; padding: 0 10px; display: inline-flex; align-items: center; border-radius: var(--r-pill); background: var(--s3); color: var(--text-mute); }
-.r-rr[hidden] { display: none; }
-.r-rr.gain { color: var(--good); }
-.r-rr.loss { color: var(--bad); }
-.r-score { font-size: 22px; font-weight: 600; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; min-width: 32px; text-align: right; }
-.r-row .gv-letter { width: auto; min-width: 30px; height: 22px; padding: 0 8px; font-size: 11px; letter-spacing: 0.02em; }
+/* One score, no letter (9.1): the number in its band's tone (GradeView.gradeTone, by the score), dashed when provisional. */
+.r-score.good { color: var(--good); }
+.r-score.warn { color: var(--warn); }
+.r-score.bad  { color: var(--bad); }
+.r-score.prov { text-decoration: underline dashed var(--text-mute) 1px; text-underline-offset: 5px; }
+.r-score.none { color: var(--text-3); font-weight: 600; letter-spacing: 0.02em; }
+.r-delta {
+  justify-self: end;
+  min-width: 44px; height: 24px; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center;
+  border-radius: var(--r-pill);
+  font-family: var(--font-mono); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums;
+  background: var(--s3); color: var(--text-dim);
+}
+.r-delta.none { background: transparent; }
+.r-delta.first { font-family: var(--font); background: transparent; box-shadow: var(--rim-2); color: var(--text-mute); }
+.r-delta.up { background: rgba(var(--good-rgb), 0.14); color: var(--good); }
+.r-delta.down { background: rgba(var(--bad-rgb), 0.14); color: var(--bad); }
+.r-grade > .gv-checking { justify-self: end; }
+.r-row.ungraded .r-face { opacity: 0.7; }
 
+@media (max-width: 1100px) {
+  .h-agent { right: 0; transform: scale(0.86); transform-origin: top right; }
+  .h-agent.full { right: -2%; }
+}
+/* A NARROWER WINDOW (9.1): three across left the last match about 256px for
+   "Victory 13 : 11" beside its grade, and cut three of the four repeated
+   mistakes to a few words. Here the bento is two across: the last match and
+   the trend, then what repeats the whole width under them, its rows two by
+   two with their lines under them. A card left alone on its line takes the
+   whole of it. Three across from 1161px, where the longest title the app
+   writes ("Dying in the first 30 seconds") still fits whole. */
+@media (max-width: 1160px) {
+  .bento, .bento:has(> .card[hidden]) { grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr); }
+  .bento > #top, .bento:has(> #trend[hidden]) > #last { grid-column: 1 / -1; }
+  .bento > #top { height: auto; }
+  #top .top-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 36px; }
+}
+@media (max-width: 1040px) {
+  .bento { gap: 14px; }
+  .bento > .card { padding: 24px 22px 22px; }
+  .h-hero-copy { max-width: 540px; }
+}
 @media (max-width: 900px) {
-  .row { grid-template-columns: minmax(0, 1fr); }
-  .ss-line { display: none; }
+  .bento, .bento:has(> .card[hidden]), .row { grid-template-columns: minmax(0, 1fr); }
+  .bento > .card { height: auto; min-height: 260px; }
+  .h-agent { display: none; }
 }
 
-/* Less motion: every entrance is its end state at once, with no stagger to
-   wait through (theme.css collapses the durations, not the delays). */
+/* Less motion: every entrance is its end state at once. */
 @media (prefers-reduced-motion: reduce) {
   .card.card-in, .h-head.card-in, .recent.card-in .r-row, .top.card-in .top-row,
-  .h-news.h-slide, .h-player.h-fade,
-  #last .grade-line.h-dots .gl-dot, #last .grade-line.h-dots .gl-num { animation: none !important; }
-  /* No count: the real number, at once. */
-  #last .gv-score.big.counting { animation: none !important; color: var(--text); }
+  .h-player.h-fade, .sky-twinkle, .h-agent-full { animation: none !important; }
+  #last .gv-score.big.counting { animation: none !important; color: var(--hn-ink, var(--text)); }
   #last .gv-score.big.counting::after { content: none; }
-  .play-mark { transition: none; }
+  .play-mark, .lm-map, .lm-open, .rank-icon, .has-tip::after { transition: none; }
+  #last:hover .lm-map { transform: none; }
+  .rank-icon { transform: none; }
 }
