@@ -11,6 +11,7 @@
  */
 
 const { isFinalScore } = require('../../shared/match-end');
+const { mapWord } = require('../../shared/log-words');
 
 // The match may have started before coaching did (coaching usually begins in
 // agent select or a round or two in), or shortly after we started watching.
@@ -124,7 +125,8 @@ function verifyCoachedMatch(lm, startedAt, endedAt, mctx) {
   const ourMap   = mctx && mctx.map;
   const ourAgent = mctx && mctx.agent;
   if (ourMap && lm.map && !sameName(ourMap, lm.map)) {
-    return { ok: false, why: `map mismatch (coached ${ourMap}, match ${lm.map})` };
+    // The coached map is the model's own words, and `why` goes to debug.log (log-words.js).
+    return { ok: false, why: `map mismatch (coached ${mapWord(ourMap)}, match ${lm.map})` };
   }
   if (ourAgent && lm.agent && !sameName(ourAgent, lm.agent)) {
     return { ok: false, why: `agent mismatch (coached ${ourAgent}, match ${lm.agent})` };
@@ -259,7 +261,7 @@ function endedEarly(lm, riot, startedAt, endedAt, mctx) {
   if (!base.ok) return base;
   const map = riot.map || (lm && lm.map) || null;
   if (!mctx.map || !map) return { ok: false, why: 'no map on both sides to confirm an early end with' };
-  if (!sameName(mctx.map, map)) return { ok: false, why: `map mismatch (coached ${mctx.map}, match ${map})` };
+  if (!sameName(mctx.map, map)) return { ok: false, why: `map mismatch (coached ${mapWord(mctx.map)}, match ${map})` };
   const agent = (riot.me && riot.me.agent) || (lm && lm.agent) || null;
   if (mctx.agent && agent && !sameName(mctx.agent, agent)) {
     return { ok: false, why: `agent mismatch (coached ${mctx.agent}, match ${agent})` };

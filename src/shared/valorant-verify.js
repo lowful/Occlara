@@ -41,6 +41,7 @@
  */
 
 const deathFrames = require('./death-frames');
+const unevenness = require('./uneven');
 
 let AGENTS = [];
 // A kill's gun as the feed keeps it (killFeedOf): the game's guns, and every
@@ -368,6 +369,10 @@ function recordExtras(rr, map) {
   if (defuser) out.defuseBy = defuser;
   // How the round ended, Riot's word (the context audit, riot-rounds.js endOf), only as one of the five.
   if (END_KINDS.includes(rr.end)) out.end = rr.end;
+  // A standing no fact to judge the player by (9.2.3, riot-rounds.js
+  // unevenRounds): a side short of five, or one the record cannot rule out,
+  // and which side that may be (uneven.js).
+  Object.assign(out, unevenness.carried(rr));
   return out;
 }
 

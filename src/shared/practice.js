@@ -27,7 +27,9 @@
  * percentage or a claim beyond them, and under ENOUGH matches since the plan
  * how many there are and how many more it needs ("1 match since the plan
  * began, 2 more to tell if it is shrinking"). A match that could not have counted a Riot
- * only key (progress.js couldCount) is left out of both windows.
+ * only key (progress.js couldCount) is left out of both windows, and so is one
+ * that could not count an advantage given back, unless it holds one, or that
+ * lists an area as its spot, "Dying at Mid" (9.2.3).
  *
  * EVERYTHING HERE IS LOCAL. The plan, the log and the streak live in the
  * store on this PC; nothing is sent anywhere. No economy content: a drill
@@ -47,7 +49,7 @@
  * in the library (`group`), else its cause decides (GROUP_OF_CAUSE).
  */
 
-const { countable } = require('./insights');
+const { countable, areaSpot } = require('./insights');
 const { cardSatOut } = require('./sat-out');
 const { causeTitle } = require('./death-causes');
 const { couldCount } = require('./progress');
@@ -389,9 +391,13 @@ function choosePlan(o) {
 
 // ── Is it working? ─────────────────────────────────────────────────────────
 
-/** Whether one saved review carried the mistake, rounds the player sat out left out (patterns.js does the same). */
+/**
+ * Whether one saved review carried the mistake, rounds the player sat out left
+ * out (patterns.js does the same), and a spot that is an area passed over, one
+ * no match counts now (9.2.3, insights.areaSpot).
+ */
 function carries(review, key) {
-  const e = countable(review).mistakes.find((x) => x && x.key === key);
+  const e = countable(review).mistakes.find((x) => x && x.key === key && !areaSpot(x));
   if (!e) return false;
   const rounds = Array.isArray(e.rounds) ? e.rounds : [];
   if (!rounds.length) return true;
@@ -409,7 +415,10 @@ const recordedOf = (saved) => (Array.isArray(saved) ? saved : [])
  * @returns {{ enough, text, over, tone: 'good'|'bad'|'even', trend: 'down'|'up'|'same'|null, recent, before }}
  */
 function progressOf(saved, key, since) {
-  const all = recordedOf(saved).filter((s) => couldCount(s.review, key));
+  // A match that could not count the mistake (progress.js couldCount) is in
+  // neither window, unless it holds it all the same: an advantage given back
+  // beside a lead the record cannot count is still one given back.
+  const all = recordedOf(saved).filter((s) => couldCount(s.review, key) || carries(s.review, key));
   const after = all.filter((s) => s.at >= (since || 0));
   // Too few matches SINCE THE PLAN BEGAN, said in the row itself (9.1, the
   // final critic): beside "In 4 of your last 4 recorded matches" a bare "Not

@@ -339,6 +339,33 @@ function play(entries, ctx, opts) {
 }
 
 /**
+ * A SAVED REVIEW CUT TO WHAT play() READS (9.2.3), for main to keep one of
+ * each (review-store.js recentSlim) and read a file again only once it
+ * changed: the game, kind, verified and source, the agent, the ledger's
+ * confirmed agent, and of Riot's kill feed the player's own kills alone
+ * (by, on, w), which is every row weaponFigure counts. KEEP IT TO play(): a
+ * figure that reads another field must add it here, or it reads nothing
+ * (test:profile holds play() of the cut library to play() of the whole).
+ */
+function slimOf(e) {
+  const r = reviewOf(e);
+  if (!r) return e;
+  const g = r.game;
+  const l = r.ledger;
+  const c = l && l.context;
+  const review = {
+    kind: r.kind, verified: r.verified, source: r.source,
+    game: g ? { agent: g.agent } : g,
+    ledger: l ? { context: c ? { agentConfirmed: c.agentConfirmed, agent: c.agent } : c } : l,
+    rounds: (Array.isArray(r.rounds) ? r.rounds : []).map((round) => {
+      const feed = round && round.riot && Array.isArray(round.riot.feed) ? round.riot.feed : [];
+      return { riot: { feed: feed.filter((k) => k && k.by === 'me').map((k) => ({ by: k.by, on: k.on, w: k.w })) } };
+    }),
+  };
+  return e && typeof e.game === 'string' ? { game: e.game, review } : { review };
+}
+
+/**
  * THE PLANS, all three, the current one marked.
  * @returns [{ id, label, mine, monthly: '$24.99', monthlyPer: 'a month', yearly, yearlyPer, games, action }]
  */
@@ -454,6 +481,6 @@ function build(view, entries, ctx, opts, giftList) {
 
 module.exports = {
   GAME_PRICE_CENTS, MAX_GAMES_PER_PURCHASE, QUICK_PICKS, PLANS, SITE, BUY_PATH, PRICING_URL, BUY,
-  money, wholeOf, clampGames, quote, step, picks, buyUrl, isBuyUrl, gamesState, hero, play, plans, rankIndex, agentOf, build,
+  money, wholeOf, clampGames, quote, step, picks, buyUrl, isBuyUrl, gamesState, hero, play, slimOf, plans, rankIndex, agentOf, build,
   giftOffers, giftSection,
 };

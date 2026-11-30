@@ -20,9 +20,11 @@ const { stillSync } = require('./still');
  *     (mouseHistory below);
  *   - STILL WHILE RECORDING (item 9): html.rec-still while a match is
  *     recorded (still.js).
+ * And since 9.2.3 THE PANE KEY, F6 between the page and the bar (paneKey).
  */
 function pageMotion(ipcRenderer) {
   mouseHistory(ipcRenderer);
+  paneKey(ipcRenderer);
   stillSync(ipcRenderer);
   return {
     /** (msg) => {} on every PUSH_PAGE: { phase: 'arm' | 'enter' | 'leave', dir }. */
@@ -93,6 +95,31 @@ function mouseHistory(ipcRenderer) {
 }
 
 /**
+ * F6, THE PANE KEY (9.2.3), the Windows and browser key for the next pane, in
+ * this document. A page has the keyboard after every show(), and Tab only
+ * ever wraps inside its own view, so a keyboard player had no way back to the
+ * bar's links, Start or the account menu. F6, or Shift+F6, asks main to hand
+ * the keyboard over (SHELL_FOCUS): from a page to the bar, from the bar back
+ * to the page on screen; main decides (main-window.js paneKey). Heard as the
+ * key bubbles and only when nothing took it, so a control that takes every
+ * key for itself keeps it (the flag key's Change listens at the window's
+ * capture and stops it there). Never a repeat, never with Ctrl, Alt or the
+ * Windows key, and not while the Trainer holds the pointer.
+ */
+function paneKey(ipcRenderer) {
+  if (typeof window === 'undefined' || typeof window.addEventListener !== 'function' || !ipcRenderer) return false;
+  if (window.__occlaraPaneKey) return true;
+  window.__occlaraPaneKey = true;
+  window.addEventListener('keydown', (e) => {
+    if (!e || e.key !== 'F6' || e.repeat || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (typeof document !== 'undefined' && document.pointerLockElement) return;
+    if (typeof e.preventDefault === 'function') e.preventDefault();
+    try { ipcRenderer.send(C.SHELL_FOCUS); } catch { /* a stand in with no send */ }
+  });
+  return true;
+}
+
+/**
  * THE SUB SWITCH (Orbit, 27 Nov 2026): a group's pages and their words
  * (shell-nav.js SUB), for shared/subnav.js at the head of each page of the
  * group. Matches' and Practice's pages expose it as `subnav`.
@@ -102,4 +129,4 @@ function subnav(group) {
   return (SUB[group] || []).map(([id, label]) => ({ id, label }));
 }
 
-module.exports = { pageMotion, subnav, historyApi, mouseHistory };
+module.exports = { pageMotion, subnav, historyApi, mouseHistory, paneKey };

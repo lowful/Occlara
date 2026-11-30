@@ -585,8 +585,20 @@ function createImporter(deps) {
     } catch { return { unavailable: true }; }
   }
 
+  /**
+   * ONE PICKER AT A TIME (9.2.3): a second ask while one is still open
+   * (Matches' button pressed again while the plan's gate or the dialog was
+   * slow) shares its answer, never a second picker whose choice replaced the
+   * first. Free again once it is answered, whatever it answered.
+   */
+  let picking = null;
+  function pick() {
+    if (!picking) picking = pickOnce().finally(() => { picking = null; });
+    return picking;
+  }
+
   /** The native picker, the file checked, and the match list with the nearest chosen. */
-  async function pick() {
+  async function pickOnce() {
     if (active) return status;
     if (d.busy()) return { state: 'idle', error: 'match' };
     const file = await d.chooseFile();

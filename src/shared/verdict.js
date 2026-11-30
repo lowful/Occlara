@@ -30,6 +30,8 @@
  */
 
 const { iconOf } = require('./agent-icons');
+// A League mode by its name, never the API's 'CLASSIC' (9.2.3).
+const { lolMode } = require('./display');
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + 's')}`;
 const times = (n) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
@@ -289,7 +291,7 @@ function of(review) {
     stats: statsOf(lol
       ? [['K/D/A', kda], ['CS', num(sl.cs)], ['CS at 10', num(sl.csAt10)], ['Ward', num(sl.ward)]]
       : [['K/D/A', kda], ['ACS', num(sl.acs)], ['ADR', num(sl.adr)], ['HS', hs !== null ? `${hs}%` : null]]),
-    sub: join(lol ? [game.role, game.mode] : [game.agent, game.mode]),
+    sub: join(lol ? [game.role, lolMode(game.mode)] : [game.agent, game.mode]),
     // The character the player used, as a path under assets/ the image draws
     // (agent-icons.js), or null, and the image leaves the slot out.
     icon: iconOf(lol ? 'lol' : 'valorant', lol ? game.champion : game.agent),

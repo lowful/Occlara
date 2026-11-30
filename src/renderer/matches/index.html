@@ -53,6 +53,8 @@
             <span class="p-avg-label">average grade</span>
           </div>
         </div>
+        <!-- Only over patterns that could not be read (paintPatterns), never with nothing to repeat yet. -->
+        <button id="p-retry" class="btn btn-ghost md m-retry" type="button" hidden>Try again</button>
         <div id="p-trend" class="p-trend" hidden></div>
         <div id="p-cats" class="p-cats" hidden></div>
         <div id="p-lists"></div>
@@ -173,6 +175,8 @@
         <section id="empty" class="m-empty" hidden>
           <h3 class="m-card-title">No matches yet</h3>
           <p class="empty">Press Start before you queue and play a match: its graded review lands here when it ends, with every match after it.</p>
+          <!-- Only over a read that failed (load), never over a library that is only empty. -->
+          <button id="m-retry" class="btn btn-ghost md m-retry" type="button" hidden>Try again</button>
         </section>
 
         <!-- A ROW'S MENU (9.1, the owner's item 18): one menu for every row,

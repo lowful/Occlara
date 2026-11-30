@@ -7,11 +7,13 @@ const GAMES = require('../shared/games');
 const { PAGES, TOP } = require('../shared/shell-nav');
 const { DISCORD_URL } = require('../shared/config');
 const { iconOf, mapArtOf } = require('../shared/agent-icons');
-const { historyApi, mouseHistory } = require('./page-motion');
+const { historyApi, mouseHistory, paneKey } = require('./page-motion');
 const { stillSync } = require('./still');
 
 // The bar's own document hears the mouse's side buttons too, and is still while a match is recorded (9.1).
 mouseHistory(ipcRenderer);
+// And F6 (9.2.3): from the bar, the page on screen takes the keyboard back (main-window.js paneKey).
+paneKey(ipcRenderer);
 stillSync(ipcRenderer);
 
 /**
@@ -60,6 +62,8 @@ contextBridge.exposeInMainWorld('occlara', {
   // (main-window.js openMenu); this document lays it out and owns it.
   menu:          (m) => ipcRenderer.send(C.SHELL_MENU, m),
   onMenuAct:     (cb) => subscribe(C.PUSH_MENU_ACT, cb),
+  // F6 on a page handed this document the keyboard (9.2.3, main-window.js paneKey).
+  onShellFocus:  (cb) => subscribe(C.PUSH_SHELL_FOCUS, () => cb()),
   quit:          () => ipcRenderer.send(C.APP_QUIT),
 
   // pushes

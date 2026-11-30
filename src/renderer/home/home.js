@@ -459,18 +459,66 @@ function heroWords(model) {
   if (!last.grade) return { head: 'Your last match was not graded.', sub: last.noGrade ? last.noGrade.text : 'Play a full match for a grade and a fix.' };
   return { head: 'Your last match is graded.', sub: 'Open its review for every round.' };
 }
+/*
+ * A READ THAT FAILED IS NO EMPTY LIBRARY (after 9.2.2, as Matches, Clips and
+ * Stats say it). safeHandle answers a throw in main as { ok: false, error },
+ * and Home painted that as "Play one match and your first fix lands here."
+ * over every saved match, after a good paint too. A failed read (the preload's
+ * `failed`, or no answer) now keeps the same game's last good paint; with none
+ * to keep (the first read, or another game's on screen, which is never shown
+ * under this one's name) the hero says they could not be read, with Try again
+ * where Open last review stands.
+ */
+const UNREAD_SUB = 'Something went wrong. Try again in a moment.';
+const UNREAD = {
+  valorant: { head: 'Your matches could not be read.', sub: UNREAD_SUB },
+  lol: { head: 'Your games could not be read.', sub: UNREAD_SUB },
+};
+let homeGame = null;      // the game Home is painted for
+let held = null;          // and the model it is painted from
+/*
+ * AND SO FOR THE TWO SMALLER READS (after 9.2.2): with the library read and
+ * the patterns or the review not, this game's last good ones stand. A failed
+ * PATTERNS_GET hid What repeats and the trend, and a failed REVIEW_GET put
+ * "Your last match is graded." in the place of the player's fix. For a newer
+ * match than the one on screen the fix is still the one before it, and says
+ * so ('unread': "From an earlier review").
+ */
+function keepUnread(model, was) {
+  const un = model.unread || {};
+  if (!model.last || !was || !was.last) return;
+  const same = was.last.id === model.last.id;
+  if (un.patterns) {
+    for (const k of ['trend', 'gradeTrend', 'top', 'mistakes', 'recorded', 'average']) model[k] = was[k];
+    if (same) model.milestone = was.milestone;
+    for (const r of model.recent || []) r.marks = ((was.recent || []).find((x) => x.id === r.id) || r).marks;
+  }
+  if (un.review && same) {
+    model.fix = was.fix;
+    if (!model.last.work) model.last.kd = was.last.kd;
+    if (model.last.noGrade && was.last.noGrade) model.last.noGrade = was.last.noGrade;
+  }
+  if (model.focus || !was.focus || !(un.review || un.lent)) return;
+  model.focus = was.focus;
+  model.focusPrevious = same ? was.focusPrevious : true;
+  model.focusFrom = same ? was.focusFrom : 'unread';
+  model.focusId = same || was.focusPrevious ? was.focusId : was.last.id;
+}
+let homeFailed = false;   // what is on screen is a read that failed
 function paintHero(model) {
   const has = !!(model && model.last);
   const fix = has && model.focus ? splitFix(model.focus) : null;
   // 9.1, the owner's item 8: no "Your fix for next match" label. The kicker
   // speaks only when the fix is an older review's, and says whose.
   const from = has && fix && model.focusPrevious ? model.focusFrom : null;
-  $('h-kicker').textContent = from === 'ungraded' ? 'From your last graded match' : from === 'writing' ? 'From your last review, while this one is checked' : '';
+  $('h-kicker').textContent = from === 'ungraded' ? 'From your last graded match' : from === 'writing' ? 'From your last review, while this one is checked'
+    : from === 'unread' ? 'From an earlier review' : '';
   $('h-kicker').hidden = !from;
-  const words = fix || heroWords(model);
+  const words = homeFailed ? UNREAD[game === 'lol' ? 'lol' : 'valorant'] : fix || heroWords(model);
   $('h-fix-head').textContent = words.head;
   $('h-fix-sub').textContent = words.sub;
   $('h-open').hidden = !has;
+  $('h-retry').hidden = !homeFailed;
   // THE BUTTON UNDER THE FIX OPENS THE REVIEW THE FIX IS FROM (9.1 fix): an
   // ungraded newest match (or one still being checked) lends the hero an
   // older review's fix, and "Open last review" under it opened the
@@ -478,7 +526,7 @@ function paintHero(model) {
   // match card still opens the newest.
   openId = from && model.focusId ? model.focusId : null;
   $('h-open').querySelector('.btn-label').textContent = openId ? 'Open that review' : 'Open last review';
-  $('h-open').title = openId ? (from === 'ungraded' ? 'The review of your last graded match, where this fix is from' : 'Your last review, where this fix is from') : '';
+  $('h-open').title = openId ? (from === 'ungraded' ? 'The review of your last graded match, where this fix is from' : from === 'unread' ? 'The review this fix is from' : 'Your last review, where this fix is from') : '';
   // The agent in front of the moon: the last match's, standing (its full
   // portrait), or its head icon in the ring when there is no portrait.
   const host = $('h-agent');
@@ -526,6 +574,7 @@ function putAgent(host, full, face) {
   host.hidden = false;
 }
 $('h-open').addEventListener('click', () => { const id = openId || lastId; if (id) window.occlara.openReview(id); });
+$('h-retry').addEventListener('click', () => { $('h-retry').focus(); load({ arrive: true }); });
 
 // Each repeated mistake's mark: a figure alone, a clock for one about time,
 // a scale for one about numbers, a crosshair otherwise. Words decide, never
@@ -855,8 +904,10 @@ async function fillRank(again) {
   const riot = game === 'valorant' && !$('content').hidden && String((cfg && cfg.riotId) || '').includes('#');
   const r = riot ? await window.occlara.getRank(game).catch(() => null) : null;
   if (ask !== rankAsk) return;   // a newer paint asked again meanwhile
-  rr = (r && r.rr) || {};
-  paintRank((r && r.card) || null);
+  // A read that failed leaves what is there: another game's or account's went
+  // as it was switched (onGame's paint, which asks for no rank, and onState).
+  if (!riot || (r && r.rr)) rr = (r && r.rr) || {};
+  if (!riot || (r && r.card !== undefined)) paintRank((r && r.card) || null);
   paintRowRR();
   if (r && r.waiting && rankTries < RANK_AGAIN_TRIES) {
     rankTries++;
@@ -980,15 +1031,25 @@ async function paint() {
     window.occlara.getConfig().catch(() => null),
   ]);
   if (ask !== paintAsk) return false;
-  cfg = config;
+  if (config && config.ok !== false) cfg = config;
+  const failed = !model || model.failed === true;
+  if (!failed) keepUnread(model, homeGame === game ? held : null);
+  if (failed && homeGame === game) return true;   // what is there stands: this game's last good paint, or the line that it failed
+  homeGame = game;
+  homeFailed = failed;
+  held = failed ? null : model;
   const games = window.occlara.games();
   const g = games.find((x) => x.id === game);
   $('h-game').textContent = g ? g.label : '';
-  const has = !!(model && model.last);
-  $('empty').hidden = has;
+  const has = !failed && !!model.last;
+  // The keyboard on Try again goes to what takes its place, not the body
+  // under a button that went away.
+  const onRetry = !failed && document.activeElement === $('h-retry');
+  $('empty').hidden = has || failed;
   $('content').hidden = !has;
-  paintHero(model);
-  if (!has) return true;
+  paintHero(has ? model : null);
+  if (onRetry) (has ? $('h-open') : $('h-start')).focus();
+  if (!has) { stopClip(); return true; }   // a clip playing on the Fix card goes with its card
   lastId = model.last.id;
   paintLast(model.last, model);
   paintTrend(model);
@@ -1093,16 +1154,32 @@ if (typeof window.occlara.onPage === 'function') window.occlara.onPage((m) => { 
  * THE START STRIP FOLLOWS THE RECORDING (Progress v3): ready, it is Start;
  * recording between matches (Home is sealed mid match), it says so and its
  * Start goes, Stop being the bar's.
+ *
+ * AN ENDED PLAN HAS NO START HERE EITHER (9.2.3). The bar's own Start reads
+ * "Subscription ended" and cannot be pressed, and main refuses every Start
+ * while the licence is ended (checking it again as it refuses); the hero's
+ * big Start stayed live beside it, and a press only pushed the same notice
+ * again. Ended, it goes, and the line under it says what the bar's notice
+ * line says (shell.js noticeLine), the same rule word for word: main's
+ * notice, which is the reason's own words (license-service.js endedMessage:
+ * a failed payment says to update the card, which renews the same key; a
+ * key in use on another device says so), else the bar's ENDED_LINE (held
+ * equal by test:home91). The licence active again (the licence watch's next
+ * check, or a new key entered) brings Start back with the next state.
  */
+const ENDED_LINE = 'Your subscription has ended. Open Settings to renew and enter your new key.';
+const endedLine = (s) => (s.notice && s.notice.text) || ENDED_LINE;
 function paintStrip(s) {
   if (!s || typeof s.isCoaching !== 'boolean') return;
   const rec = s.isCoaching;
+  const ended = !rec && s.licenseActive === false;
   $('start-strip').classList.toggle('recording', rec);
-  document.querySelector('.ss-word').textContent = rec ? 'Recording' : 'Ready';
+  document.querySelector('.ss-word').textContent = rec ? 'Recording' : ended ? 'Ended' : 'Ready';
   document.querySelector('.ss-line').textContent = rec
     ? 'Occlara is recording. Your review opens here when the match ends. Stop is at the top right.'
-    : 'Press Start before you queue. Your review opens when the match ends.';
-  $('h-start').hidden = rec;
+    : ended ? endedLine(s)
+      : 'Press Start before you queue. Your review opens when the match ends.';
+  $('h-start').hidden = rec || ended;
   // The sky and the agent are still while a match is recorded (motion.js).
   if (window.Motion) window.Motion.ambient(!rec);
 }
@@ -1151,6 +1228,12 @@ paintSky();
       paintStrip(s);
       if (!s || typeof s.riotId !== 'string' || s.riotId.trim() === riotId) return;
       riotId = s.riotId.trim();
+      // The last account's rank and RR go at once, and a read of them still
+      // out paints nothing: one that fails keeps what is there (fillRank).
+      rankAsk++;
+      rr = {};
+      paintRank(null);
+      paintRowRR();
       paintPlayer(riotId);
       // A new ID fades in where the old one was (what changed), on screen.
       const chip = $('h-player');

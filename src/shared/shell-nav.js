@@ -43,8 +43,9 @@ const PAGES = [
   // Occlara Duos (docs/claude/duos.md): a friend's side of the matches played
   // together. Players' family, so the account menu's row under Players (the
   // top bar is full), shown only once the server says Duos is open, and
-  // sealed like every page.
-  { id: 'duos', label: 'Duos', surface: 'duos', query: {}, preload: 'duos-preload.js', nav: false },
+  // sealed like every page. SANDBOXED (9.2.3), the one page that is: it plays
+  // a partner's clip, media another account chose (main-window.js ensureView).
+  { id: 'duos', label: 'Duos', surface: 'duos', query: {}, preload: 'duos-preload.js', nav: false, sandbox: true },
   // The Invite page (8.7): a button in the sidebar's foot directly above
   // Settings, not a nav entry, and locked by the seal like every page.
   { id: 'invite', label: 'Invite', surface: 'invite', query: {}, preload: 'invite-preload.js', nav: false },
@@ -56,9 +57,10 @@ const PAGES = [
   // row and the version line) and from Home's update line, one step deeper
   // than Settings, and locked by the seal like every page.
   { id: 'whatsnew', label: "What's new", surface: 'whatsnew', query: {}, preload: 'whatsnew-preload.js', nav: false },
-  // Report a problem (docs/claude/feedback.md): no nav entry, the quiet icon
-  // at the end of Profile's row in the foot, directly above the Discord,
-  // and locked by the seal like every page.
+  // Report a problem (docs/claude/feedback.md): no nav entry, a row of the
+  // account menu after Settings (and League's Learn), right above the
+  // Discord, and a link in Settings' colophon, locked by the seal like every
+  // page.
   { id: 'feedback', label: 'Report a problem', surface: 'feedback', query: {}, preload: 'feedback-preload.js', nav: false },
   { id: 'review', label: 'Review', surface: 'review', query: {}, preload: 'review-preload.js', nav: false },
 ];

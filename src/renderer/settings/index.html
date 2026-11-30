@@ -71,7 +71,7 @@
         <div class="row">
           <div class="row-text">
             <h3>Record match video</h3>
-            <p class="hint">Recorded on this PC, so the review can show a clip of each moment. The video never leaves this PC.</p>
+            <p class="hint" id="rec-lead">Recorded on this PC, so the review can show a clip of each moment. The video never leaves this PC.</p>
           </div>
           <div class="ctl ctl-pair">
             <div class="seg" id="recording">
@@ -202,7 +202,7 @@
         <div class="row sub">
           <div class="row-text">
             <h4>Map</h4>
-            <p class="hint">The map you are playing on, with its art behind the card.</p>
+            <p class="hint">The map you are playing on.</p>
           </div>
           <div class="seg ctl" id="livemap">
             <button data-val="on">On</button>
@@ -212,7 +212,7 @@
         <div class="row sub">
           <div class="row-text">
             <h4>Agent</h4>
-            <p class="hint">Your agent and its portrait, once it is read off your own HUD.</p>
+            <p class="hint">Your agent and its portrait. Occlara does not read it during the match yet, so for now your review takes it from Riot's record.</p>
           </div>
           <div class="seg ctl" id="liveagent">
             <button data-val="on">On</button>
@@ -436,7 +436,11 @@
 
       <section class="wip">
         <p class="wip-line">Occlara is a work in progress.</p>
-        <p class="wip-line">Found a bug or have feedback? Email
+        <!-- Report a problem (docs/claude/feedback.md) is the way in: the
+             page the profile menu's row opens. The email stays beside it. -->
+        <p class="wip-line">Found a bug or have feedback? Use
+          <button id="report-open" class="ver-link" type="button" title="Open Report a problem">Report a problem</button>
+          in the profile menu, or email
           <span id="support-email" class="wip-mail" title="Click to copy">support@occlara.app</span>
         </p>
         <p class="wip-line ver">

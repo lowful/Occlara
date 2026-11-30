@@ -172,8 +172,12 @@ function sheetOf(saved) {
       if (riot && riot.weapon) row.weapon = String(riot.weapon).slice(0, 32);
       row.fd = !!(own && own.firstDeath);
       if (own && typeof own.traded === 'boolean') row.traded = own.traded;
-      if (riot && isObj(riot.alive) && Number.isInteger(riot.alive.mates) && Number.isInteger(riot.alive.enemies)) {
-        row.alive = { mates: Math.max(0, Math.min(4, riot.alive.mates)), enemies: Math.max(0, Math.min(5, riot.alive.enemies)) };
+      // No standing of a round a side may have been short of five in (9.2.3,
+      // the card's `uneven`, riot-rounds.js unevenRounds): its count is five a
+      // side, so the sheet carries none and the chip says none.
+      if (riot && riot.uneven !== true && isObj(riot.alive) && Number.isInteger(riot.alive.mates) && Number.isInteger(riot.alive.enemies)) {
+        // The record counts the player among the mates; the sheet's are the others (sideOf adds them back).
+        row.alive = { mates: Math.max(0, Math.min(4, riot.alive.mates - 1)), enemies: Math.max(0, Math.min(5, riot.alive.enemies)) };
       }
       const cause = c.forensics && typeof c.forensics.cause === 'string' ? c.forensics.cause : null;
       if (cause && CAUSE_KEYS.includes(cause)) row.cause = cause;

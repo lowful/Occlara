@@ -624,7 +624,8 @@ function paint() {
   $('pc-wait').hidden = true;
   $('pc-page').hidden = false;
   const v = view;
-  const league = v.status === 'game';
+  // Nothing of the player's to show: League, or a read that failed.
+  const league = v.status === 'game' || v.status === 'unread';
   // The sub line under the title is main's, true of what the page shows;
   // none (League, no drills at all) and it goes, the empty card saying why.
   const sub = document.querySelector('.sheet > header > .page-sub');
@@ -717,6 +718,12 @@ async function load() {
   if (n !== ask) return;
   // Null mid match: the page is sealed and shows nothing new.
   if (!v) return;
+  // A read that threw answers { ok: false } (register-ipc.js safeHandle): a good
+  // page of this game stays, and with none the card says so, never an empty log.
+  if (v.ok === false) {
+    if (view && view.game === game && view.status !== 'unread') return;
+    v = { game, status: 'unread', empty: { title: 'Practice could not be read', hint: 'Something went wrong. Open the page again in a moment.' } };
+  }
   view = v;
   paint();
 }

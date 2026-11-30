@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 const C = require('../shared/channels');
 const I18N = require('../shared/i18n');
 const RankTiers = require('../shared/rank-tiers');
+const { iconOf } = require('../shared/agent-icons');
 const { pageMotion, subnav } = require('./page-motion');
 
 /**
@@ -25,6 +26,8 @@ contextBridge.exposeInMainWorld('occlara', {
     hasUi: (code) => I18N.hasUi(code),
   },
 
+  // The Riot ID the page opens for, so the first change of it heard is a change (onState).
+  getState:        () => ipcRenderer.invoke(C.STATE_GET),
   getDashboard:    (mode, force) => ipcRenderer.invoke(C.STATS_DASHBOARD, mode, force),
   refreshMatches:  (mode) => ipcRenderer.invoke(C.STATS_REFRESH, mode),
   matchesFor:      (mode) => ipcRenderer.invoke(C.STATS_MATCHES, mode),
@@ -33,6 +36,10 @@ contextBridge.exposeInMainWorld('occlara', {
   // or null for a name the ladder does not know; and the way to the next tier
   // from a rank history point (rank-tiers.js), the RR as the game shows it.
   rankIcon:        (tier) => { const f = RankTiers.iconFile(tier); return f ? `../../../assets/${f}` : null; },
+  // An agent's bundled icon (npm run sync:agenticons), as the shell's: Top
+  // agents draws at once and offline, never from valorant-api.com, and a name
+  // the game data does not know is null (the page's letter badge).
+  agentArt:        (name) => { const r = iconOf('valorant', name); return r ? `../../../assets/${r}` : null; },
   rankProgress:    (tier, elo) => {
     // An elo of 0 is a rank only at Iron 1, 0 RR (9.1); an unrated point carries 0 too.
     const place = RankTiers.placeOf(tier);

@@ -107,14 +107,23 @@ window.addEventListener('keydown', (e) => {
  * every match) picks and goes on, as Enter in a form's last field sends it.
  * Enter anywhere else is Next, as it was. The Riot ID field and Connect take
  * their Enter for themselves (below).
+ *
+ * THE FLAG KEY'S OWN BUTTONS NEVER TURN THE PAGE (9.2.3). Change waits for
+ * the next key pressed, on its own page, and Turn off hides itself: decided
+ * after the click, Change was then the page's only control left, Next was
+ * pressed, and the tour went on with the control still waiting at the
+ * window. The next key was swallowed, a refusal written on the page left
+ * behind, or an F key bound with nothing on screen saying so. So whether the
+ * page turns is decided before the click, and never for them.
  */
 function enterKey(e) {
   const btn = e.target && typeof e.target.closest === 'function' ? e.target.closest('button') : null;
   if (!btn) { nextBtn.click(); return; }
   e.preventDefault();
   if (btn.disabled) return;
+  const goOn = btn !== nextBtn && !btn.closest('#ob-flagkey') && lastControl(btn);
   btn.click();
-  if (btn !== nextBtn && lastControl(btn)) nextBtn.click();
+  if (goOn) nextBtn.click();
 }
 
 /** Whether `el` is the last control of its page that can be used, in the page's own order. */

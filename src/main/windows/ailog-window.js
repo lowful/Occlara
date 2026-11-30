@@ -83,4 +83,21 @@ function setProtected(on) {
   if (w) w.setContentProtection(protectedNow);
 }
 
-module.exports = { open, get, setProtected };
+/**
+ * NO ANSWER OF THE COACH'S STAYS UP OVER A MATCH (9.2.3). Frame chat answers
+ * nothing mid match or sealed (index.js askAboutFrame), but what it answered
+ * between matches stayed in a log left open: on screen on a second monitor,
+ * and painted again at any frame scrubbed back to, for the whole of the next
+ * match. So as the seal comes on, live or held (index.js syncSeal, every
+ * second), an open log is told, once, and lets go of every conversation it
+ * holds (ailog.js dropConversations). Its frames stay as they are. A log
+ * opened while the seal is on has no conversation to let go of, and one that
+ * could not be told is told at the next tick.
+ */
+let sealedNow = false;
+function setSealed(on) {
+  if (on && !sealedNow) registry.sendTo('ailog', C.AILOG_SEAL);
+  sealedNow = !!on;
+}
+
+module.exports = { open, get, setProtected, setSealed };

@@ -24,6 +24,7 @@
 const clips = require('../../shared/clips');
 const clipFrames = require('../../shared/clip-frames');
 const { clipNames } = require('../../shared/death-flags');
+const { LOOK_BACK } = require('../../shared/patterns');
 
 const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -146,9 +147,33 @@ function lookDeathInClip(look, startWall) {
  *
  * READ ONCE A FILE, by its path, its size and when it was written: a newer
  * look's clip kept under the same name is read again, and a clip shown again
- * is not. The last MAX_FRAME_FILES are kept, a review's six at a time.
+ * is not. The last MAX_FRAME_FILES are kept.
+ *
+ * AS MANY AS THE CLIPS PAGE CAN LIST, AND HALF AS MANY AGAIN (9.2.3). 48 was
+ * a review's six at a time, from before the Clips page read every death and
+ * highlight clip of the patterns' 40 reviews (moments.js, LOOK_BACK) through
+ * this same reader. Past 48 such clips, which a regular player has after some
+ * ten recorded matches, each rebuild of the page asked for them in the same
+ * order and missed on every one: every clip read whole again, synchronously,
+ * in main, 1 to 3 GB on a full library, on every review saved.
+ *
+ * PAGE_FRAME_FILES is the most one game's page lists: a Valorant review names
+ * MAX_CLIPS death clips and MAX_HIGHLIGHT_CLIPS highlights, 480 over the 40
+ * (a League one six deaths and no highlight, 240). Its flagged deaths add
+ * none: a flag's clip is its round's r<n>-clip.mkv, cut in the same pass as
+ * the deaths the coach looked at, the flagged first so the limit of six never
+ * drops one (index.js cutLookClips); only a flag a later look could not cut
+ * again keeps the earlier look's clip beside that look's six, which is rare.
+ * The half again (240) is headroom, not flagged clips: room for what is read
+ * outside the set between two rebuilds (a review opened from Matches,
+ * Practice, Ask Coach's clips, the other game's page, those rare flags).
+ * Sized to the set alone, one clip read between two rebuilds pushed the
+ * oldest out, and the next rebuild, asking in the same order, missed on all
+ * of them again. Each entry is a clip's frame times, 4 to 11 KB, so a few MB
+ * in all.
  */
-const MAX_FRAME_FILES = 48;
+const PAGE_FRAME_FILES = LOOK_BACK * (clips.MAX_CLIPS + clips.MAX_HIGHLIGHT_CLIPS);
+const MAX_FRAME_FILES = PAGE_FRAME_FILES + Math.ceil(PAGE_FRAME_FILES / 2);
 
 function createFrameTimes(opts) {
   const fsx = (opts && opts.fs) || require('fs');
@@ -277,4 +302,4 @@ function namedClips(review) {
   return names.filter((n) => clips.CLIP_RE.test(n));
 }
 
-module.exports = { cutClips, cutHighlights, presentClips, namedClips, lookDeathInClip, createFrameTimes, frameTimes, MAX_FRAME_FILES };
+module.exports = { cutClips, cutHighlights, presentClips, placedIn, namedClips, lookDeathInClip, createFrameTimes, frameTimes, MAX_FRAME_FILES, PAGE_FRAME_FILES };

@@ -62,6 +62,12 @@ const toggleBtn = $('toggle');
 const toggleIco = toggleBtn.querySelector('.t-ico');
 const toggleLbl = toggleBtn.querySelector('.t-label');
 const pauseBtn = $('pause');
+// THE PAUSE BUTTON'S TOOLTIP NAMES ITS KEY ONLY WHILE THE KEY WORKS. The
+// button stays on the bar mid match, but Ctrl+Shift+P is let go while the
+// window is sealed (index.js syncSeal, hotkeys.js hold: Ctrl is crouch and
+// Shift is walk in Valorant), so a key named then did nothing (paintNav).
+const PAUSE_TIP = 'Pause or resume';
+const PAUSE_KEY = 'Ctrl+Shift+P';
 const recEl = $('rec');
 const noticeEl = $('notice');
 const barEl = document.querySelector('.bar');
@@ -122,7 +128,8 @@ navButtons.set('settings', $('nav-settings'));
 navButtons.set('coach', $('nav-coach'));
 $('nav-coach').addEventListener('click', () => window.occlara.go('coach'));
 // Report a problem: a page like the rest, so the seal locks it and the
-// marker finds it, drawn as the quiet icon at the end of Profile's row.
+// marker finds it, a row of the account menu after Settings, right above
+// the Discord.
 navButtons.set('feedback', $('nav-feedback'));
 $('nav-feedback').addEventListener('click', () => window.occlara.go('feedback'));
 $('nav-invite').addEventListener('click', () => window.occlara.go('invite'));
@@ -246,6 +253,24 @@ if (typeof window.occlara.onMenuAct === 'function') {
 for (const id of ['nav-invite', 'nav-profile', 'nav-coach', 'nav-players', 'nav-duos', 'nav-settings', 'nav-feedback', 'discord', 'account']) {
   $(id).addEventListener('click', () => setDrawer(false));
 }
+
+/*
+ * F6, THE PANE KEY (9.2.3, main-window.js paneKey): a page handed the
+ * keyboard back to the bar. It lands on the link of the page on screen, or
+ * on the bar's first link for a page of the account menu, ringed as the
+ * keyboard's focus; Tab goes on along the bar from there, and F6 again gives
+ * it back to the page (page-motion.js paneKey, in this document too). On the
+ * Recording screen, a press racing the seal, it is the screen's, as Start
+ * hands it.
+ */
+if (typeof window.occlara.onShellFocus === 'function') {
+  window.occlara.onShellFocus(() => {
+    if (onRecordingScreen()) { $('sealed').focus({ preventScroll: true }); return; }
+    const links = [...$('nav').querySelectorAll('.nav-item')].filter((b) => !b.hidden && !b.disabled);
+    const to = links.find((b) => b.getAttribute('aria-current') === 'page') || links[0] || $('menu-btn');
+    if (to) to.focus({ preventScroll: true, focusVisible: true });
+  });
+}
 // The Discord (the community): main opens the invite in the browser, never
 // mid match, and the seal locks the button like the pages (paintNav).
 // The plain mark, the same path as index.html draws, put back once the lock goes.
@@ -255,10 +280,22 @@ $('discord').addEventListener('click', () => {
 });
 
 // The screen in the page's place: mid match, or held after a stop mid match.
+// And, where main says those words would be false (index.js sealWords, the
+// shell's `words`), the ones that are true of a League game the player is not
+// found in, sealed and not recorded ('looking' while it is most likely still
+// loading, then 'unread', or 'rest' where its first part was recorded), and of
+// a stop that left no review ('unkept'). About the capture, never the match.
 const SEALED_TEXT = {
   live: { title: 'Recording', sub: 'No tips or advice until the match ends. The review opens here the moment it does.' },
   held: { title: 'Recording stopped',
     sub: 'You stopped in the middle of a match, so its review was saved to Matches without opening. Choose a page when that match is over.' },
+  looking: { title: 'Recording', sub: 'No tips or advice until the match ends.' },
+  unread: { title: 'This game is not recorded',
+    sub: 'Occlara cannot find you among its players, so no review opens when it ends. Pages stay locked until then.' },
+  rest: { title: 'The rest of this game is not recorded',
+    sub: 'Occlara cannot find you among its players any more, so no review opens when it ends. Pages stay locked until then.' },
+  unkept: { title: 'Recording stopped',
+    sub: 'You stopped in the middle of a game, so no review of it opens. Choose a page when that game is over.' },
 };
 
 /** The Recording screen is up: sealed (mid match, or held), or the Recording view Start opened (9.1). */
@@ -308,12 +345,15 @@ function paintNav() {
   $('nav-feedback').title = locked ? 'Locked until the match ends' : 'Report a problem';
   $('sealed-note').hidden = !locked;
   $('sealed').hidden = !screen;
-  const text = shell.held ? SEALED_TEXT.held : SEALED_TEXT.live;
+  const own = (shell.sealed && shell.words && SEALED_TEXT[shell.words]) || null;
+  const text = own || (shell.held ? SEALED_TEXT.held : SEALED_TEXT.live);
   $('sealed').classList.toggle('held', !!shell.held);
+  $('sealed').classList.toggle('unread', text === SEALED_TEXT.unread || text === SEALED_TEXT.rest);
   $('sealed').setAttribute('aria-label', text.title);
   $('sealed-title').textContent = text.title;
   $('sealed-sub').textContent = text.sub;
-  $('sealed-facts').hidden = !!shell.held;
+  // How it is recorded and graded afterwards: not of a game that is not.
+  $('sealed-facts').hidden = !!shell.held || !!own;
   $('quiet-stop').hidden = !!shell.held || !isCoaching;
   paintLive();
   // The bar's modes (Progress v3): on Home, not recording, Start is the
@@ -344,6 +384,9 @@ function paintNav() {
   paintSky();
   $('w-max').title = shell.maximized ? 'Restore' : 'Maximize';
   $('w-max').setAttribute('aria-label', $('w-max').title);
+  // Sealed, the five Ctrl+Shift keys are main's no longer: the button still
+  // pauses, its key is left out until the seal lifts.
+  pauseBtn.title = shell.sealed ? PAUSE_TIP : `${PAUSE_TIP} (${PAUSE_KEY})`;
   placeMarker();
 }
 
@@ -636,6 +679,9 @@ function paintLive() {
   $('live-tape-block').hidden = !v || (!Array.isArray(v.tape) && typeof v.round !== 'number');
   const since = live && live.startedAt && !isPaused ? new Date(live.startedAt) : null;
   $('live-since').textContent = since ? `since ${since.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : '';
+  // Empty, it goes (9.2.3): kept in the head's row, its gap set the centred
+  // head about 2px left of the column's centre while paused.
+  $('live-since').hidden = !since;
   $('live-mode').textContent = v && v.mode ? (v.mode === 'swiftplay' ? 'Swiftplay' : 'Standard') : '';
   paintRating(v ? v.rating : null, !!v && liveRatingOn && liveRatingNeeds);
   if (!v) return;

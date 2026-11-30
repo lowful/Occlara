@@ -265,16 +265,17 @@ function noGradeOf(row, review) {
  * showed up in with the older half ('rising' is more often lately). An arrow
  * up is getting worse, down getting better, a flat line steady, and its
  * tooltip says exactly what was compared. A cause's trend is counted over the
- * matches the coach looked at with one prompt (patterns.js), so its words
- * give no counts that are not its own.
+ * matches the coach looked at with one prompt (patterns.js), and a key some
+ * match could not count over the others (`trendOver`, 9.2.3), so their words
+ * give no counts that are not their own.
  */
 const WAYS = { rising: 'up', falling: 'down', steady: 'flat' };
 function mistakeTrendWords(m, way, n) {
   const lead = way === 'up' ? 'Getting worse' : way === 'down' ? 'Getting better' : 'Steady';
   const newer = Number.isInteger(m.newer) ? m.newer : null;
   const older = Number.isInteger(m.older) ? m.older : null;
-  const byLook = String(m.key || '').startsWith('cause:');
-  if (byLook || !Number.isInteger(n) || n < 4 || newer === null || older === null) {
+  const ofSome = String(m.key || '').startsWith('cause:') || Number.isInteger(m.trendOver);
+  if (ofSome || !Number.isInteger(n) || n < 4 || newer === null || older === null) {
     return way === 'up' ? `${lead}: it shows up in more of your newer recorded matches than the ones before.`
       : way === 'down' ? `${lead}: it shows up in fewer of your newer recorded matches than the ones before.`
         : `${lead}: it shows up as often in your newer recorded matches as in the ones before.`;
@@ -559,5 +560,56 @@ function rrWaitingFor(row, rr, now) {
   return typeof end === 'number' && Number.isFinite(end) && now - end <= RR_WAIT_MS;
 }
 
+/*
+ * THE FIX CARD'S PICTURE (moved here from home-preload.js, 9.2.3): the first
+ * death the coach looked at in the newest whole review that left something to
+ * see, its picture the still nearest the death from before it (as the
+ * review's player shows it, review.js posterOf), and whether its clip is still
+ * on disk. Null when no look kept a clip or a still: the card then falls back
+ * to the map. ONE RULE FOR BOTH ENDS: the preload draws the card with it, and
+ * main sends Home what it picks alone (fixPick, index.js getReview,
+ * REVIEW_GET), its one frame and its one clip's frame times, where it sent
+ * every frame the review kept as data URLs, up to 50 of them, every kept
+ * clip's poster and every clip's frame times, on every Home paint.
+ *
+ * `frameOf(name)` gives a frame's data URL or nothing; without it, the
+ * review's own frameData is read. Null, or { c, f, shot, clip }: the round's
+ * card and its look, the still ({ name, src, at }, null for none), and whether
+ * the look's clip is on disk.
+ */
+function fixPick(review, frameOf) {
+  if (!review || !Array.isArray(review.rounds)) return null;
+  const data = review.frameData && typeof review.frameData === 'object' ? review.frameData : {};
+  const frame = typeof frameOf === 'function' ? frameOf : (name) => data[name];
+  for (const c of review.rounds) {
+    const f = c && c.forensics;
+    if (!f || !Number.isInteger(c.n)) continue;
+    const names = Array.isArray(f.frames) ? f.frames : [];
+    const at = Array.isArray(f.frameAt) && f.frameAt.length === names.length ? f.frameAt : null;
+    const shots = names.map((name, i) => ({ name, src: frame(name), at: at ? at[i] : null })).filter((x) => typeof x.src === 'string' && x.src.startsWith('data:image/'));
+    const before = shots.filter((x) => typeof x.at === 'number' && x.at < 0);
+    const shot = before.length ? before[before.length - 1] : shots[0] || null;
+    const clip = typeof f.clipUrl === 'string' && !!f.clipUrl;
+    if (!shot && !clip) continue;
+    return { c, f, shot, clip };
+  }
+  return null;
+}
+
+/** The fix card's picture and clip, for Home to draw (home-preload.js getHome). */
+function fixClipOf(review, frameOf) {
+  const p = fixPick(review, frameOf);
+  if (!p) return null;
+  const { c, f, shot, clip } = p;
+  // PLAYED ON HOME (9.0, the player's ask): the clip's URL (main's,
+  // occlara-clip://, as REVIEW_GET presents it), the death's place in it
+  // and its frames, for the review's own clip player (clip-player.js).
+  const url = clip && /^occlara-clip:\/\/review\/[^/\s]+\/[^/\s]+$/.test(f.clipUrl) ? f.clipUrl : null;
+  const death = typeof f.clipDeath === 'number' && Number.isFinite(f.clipDeath) ? f.clipDeath : null;
+  const timed = f.clipFrames && typeof f.clipFrames === 'object' && Array.isArray(f.clipFrames.times) ? f.clipFrames : null;
+  return { round: c.n, place: typeof c.spot === 'string' && c.spot ? c.spot : null, poster: shot ? shot.src : null, clip, gone: !clip && !!f.clipGone,
+    url, death, frames: timed };
+}
+
 module.exports = { homeModel, kdOf, winLoss, rankModel, rrForRows, pointForMatch, rrWaiting, rrWaitingFor, noGradeOf, gradeTrendOf, mistakeTrendWords,
-  TREND, RECENT, RR_WINDOW_MS, RR_EXACT_MS, RR_WAIT_MS };
+  fixClipOf, fixPick, TREND, RECENT, RR_WINDOW_MS, RR_EXACT_MS, RR_WAIT_MS };

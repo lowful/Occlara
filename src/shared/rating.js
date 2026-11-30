@@ -216,8 +216,10 @@ const OLD_K = { Double: '2K', Triple: '3K', Quadra: '4K' };
  * round) answers with `ignored` set and moves nothing.
  *
  * Events (rating.md, "The event shape"), each with an optional `id`:
- *   { kind: 'round', round, side: 'attacking' | 'defending' | null, satOut }
- *       side is the side of 'us', the subject's team when the subject is 'me'
+ *   { kind: 'round', round, side: 'attacking' | 'defending' | null, satOut, uneven }
+ *       side is the side of 'us', the subject's team when the subject is 'me';
+ *       uneven, Riot's record cannot say how many were alive (9.2.3,
+ *       riot-record.md "A side short of five"): no label gives a standing
  *   { kind: 'kill', round, ms, killer, victim, assists: [key], weapon, alive: { us, them }, traded }
  *       traded: Riot's own flag for a death whose killer has no key
  *   { kind: 'plant', round, ms, by }      by a key, or a side alone
@@ -249,13 +251,17 @@ function createRating(opts) {
   const roundsOf = (key) => (key === subject ? subjectRounds : roundsStarted);
   const valueOf = (key) => display((players.get(key) || { net: 0 }).net, roundsOf(key), longest);
   const agentOf = (key) => agentOfKey(key, o.meAgent);
-  // The subject's own number first: "2v3" with the subject's side on the left.
-  const mine = (st) => (mySide === 'them' ? vs(st.them, st.us) : vs(st.us, st.them));
+  // A label's standing, ", 2v3" with the subject's own number first; none in a
+  // round whose five a side count Riot's record proves wrong or cannot rule
+  // out (9.2.3, uneven): "Died, 4v3" of a round that stood 3 against 3, under
+  // a card that says none.
+  const told = (own, opp) => (rnd && rnd.uneven ? '' : `, ${vs(own, opp)}`);
+  const mine = (st) => (mySide === 'them' ? told(st.them, st.us) : told(st.us, st.them));
 
-  function startRound(n, side, satOut) {
+  function startRound(n, side, satOut, uneven) {
     rnd = {
       n, side: side === 'attacking' || side === 'defending' ? side : null,
-      satOut: satOut === true, alive: { us: 5, them: 5 }, down: { us: new Map(), them: new Map() }, revived: new Set(),
+      satOut: satOut === true, uneven: uneven === true, alive: { us: 5, them: 5 }, down: { us: new Map(), them: new Map() }, revived: new Set(),
       planted: false, plantMs: null, lastMs: null, decided: false, decidedFor: null, kills: 0, fights: 0, deaths: [], ended: false,
       startNet: (players.get(subject) || { net: 0 }).net, swing: 0,
       me: { kills: 0, victims: new Set(), firstKill: false, tradeKills: 0, plant: false, defuse: false, died: null, clutch: 0, revived: false, ultOut: false, teamKill: false },
@@ -395,7 +401,7 @@ function createRating(opts) {
     if (vSide && named(victim)) rnd.down[vSide].set(victim, ms);
     const decided = Math.abs(swing) < W.DECIDED;
     const ownTeam = !!(kSide && vSide && kSide === vSide);
-    const sideStand = (s) => (s === 'us' ? vs(standing.us, standing.them) : vs(standing.them, standing.us));
+    const sideStand = (s) => (s === 'us' ? told(standing.us, standing.them) : told(standing.them, standing.us));
 
     let label = null;
     let involved = false;
@@ -440,13 +446,13 @@ function createRating(opts) {
           if (first) rnd.me.firstKill = true;
           if (avenged) rnd.me.tradeKills++;
           label = decided ? 'Kill after the round was decided'
-            : first ? `First kill, ${sideStand(kSide)}`
-              : avenged ? `Traded a teammate, ${sideStand(kSide)}`
-                : own === 1 ? `Kill as the last one up, ${sideStand(kSide)}`
-                  : `Kill, ${sideStand(kSide)}`;
+            : first ? `First kill${sideStand(kSide)}`
+              : avenged ? `Traded a teammate${sideStand(kSide)}`
+                : own === 1 ? `Kill as the last one up${sideStand(kSide)}`
+                  : `Kill${sideStand(kSide)}`;
         } else if (assists.includes(subject)) {
           involved = true;
-          label = decided ? 'Assist after the round was decided' : `Assist, ${sideStand(kSide)}`;
+          label = decided ? 'Assist after the round was decided' : `Assist${sideStand(kSide)}`;
         } else if (avenged && avenged.victim === subject && back) {
           involved = true;
           label = 'Your death was traded, part of it given back';
@@ -471,15 +477,15 @@ function createRating(opts) {
           involved = true;
           rnd.me.died = d;
           label = decided ? 'Died after the round was decided'
-            : first ? `Died first, ${sideStand(vSide)}`
-              : own === 1 ? `Died last, ${sideStand(vSide)}`
-                : `Died, ${sideStand(vSide)}`;
+            : first ? `Died first${sideStand(vSide)}`
+              : own === 1 ? `Died last${sideStand(vSide)}`
+                : `Died${sideStand(vSide)}`;
         }
       }
     }
     // A revive the subject made or had: its own line, or after the event's,
     // joined by a comma (no semicolon in a player's text).
-    if (!label && reviveLabel) { label = reviveLabel.own ? `Back in the round, ${mine(rnd.alive)}` : `Revived ${reviveLabel.who}, ${mine(rnd.alive)}`; involved = true; }
+    if (!label && reviveLabel) { label = reviveLabel.own ? `Back in the round${mine(rnd.alive)}` : `Revived ${reviveLabel.who}${mine(rnd.alive)}`; involved = true; }
     else if (label && reviveLabel) label = `${label}, ${reviveLabel.own ? 'back in the round' : `after reviving ${reviveLabel.who}`}`;
     const out = record('kill', ev, label, before, involved);
     const d = rnd.deaths[rnd.deaths.length - 1];
@@ -533,8 +539,8 @@ function createRating(opts) {
     const ours = mySide === side;
     const alive = !rnd.down[mySide].has(subject);
     const label = kind === 'plant'
-      ? (!ours ? `Spike planted against you, ${mine(standing)}` : by === subject ? `Planted the spike, ${mine(standing)}` : `Spike planted, ${mine(standing)}`)
-      : (!ours ? `Spike defused against you, ${mine(standing)}` : by === subject ? `Defused the spike, ${mine(standing)}` : `Spike defused, ${mine(standing)}`);
+      ? (!ours ? `Spike planted against you${mine(standing)}` : by === subject ? `Planted the spike${mine(standing)}` : `Spike planted${mine(standing)}`)
+      : (!ours ? `Spike defused against you${mine(standing)}` : by === subject ? `Defused the spike${mine(standing)}` : `Spike defused${mine(standing)}`);
     return record(kind, ev, label, before, alive || by === subject);
   }
 
@@ -552,12 +558,14 @@ function createRating(opts) {
     // insights.js clutchWonAlive): left last, killed before the round was
     // decided, and the spike winning it after, is no 1vN won of theirs.
     const clutchWon = won === true && m.clutch > 0 && !(m.died && !m.died.decided);
+    // Against how many only where the round stood five a side (9.2.3, uneven).
+    const alone = rnd.uneven ? 'as the last one up' : `a 1v${m.clutch}`;
     let main = null;
     if (m.kills) {
-      if (clutchWon) main = `${m.kills === 1 ? '1 kill' : `${m.kills} kills`}, won a 1v${m.clutch}`;
+      if (clutchWon) main = `${m.kills === 1 ? '1 kill' : `${m.kills} kills`}, won ${alone}`;
       else if (m.kills >= 2) main = `${killsName(m.kills, m.victims.size >= 5)}${m.firstKill && m.kills < 5 ? ' with the opening kill' : ''}`;
       else main = m.firstKill ? 'Opening kill' : m.tradeKills ? 'Trade kill' : 'A kill';
-    } else if (clutchWon) main = `Won a 1v${m.clutch}`;
+    } else if (clutchWon) main = `Won ${alone}`;
     if (m.plant) main = main ? `${main} and the plant` : 'Planted the spike';
     if (m.defuse) main = main ? `${main} and the defuse` : 'Defused the spike';
     if (m.teamKill) main = main ? `${main} and killed a teammate` : 'Killed a teammate';
@@ -673,7 +681,7 @@ function createRating(opts) {
         if (!rnd.side && (ev.side === 'attacking' || ev.side === 'defending')) rnd.side = ev.side;
         return ignored(ev, 'same round');
       }
-      startRound(n !== null ? n : (rnd ? rnd.n + 1 : 1), ev.side, ev.satOut);
+      startRound(n !== null ? n : (rnd ? rnd.n + 1 : 1), ev.side, ev.satOut, ev.uneven);
       credits.clear();
       const value = valueOf(subject);
       return { round: rnd.n, ms: null, kind: 'round', delta: round1(value - before), value, swing: 0, label: null };
@@ -721,7 +729,7 @@ function keyOf(who, agent) {
 
 /**
  * One round of Riot's record as events. A round: { n, side, won, satOut,
- * traded, plantMs, plantBy, defuseMs, defuseBy, feed: [{ ms, by, on, ka, va,
+ * uneven, traded, plantMs, plantBy, defuseMs, defuseBy, feed: [{ ms, by, on, ka, va,
  * w, as }] }, the feed in riot-rounds.js parse's shape (a card's riot.feed),
  * `as` the assisters as [{ by, a }], plantBy and defuseBy a feed end
  * ({ by, a }), `traded` Riot's own flag for the player's death. Null for a
@@ -752,7 +760,8 @@ function eventsOfRound(r) {
   const attWon = typeof r.won === 'boolean' && attackers ? (attackers === 'us') === r.won : null;
   const endMs = num(r.defuseMs) !== null ? r.defuseMs : planted && attWon === true ? r.plantMs + W.SPIKE_MS + 1 : null;
   return [
-    { kind: 'round', round: r.n, side: r.side === 'attacking' || r.side === 'defending' ? r.side : null, satOut: r.satOut === true },
+    { kind: 'round', round: r.n, side: r.side === 'attacking' || r.side === 'defending' ? r.side : null, satOut: r.satOut === true,
+      ...(r.uneven === true ? { uneven: true } : {}) },
     ...timed.map((x) => x.e),
     { kind: 'end', round: r.n, won: typeof r.won === 'boolean' ? r.won : null, ...(endMs !== null ? { ms: endMs } : {}) },
   ];
@@ -834,6 +843,7 @@ function roundsOfReview(review) {
       side: c.sideKey === 'attacking' || c.sideKey === 'defending' ? c.sideKey : null,
       won: c.result === 'won' ? true : c.result === 'lost' ? false : null,
       satOut: !!(riot && (riot.afk === true || riot.inSpawn === true)),
+      ...(riot && riot.uneven === true ? { uneven: true } : {}),
       ...(riot && typeof riot.traded === 'boolean' ? { traded: riot.traded } : {}),
       plantMs: riot && num(riot.plantSec) !== null ? Math.round(riot.plantSec * 1000) : null,
       ...(riot && num(riot.defuseSec) !== null ? { defuseMs: Math.round(riot.defuseSec * 1000) } : {}),

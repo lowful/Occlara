@@ -54,6 +54,9 @@ function factsOf(card) {
     ...(typeof r.plantSite === 'string' && r.plantSite ? { plantSite: r.plantSite } : {}),
     ...(r.mate === 'close' || r.mate === 'far' ? { mate: r.mate } : {}),
     ...(typeof r.end === 'string' && r.end ? { end: r.end } : {}),
+    // A side short of five in the round, or not ruled out (9.2.3, the card's
+    // record): the answer is told no standing of it. `alive` above stays.
+    ...(r.uneven === true ? { uneven: true } : {}),
   };
 }
 

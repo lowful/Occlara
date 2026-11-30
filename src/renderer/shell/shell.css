@@ -446,10 +446,12 @@ html.rec-still .upd.unsure .upd-arc, html.ambient-off .upd.unsure .upd-arc { ani
 .sealed-mark { color: var(--text); margin-bottom: var(--space-4); }
 /* THE LIVE DOT (8.6): one still dot in the accent before "Recording". It
    never pulses or loops: nothing on this screen moves but its arrival. Held,
-   the stop that ended the recording took the dot with it. */
+   the stop that ended the recording took the dot with it, and a game that is
+   not recorded (a League one the player is not found in) has none. */
 .sealed h1 { display: inline-flex; align-items: center; gap: var(--space-3); font-size: 26px; font-weight: 700; letter-spacing: var(--track-display); line-height: var(--lh-display); }
 .sealed h1::before { content: ''; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--signal); }
 .sealed.held h1::before { display: none; }
+.sealed.unread h1::before { display: none; }
 .sealed.held .sealed-mark { color: var(--text-mute); }
 .sealed-sub { max-width: 480px; font-size: 15px; line-height: 1.5; color: var(--text-dim); }
 .sealed-facts { list-style: none; width: 100%; max-width: 520px; margin-top: var(--space-6); display: flex; flex-direction: column; text-align: left; }

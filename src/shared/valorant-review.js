@@ -28,6 +28,7 @@ const { FIGHTS, CHANGES, CAUSES, recordCause } = require('./death-causes');
 const icons = require('./valorant-icons');
 const { killIcon } = require('./kit-icons');
 const { satOut, cardSatOut } = require('./sat-out');
+const unevenness = require('./uneven');
 const rating = require('./rating');
 
 let DATA = {};
@@ -388,6 +389,19 @@ function deathPlace(r) {
   return typeof r.deathSpot === 'string' && r.deathSpot ? r.deathSpot : null;
 }
 
+/*
+ * THE ONE AHEAD OF EVERY OTHER (9.2.3, the deep hunt): the first of a list
+ * of [name, count] sorted by count, largest first, only where no other has
+ * its count, else null. "Reyna killed you 4 times, more than anyone else."
+ * is false where Jett killed the player 4 times too, and a tie broken by the
+ * alphabet named one agent in the summary and another on the card. The
+ * server's matchFacts has the same rule.
+ */
+function strictLead(ranked) {
+  if (!Array.isArray(ranked) || !ranked[0]) return null;
+  return ranked[1] && ranked[1][1] === ranked[0][1] ? null : ranked[0];
+}
+
 /**
  * The patterns worth a line, each with the floor it has to clear.
  * Returns [{ key, text }] in order of how much they are worth reading.
@@ -455,10 +469,13 @@ function patterns(rounds) {
   }
 
   // RIOT ONLY: who killed you most. Three kills and a quarter of the deaths,
-  // so a spread of killers never reads as a rivalry.
+  // so a spread of killers never reads as a rivalry. AND ONE AGENT AHEAD OF
+  // EVERY OTHER (9.2.3, strictLead): with Reyna and Jett on 4 each this said
+  // "Reyna killed you 4 times, more than anyone else." of whichever killed the
+  // player first, false, and the swing line named Jett for the same match.
   const byKiller = new Map();
   for (const r of deaths) if (r.killerAgent) byKiller.set(r.killerAgent, (byKiller.get(r.killerAgent) || 0) + 1);
-  const topKiller = [...byKiller.entries()].sort((a, b) => b[1] - a[1])[0];
+  const topKiller = strictLead([...byKiller.entries()].sort((a, b) => b[1] - a[1]));
   if (topKiller && topKiller[1] >= 3 && topKiller[1] * 4 >= deaths.length) {
     out.push({ key: 'killer', text: `${topKiller[0]} killed you ${topKiller[1]} times, more than anyone else.` });
   }
@@ -661,7 +678,12 @@ function swingOf(rounds, riot) {
     out.push({ weight: 2.5, text: `Your team had no controller: ${comp.us.map((x) => x.agent).join(', ')}.` });
   }
   // The one killer, or the one gun that is not a common rifle, behind the deaths.
-  const deaths = v.filter((r) => r.died);
+  // NEVER A DEATH IN A ROUND THE PLAYER SAT OUT (9.2.3, as patterns() and the
+  // server's matchFacts since 8.8): a Reyna kill in a round Riot marked AFK
+  // made "Reyna killed you 4 times, more than anyone else." here, and the
+  // summary, beside the card's and the pattern's 3. The team's lines above
+  // keep every round, as patterns() does.
+  const deaths = v.filter((r) => r.died && !satOut(r));
   const byKiller = new Map();
   const byGun = new Map();
   for (const r of deaths) {
@@ -669,7 +691,9 @@ function swingOf(rounds, riot) {
     const gun = weaponName(r.weapon);
     if (gun && !COMMON_RIFLES.has(gun.toLowerCase())) byGun.set(gun, (byGun.get(gun) || 0) + 1);
   }
-  const topKiller = [...byKiller.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
+  // "More than anyone else" only where it is (9.2.3, strictLead): a tie at
+  // the top named the agent first in the alphabet.
+  const topKiller = strictLead([...byKiller.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])));
   if (topKiller && topKiller[1] >= 4 && topKiller[1] * 10 >= deaths.length * 3) {
     out.push({ weight: topKiller[1] - 2, text: `${topKiller[0]} killed you ${topKiller[1]} times, more than anyone else.` });
   }
@@ -766,6 +790,10 @@ function recordOnCard(r, agent) {
   if (r.defuseBy && typeof r.defuseBy === 'object') out.defuseBy = { ...r.defuseBy };
   // How the round ended, Riot's word (the context audit), only where the record named it.
   if (typeof r.end === 'string' && r.end) out.end = r.end;
+  // A side short of five in the round, or not ruled out (9.2.3, uneven), and
+  // which: its standing is no number to judge by, here or read back from the
+  // saved card (uneven.js).
+  Object.assign(out, unevenness.carried(r));
   return out;
 }
 
@@ -814,7 +842,10 @@ function roundFacts(r, opts) {
       line += killerWords(r);
       facts.push(line);
       if (r.firstDeath) facts.push('First death of the round');
-      if (r.aliveAtDeath) facts.push(`${r.aliveAtDeath.mates} against ${r.aliveAtDeath.enemies} when you died`);
+      // Not in a round whose five a side standing Riot's record proves wrong
+      // or cannot rule out (9.2.3, uneven): "4 against 3" in the warn tone
+      // of a round that stood 3 against 3 after a teammate left.
+      if (r.aliveAtDeath && r.uneven !== true) facts.push(`${r.aliveAtDeath.mates} against ${r.aliveAtDeath.enemies} when you died`);
       if (r.traded === true) facts.push('Traded by a teammate');
       // How near the closest teammate stood, said with the trade it decides,
       // one chip (8.8): never for the last one alive, who had nobody near.
@@ -1884,6 +1915,13 @@ function requestBody({ rounds, context, endedBy, tips, notes, riot, recurring })
         ...(r.plantSite ? { plantSite: r.plantSite } : {}),
         ...(typeof r.defuseMs === 'number' && Number.isFinite(r.defuseMs) ? { defuseSec: Math.round(r.defuseMs / 100) / 10 } : {}),
         ...(typeof r.end === 'string' && r.end ? { end: r.end } : {}),
+        // A side short of five, or not ruled out (9.2.3, riot-rounds.js
+        // unevenRounds), and which: the server's round line, the situation
+        // asked for, the floor line and the costliest deaths give no standing
+        // of it (match-review.js recordSent names them). `alive` above is sent
+        // as it is, for the gates, which still hold a sentence to the five a
+        // side count. A round without it is sent as before, byte for byte.
+        ...unevenness.carried(r),
       } : {}),
       // The coach's look at the death, so the summary and the round lines
       // agree with the cause the review counts.
@@ -2009,10 +2047,21 @@ function ledgerOf(snap) {
  *
  * A controller's ACS and a duelist's ACS are different quantities. Comparing
  * across roles manufactures a trend out of the player switching role.
+ *
+ * A ROW AT 0 COMBAT SCORE OR BELOW IS NO MATCH (9.2.3, the deep hunt), the
+ * rule grade.js roleBaseline has had since 8.7.2: an AFK or a remake stores
+ * a row at 0 on every number. Kept here, one such row among Duelist matches
+ * at 300, 320 and 280 made the average 225, so a 250 match read "+25" on
+ * the stats row and earned "Strong scoreline: ... against your Duelist
+ * average of 225" while Impact said "your Duelist average is 300", and Ask
+ * Coach was told 225. The whole row goes, never one number of it, since a
+ * real match can have a K/D or a headshot rate of 0. The same rows as the
+ * grade: the role's last ten, then those above 0.
  */
 function against(tracker, role, history) {
   if (!tracker || typeof tracker.acs !== 'number') return [];
-  const pool = (history || []).filter((h) => h && (!role || h.role === role)).slice(-BASELINE_GAMES);
+  const pool = (history || []).filter((h) => h && (!role || h.role === role)).slice(-BASELINE_GAMES)
+    .filter((h) => Number.isFinite(h.acs) && h.acs > 0);
   if (pool.length < BASELINE_MIN) return [];
   const metrics = [
     ['ACS', 'acs'], ['Damage per round', 'adr'], ['K/D', 'kd'], ['Headshot %', 'headshotPct'],
@@ -2033,5 +2082,5 @@ function against(tracker, role, history) {
 module.exports = { build, served, patterns, roundFacts, historyEntry, ledgerOf, against, halftimeAfter, requestBody, timingOf,
   queueLabel, queueHalves, withArticle, spans, endedTooSoon, foreignPlace, foreignKit, readsOf, compsOf, compsLine, enemyAgentsOf, teamAgentsOf, lookJudgement,
   factTags, summaryLines, withoutView, satOutCard, VIEW_FIELDS, VIEW_CARD_FIELDS, contextOf, chainsSent,
-  BASELINE_GAMES, BASELINE_MIN, swingOf, standingsOf, SWING_MAX, countsOf,
+  BASELINE_GAMES, BASELINE_MIN, swingOf, standingsOf, SWING_MAX, countsOf, strictLead,
   buyDiscipline, castsNamed, recordOnCard, BUY_WORDS, BUYS_MIN, deathPlace, ECONOMY_PATTERNS, recordCausesSaved };

@@ -127,4 +127,46 @@ function holdPermissions(ses, opts) {
   return ses;
 }
 
-module.exports = { guard, isOwnPage, permissionAllowed, holdPermissions, ALLOWED_PERMISSIONS, RENDERER_ROOT };
+/*
+ * THE INSTALLED APP'S MENU IS ZOOM'S THREE KEYS, AND NOTHING ELSE (9.2.3,
+ * ui-rules-ipc.md "Locks on the app itself"). Every window is frameless, and a
+ * frameless window draws no menu, so all a menu gives it is its shortcuts. The
+ * one Electron gives an app that sets none had Ctrl+W, which quit Occlara,
+ * Ctrl+R, Ctrl+Shift+I, Ctrl+M and F11. Not no menu at all: up to 9.2.2 its
+ * zoom keys zoomed the page with the focus, and Chromium saves a page's zoom
+ * (userData Preferences, by the page's whole file URL) and applies it at every
+ * later load, an update and a reinstall no different. With Ctrl+0 gone as
+ * well, a player who ever zoomed a page, to read it or by a slip, had no way
+ * back, and one who zooms to read could not any more.
+ *
+ * A template for Menu.buildFromTemplate (index.js), so this file stays plain
+ * Node. A new one each time: Electron makes its own items of it.
+ */
+function zoomMenu() {
+  return [{ label: 'View', submenu: [{ role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }] }];
+}
+
+/**
+ * A DOCUMENT MAIN LAYS BY THE PIXEL IS ALWAYS AT ITS OWN SIZE (main-window.js):
+ * the bar, 56 px over the pages main lays from TOP_H down, and the account
+ * menu, whose rectangle is the bar's own pixels. Zoomed, the bar was cut off
+ * under the page and the menu's rectangle was off. So as it commits, before it
+ * paints, a zoom saved for it is put back, which also drops it from
+ * Preferences, and with `keys` (the installed app, whose menu is zoom's keys
+ * alone) no key held with Ctrl reaches the menu while it has the keyboard:
+ * neither document uses one, and a key's own name is another on another
+ * layout, so it is every one. Ctrl with Alt is AltGr, which types.
+ * A page's zoom is the player's own.
+ */
+function holdOwnSize(contents, opts) {
+  if (!contents || typeof contents.on !== 'function') return contents;
+  contents.on('did-navigate', () => { try { contents.setZoomLevel(0); } catch { /* gone */ } });
+  if (opts && opts.keys) {
+    contents.on('before-input-event', (event, input) => {
+      if (input && input.control === true && input.alt !== true) event.preventDefault();
+    });
+  }
+  return contents;
+}
+
+module.exports = { guard, isOwnPage, permissionAllowed, holdPermissions, zoomMenu, holdOwnSize, ALLOWED_PERMISSIONS, RENDERER_ROOT };

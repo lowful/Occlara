@@ -51,6 +51,9 @@ h3 { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; color: var(--te
 .m-empty[hidden] { display: none; }
 .m-empty .m-card-title { margin: 0; font-size: 17px; letter-spacing: -0.015em; }
 .m-empty .empty { max-width: 72ch; font-size: 13px; }
+/* Try again, over a read that failed (after 9.2.2): its own width at the
+   card's start, as Settings' rec-retry, never a bar across the column. */
+.m-retry { align-self: flex-start; margin-top: var(--space-2); }
 
 /* ── Patterns ──────────────────────────────────────────────────────────────
    The line under the title on the left, the average grade on the right as

@@ -64,6 +64,8 @@ const { killsName, aceInFeed } = require('./rating');
 // round's first: its counts are read again from the feed, the rule every
 // reader of a saved card takes (valorant-verify.js savedOwnSide).
 const { savedOwnSide } = require('./valorant-verify');
+// A League mode as every page names it (9.2.3).
+const Display = require('./display');
 
 // A highlight needs this many kills in one round (2K, 3K, 4K or 5K); five
 // different enemies is an ace.
@@ -346,9 +348,13 @@ function matchOf(saved) {
   // The score alone (9.1, item 16: one score, no letters): no letter leaves for the page.
   const grade = r.grade && typeof r.grade.score === 'number'
     ? { score: r.grade.score, provisional: !!r.grade.provisional } : null;
+  const game = saved.game || r.kind || null;
+  const lol = game === 'lol';
   return {
-    id: saved.id, at: saved.at, game: saved.game || r.kind || null,
-    title: g.agent || g.champion || null, map: g.map || null, mode: g.mode || null,
+    id: saved.id, at: saved.at, game,
+    // A League mode and map by their names, never the API's 'CLASSIC' and
+    // 'Map11' (display.js lolMode, lolMap, 9.2.3).
+    title: g.agent || g.champion || null, map: (lol ? Display.lolMap(g.map) : g.map) || null, mode: (lol ? Display.lolMode(g.mode) : g.mode) || null,
     result: g.result || null, score: g.score || null, grade,
     source: r.source || null, verified: !!r.verified,
   };

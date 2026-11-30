@@ -84,7 +84,11 @@ function paintPartners(h) {
       if (!confirm) { confirm = true; rm.textContent = 'Remove and delete what we shared'; return; }
       rm.disabled = true;
       const r = await call('remove', p.username);
-      if (r) { $('du-partner-said').textContent = r.line || ''; if (r.state) paint(r.state); }
+      $('du-partner-said').textContent = (r && r.line) || W.said.failed || '';
+      // An answer with the page's state repaints it; one without (offline, a
+      // server fault, no answer) leaves the button free again, still asked.
+      if (r && r.state) paint(r.state);
+      else rm.disabled = false;
     });
     const report = button('btn btn-link sm', 'Report', () => toggleReport(li, p.username));
     const block = button('btn btn-link sm', 'Block', async () => {
@@ -193,9 +197,13 @@ function paintFound(h) {
     const acts = el('span', 'du-acts');
     if (h.max && !h.full) {
       acts.append(button('btn btn-ghost sm', 'Invite to duo', async (e) => {
-        e.currentTarget.disabled = true;
+        const b = e.currentTarget;
+        b.disabled = true;
         const r = await call('invite', f.username);
-        if (r) { $('du-invite-said').textContent = r.line || ''; if (r.state) paint(r.state); }
+        $('du-invite-said').textContent = (r && r.line) || W.said.failed || '';
+        // As Remove: no state to repaint from, the button is free again.
+        if (r && r.state) paint(r.state);
+        else b.disabled = false;
       }));
     } else acts.append(el('span', 'du-sub', h.max ? 'You have the most duos there can be' : 'Ask them to invite you'));
     acts.append(...guard(li, f.username, 'du-found-said'));

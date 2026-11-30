@@ -22,7 +22,7 @@ const api = window.occlara || {};
 
 // Before main's info arrives: the same numbers, so the page is never stuck.
 let info = {
-  limits: { min: 10, max: 4000, images: 3, fileBytes: 5 * 1024 * 1024, types: ['image/png', 'image/jpeg', 'image/webp'] },
+  limits: { min: 10, max: 4000, images: 3, fileBytes: 20 * 1024 * 1024, types: ['image/png', 'image/jpeg', 'image/webp'] },
   said: {},
   review: null,
 };
@@ -55,6 +55,20 @@ function paintSend() {
   const n = textLength();
   $('fb-send').disabled = sending || adding > 0 || n < info.limits.min || n > info.limits.max || info.signedIn === false;
   $('fb-send').textContent = sending ? 'Sending' : 'Send report';
+  // WHILE A REPORT IS ON ITS WAY THE FORM IS STILL (the review of 9.2.2):
+  // main read its pictures as the send began, so a Remove pressed then took
+  // the thumbnail away from a picture that was sent all the same.
+  $('fb-form').inert = sending;
+  // SHORT OF THE LEAST A REPORT TAKES, the page says so in main's sentence,
+  // quietly, and never over a refusal main said (the review of 9.2.2: Send
+  // stayed off at "it froze" and nothing said why).
+  const hint = info.said.short;
+  const said = $('fb-said');
+  if (hint && !said.classList.contains('bad')) {
+    const short = n > 0 && n < info.limits.min;
+    if (short && said.textContent !== hint) setSaid('fb-said', hint, false);
+    else if (!short && said.textContent === hint) setSaid('fb-said', '');
+  }
 }
 
 function paintKind() {
@@ -82,6 +96,8 @@ function paintPics() {
     rm.textContent = 'Remove';
     rm.setAttribute('aria-label', `Remove picture ${i + 1}`);
     rm.addEventListener('click', () => {
+      // Never while a report is sending: the picture is in it already.
+      if (sending) return;
       pics = pics.filter((x) => x.token !== p.token);
       if (typeof api.drop === 'function') Promise.resolve(api.drop(p.token)).catch(() => {});
       paintPics();
@@ -126,6 +142,9 @@ async function webpToPng(file) {
 }
 
 async function addFiles(list) {
+  // A paste or a drop lands on the document, past the inert form: while a
+  // report is sending a picture added would vanish unsent.
+  if (sending) return;
   const files = [...(list || [])].filter(Boolean);
   if (!files.length) return;
   setSaid('fb-pic-said', '');
@@ -169,8 +188,11 @@ async function send(e) {
     paintPics();
     return;
   }
-  setSaid('fb-said', saidOf(r, 'later'), true);
+  // The form live again first, so the refusal is said in it and heard, and
+  // the keyboard back on Send.
   paintSend();
+  setSaid('fb-said', saidOf(r, 'later'), true);
+  $('fb-send').focus();
 }
 
 function again() {
@@ -200,13 +222,13 @@ async function load() {
 // ── wiring ─────────────────────────────────────────────────────────────────
 $('fb-kind').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-kind]');
-  if (!b) return;
+  if (!b || sending) return;
   kind = b.dataset.kind;
   paintKind();
 });
 $('fb-review').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-review]');
-  if (!b) return;
+  if (!b || sending) return;
   withReview = b.dataset.review === 'on';
   paintReview();
 });

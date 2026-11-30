@@ -45,6 +45,7 @@
 const { CAUSES, isAvoidable, recordCause, answeredKill } = require('./death-causes');
 const { satOut } = require('./sat-out');
 const { savedOwnSide } = require('./valorant-verify');
+const { carried, oursWhole, aheadOf } = require('./uneven');
 
 const fin = (v) => typeof v === 'number' && Number.isFinite(v);
 const lower = (s) => String(s == null ? '' : s).toLowerCase();
@@ -126,7 +127,27 @@ function ordinal(n) {
 const COUNT = ['no', 'one', 'two', 'three', 'four', 'five'];
 const roundsWord = (ns) => (ns.length === 1 ? `round ${ns[0]}` : `rounds ${ns.slice(0, -1).join(', ')} and ${ns[ns.length - 1]}`);
 const timesWord = (n) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
-const isSite = (p) => /^[abc] site$/i.test(String(p || ''));
+/*
+ * A WHOLE SITE IS NO PLACE, NOR ANY OTHER AREA THE LOCATOR WIDENS TO (9.2.3,
+ * the deep hunt, as insights.js isArea): "Mid", "Attacker Side" and "Defender
+ * Side" are the map data's super regions, as wide as "A site", and "You died
+ * at Mid 4 times" was a repeat no enemy learned. "Mid Top" stays a place. The
+ * server's copy is match-memory.js isSite, held equal by test:deathchain.
+ */
+let WIDE_AREAS = null;
+function wideAreas() {
+  if (WIDE_AREAS) return WIDE_AREAS;
+  WIDE_AREAS = new Set();
+  try {
+    for (const g of Object.values(require('./valorant-data.generated.json').mapGeometry || {})) {
+      for (const c of (g && Array.isArray(g.callouts) ? g.callouts : [])) {
+        if (c && typeof c.s === 'string' && c.s && !/^[abc]$/i.test(c.s)) WIDE_AREAS.add(c.s.toLowerCase());
+      }
+    }
+  } catch { /* no data, no area known */ }
+  return WIDE_AREAS;
+}
+const isSite = (p) => { const t = String(p || '').trim(); return /^[abc] site$/i.test(t) || wideAreas().has(t.toLowerCase()); };
 const secsWord = (gap) => {
   const s = Math.round(gap * 10) / 10;
   return s <= 1 ? 'a second' : `${s} seconds`;
@@ -176,6 +197,10 @@ function rowOf(r) {
     mate: rr ? ((card ? rr.mate : r.mateNear) === 'close' ? 'close' : (card ? rr.mate : r.mateNear) === 'far' ? 'far' : null) : null,
     traded: own ? own.traded : rr && typeof rr.traded === 'boolean' ? rr.traded : null,
     alive: alive && fin(alive.mates) && fin(alive.enemies) ? { mates: alive.mates, enemies: alive.enemies } : null,
+    // Its five a side standing is proved wrong or cannot be ruled out (9.2.3,
+    // riot-rounds.js unevenRounds), and which side may be short: no kind says
+    // its numbers, and none is read off a side that may be (uneven.js).
+    uneven: false, ...carried(rr),
     firstDeath: own ? own.firstDeath : !!(rr && rr.firstDeath),
     firstKill: own ? own.firstKill : !!(rr && rr.firstKill),
     feed: rr && Array.isArray(rr.feed) ? rr.feed : null,
@@ -226,7 +251,11 @@ function escapeOf(x) {
 function found(x, rows) {
   const out = new Map();
   const look = x.look && x.look.cause;
-  const mates = x.alive ? x.alive.mates - 1 : null;
+  // The teammates alive, never where our side may have been short of five
+  // (9.2.3, uneven.js), whose five a side count is one too many after a
+  // teammate left. The last one alive is read as the counts read it: five a
+  // side never makes one where there was none.
+  const mates = x.alive && oursWhole(x) ? x.alive.mates - 1 : null;
   const lastAlive = !!(x.alive && x.alive.mates <= 1);
   const placeAt = x.place ? ` at ${x.place}` : '';
   // The look's avoidable cause, its own words.
@@ -273,7 +302,7 @@ function found(x, rows) {
       out.set('no-utility', { short: 'no ability cast that round', text: "Riot's record has no ability cast by you that round.", from: 'record' });
     }
   }
-  if (x.side === 'attacking' && x.early && !x.afterPlant && x.alive && x.alive.mates === 5 && x.traded === false && fin(x.sec)) {
+  if (x.side === 'attacking' && x.early && !x.afterPlant && x.alive && oursWhole(x) && x.alive.mates === 5 && x.traded === false && fin(x.sec)) {
     out.set('early-attack', {
       short: `dead ${x.sec} seconds in on attack with all four teammates up`,
       text: `You died ${x.sec} seconds in on attack, before any plant, with all four teammates still up.`,
@@ -281,12 +310,18 @@ function found(x, rows) {
     });
   }
   if (x.firstDeath && x.traded === false) {
-    out.set('first-death', { short: 'the first one down, not traded', text: 'You were the first one down and nobody traded it, so your team played the round a player down.', from: 'record' });
+    // What it left the team is said only of a round that stood five a side:
+    // with an enemy gone the round was level after it (9.2.3, uneven).
+    out.set('first-death', { short: 'the first one down, not traded',
+      text: `You were the first one down and nobody traded it${x.uneven ? '.' : ', so your team played the round a player down.'}`, from: 'record' });
   }
-  if (x.alive && x.alive.mates > x.alive.enemies && x.result === 'lost' && x.traded !== true) {
+  // In an uneven round only a lead that is certain (the enemy alone may be
+  // short), and never by its numbers, theirs one too many (9.2.3).
+  if (x.result === 'lost' && x.traded !== true && aheadOf(x.alive, x) === true) {
+    const up = x.uneven ? 'up in numbers' : `up ${x.alive.mates} against ${x.alive.enemies}`;
     out.set('gave-advantage', {
-      short: `your team was up ${x.alive.mates} against ${x.alive.enemies} and lost the round`,
-      text: `Your team was up ${x.alive.mates} against ${x.alive.enemies} when you died, and the round was lost.`,
+      short: `your team was ${up} and lost the round`,
+      text: `Your team was ${up} when you died, and the round was lost.`,
       from: 'record',
     });
   }

@@ -9,9 +9,10 @@
  * included. Switching starts a new thread under a one line divider, and a
  * question that names another match moves the chip by itself (main decides,
  * services/ask-coach.js). A match a Stop may have left being played is never
- * listed, and asking about it says why. The day's questions used is a line of
- * its own, never a coach bubble, and so is every game used (8.7.3), with a
- * button to the Profile page. A reply keeps its paragraphs (pre-line).
+ * listed, and asking about it says why, in its game's words (heldLine). The
+ * day's questions used is a line of its own, never a coach bubble, and so is
+ * every game used (8.7.3), with a button to the Profile page. A reply keeps
+ * its paragraphs (pre-line).
  *
  * Every string is the page's i18n keys (shared/i18n.js chat.*), and every
  * sentence of a reply is set as text, never markup.
@@ -35,11 +36,12 @@ const EN = {
   'chat.divider': 'Now about your {match}', 'chat.dividerNone': 'Now general questions, about no match',
   'chat.walk': 'Walk me through round {n}', 'chat.change': 'What should I change on {agent}?',
   'chat.losing': 'Where am I losing rounds?', 'chat.kit': "How should I use my agent's kit?",
-  'chat.save': 'When should my team save?', 'chat.sheriff': 'How do I win more duels with a Sheriff?',
+  'chat.trade': 'How do I trade my teammates better?', 'chat.sheriff': 'How do I win more duels with a Sheriff?',
   'chat.workOn': 'What should I work on first?',
   'chat.openRecorded': 'Go through my {match} match with me. What was my most costly mistake, and what should I work on first?',
   'chat.openRiot': "Go through my {map} match with me. What does Riot's record show, and where would you start?",
   'chat.held': "This match may still be going on. Ask Coach can talk about it once Riot's record has it, or in 90 minutes.",
+  'chat.heldLol': 'This game may still be going on. Ask Coach can talk about it in 90 minutes, or once a later game is recorded.',
   'chat.cap': "You've used today's questions. Ask Coach is back at {time}.",
   'chat.capTomorrow': "You've used today's questions. Ask Coach is back tomorrow.",
   'chat.locked': 'You have used all your games. Get more games in your Profile or upgrade your plan to ask me about your matches.',
@@ -64,7 +66,7 @@ const EN = {
   'chat.reportMore': 'Anything to add (optional)',
   'chat.reportSend': 'Send report',
   'chat.reportCancel': 'Cancel',
-  'chat.reportNote': 'Sends Occlara this chat, its ID, the match and what the coach was given for it. Never your Riot ID or another player\'s name.',
+  'chat.reportNote': 'Sends Occlara this chat, its ID, the match and what the coach was given for it. Never your Riot ID, and another player\'s name only if you typed it.',
   'chat.reportSent': 'Thanks. This chat is reported, and it will be read.',
   'chat.reportId': 'Report {id}',
   'chat.chatId': 'Chat {id}',
@@ -79,6 +81,13 @@ const t = (key) => {
   return v && v !== key ? v : (EN[key] || key);
 };
 const say = (key, vars) => t(key).replace(/\{(\w+)\}/g, (all, k) => (vars && vars[k] != null ? String(vars[k]) : ''));
+/*
+ * THE HELD LINE IN THE HELD REVIEW'S OWN WORDS. Main sends the held review's
+ * game with the refusal (ask-coach.js heldOf). Riot's record never links a
+ * League review, so a held League game's line never names that way out, and
+ * it is a game, not a match.
+ */
+const heldLine = (game) => t(game === 'lol' ? 'chat.heldLol' : 'chat.held');
 
 let state = { game: null, list: [], chosen: { id: null, how: null }, current: null, starters: null };
 let history = [];   // { role: 'user' | 'assistant', content }, since the last divider
@@ -326,10 +335,13 @@ function openReport(msgEl, meta, opener) {
   row.append(sendB, cancel);
   sheet.append(title, choices, more, note, row, said);
 
+  // One report at a time (9.2.3): another choice clicked while it was going
+  // freed Send, and a second press sent it twice.
+  let sending = false;
   function pick(id) {
     chosen = id;
     for (const c of buttons) c.setAttribute('aria-checked', c.dataset.what === id ? 'true' : 'false');
-    sendB.disabled = false;
+    sendB.disabled = sending;
   }
   function close() {
     sheet.remove();
@@ -348,7 +360,9 @@ function openReport(msgEl, meta, opener) {
     }
   });
   sendB.addEventListener('click', async () => {
-    if (!chosen || sendB.disabled) return;
+    if (!chosen || sending || sendB.disabled) return;
+    sending = true;
+    sheet.inert = true;
     sendB.disabled = true;
     said.textContent = '';
     const own = meta.thread || thread;
@@ -359,12 +373,15 @@ function openReport(msgEl, meta, opener) {
         reported: meta.replyId || null, conversation: own.shown.slice(), reviewId: meta.reviewId || null,
       });
     } catch { res = null; }
+    sending = false;
+    sheet.inert = false;
     if (res && res.ok) {
       sent(sheet, res);
       if (opener) { opener.disabled = true; opener.classList.add('reported'); }
     } else {
       said.textContent = (res && res.said) || t('chat.failed');
       sendB.disabled = false;
+      sendB.focus();
     }
   });
   msgEl.after(sheet);
@@ -571,10 +588,15 @@ function newThread(row, before) {
 // Each is a ghost capsule holding the question alone (8.7): the icons that
 // led them went, the words are the whole of it.
 
-/** The questions the page offers for the match on the chip, or for no match. */
+/**
+ * The questions the page offers for the match on the chip, or for no match.
+ * Never an economy question: the server answers one with its fixed scope line
+ * and no model call (chat-prompt.js outOfScope, the owner's rule of 9 Nov), so
+ * a starter about saving was refused by the coach that offered it.
+ */
 function starterTexts() {
   const s = state.starters;
-  if (!state.current || !s) return [t('chat.kit'), t('chat.save'), t('chat.sheriff')];
+  if (!state.current || !s) return [t('chat.kit'), t('chat.trade'), t('chat.sheriff')];
   if (s.lol) return [s.agent ? say('chat.change', { agent: s.agent }) : null, t('chat.workOn')].filter(Boolean);
   return [s.walk ? say('chat.walk', { n: s.walk }) : null, s.agent ? say('chat.change', { agent: s.agent }) : null, t('chat.losing')].filter(Boolean);
 }
@@ -605,29 +627,38 @@ function paintPicker() {
   picker.setValue(state.chosen.how === 'none' ? 'none' : (state.chosen.id || 'none'));
 }
 
+/*
+ * An answer main could not give (safeHandle's { ok: false } for a throw, or
+ * none) is not taken (after 9.2.2): the chip, the starters and the thread stay
+ * as they were. Taken as a list with nothing in it, the chip said "No match,
+ * general questions" over a thread about one, and the next question went with
+ * no match, which main answered about the match it still had picked.
+ * @returns whether it was taken
+ */
 function take(res) {
-  if (!res || typeof res !== 'object') return;
+  if (!res || res.ok === false || !Array.isArray(res.list)) return false;
   state = {
     game: res.game || null,
-    list: Array.isArray(res.list) ? res.list.filter(Boolean) : [],
+    list: res.list.filter(Boolean),
     chosen: res.chosen && typeof res.chosen === 'object' ? res.chosen : { id: null, how: null },
     current: res.current || null,
     starters: res.starters || null,
   };
   paintPicker();
   paintStarters();
+  return true;
 }
 
 async function loadMatches() {
-  try { take(await window.occlara.getMatches()); } catch { /* the chip stays as it was */ }
+  try { return take(await window.occlara.getMatches()); } catch { return false; /* the chip stays as it was */ }
 }
 
 /** The player moved the chip: a new thread about that match. */
 async function choose(id) {
   let res = null;
-  try { res = await window.occlara.setMatch(id === 'none' ? 'none' : id); } catch { return; }
-  take(res);
-  newThread(state.current);
+  try { res = await window.occlara.setMatch(id === 'none' ? 'none' : id); } catch { /* not moved */ }
+  if (take(res)) newThread(state.current);
+  else paintPicker();   // back on the match the thread is still about
 }
 
 // ── A question ─────────────────────────────────────────────────────────────
@@ -668,7 +699,12 @@ async function send(text) {
       // The question named another match: the chip moved with it, and the
       // thread starts again above the question, the same conversation.
       if (res.moved && res.match) {
-        await loadMatches();
+        // Main moved it whatever the list says: unread, the chip goes by the answer.
+        if (!(await loadMatches()) && res.match.id) {
+          state = { ...state, chosen: { id: res.match.id, how: 'picked' }, current: res.match, starters: null };
+          paintPicker();
+          paintStarters();
+        }
         newThread(res.match, bubble);
         history = [{ role: 'user', content: q }];
         own = history;
@@ -701,7 +737,7 @@ async function send(text) {
       const kind = res && res.kind;
       if (kind === 'chat-daily') addLine('cap', res.resetsAt ? say('chat.cap', { time: clock(res.resetsAt) }) : t('chat.capTomorrow'), at);
       else if (kind === 'chat-cap') addLocked(at);
-      else if (kind === 'held') addLine('held', t('chat.held'), at);
+      else if (kind === 'held') addLine('held', heldLine(res.game), at);
       else if (kind === 'mid-match') addLine('note', t('chat.midMatch'), at);
       else addMsg('assistant', (res && res.error) || t('chat.failed'), { error: true, ...at });
     }
@@ -728,7 +764,7 @@ async function checkSeed() {
   try { seed = await window.occlara.getSeed(); } catch { seed = null; }
   if (!seed || busy) return;
   await loadMatches();
-  if (seed.held) { addLine('held', t('chat.held')); return; }
+  if (seed.held) { addLine('held', heldLine(seed.game)); return; }
   const q = seed.round ? say('chat.walk', { n: seed.round })
     : seed.riotOnly ? say('chat.openRiot', { map: seed.map || seed.title })
       : say('chat.openRecorded', { match: seed.title || 'last' });
@@ -745,8 +781,12 @@ if (window.occlara && typeof window.occlara.onReviews === 'function') {
   });
 }
 if (window.occlara && typeof window.occlara.onGame === 'function') {
-  window.occlara.onGame(async () => {
-    try { take(await window.occlara.setMatch(null)); } catch { await loadMatches(); }
+  window.occlara.onGame(async (g) => {
+    let got = false;
+    try { got = take(await window.occlara.setMatch(null)); } catch { /* asked again below */ }
+    // Neither read: another game's match is never kept under this one's name.
+    // 'none' is what the next question goes with, so main answers about no match.
+    if (!got && !(await loadMatches())) take({ game: g && g.id, list: [], chosen: { id: null, how: 'none' }, current: null, starters: null });
     if (history.length) newThread(state.current);
   });
 }

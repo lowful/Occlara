@@ -27,7 +27,15 @@ const WAY_WORDS = {
   flat: 'Steady since the read of your stats before this one',
 };
 let lastFetchedAt = 0;
-let refreshBlockedUntil = 0;
+// Until when Refresh counts down, by queue, as main and the server keep their
+// three minutes: pressing a queue frees nothing. Pressing one set the one
+// countdown there was to 0, so a failing HenrikDev was one press away again.
+let blockedUntil = {};
+// A Refresh still on its way. Main and the server count a refresh only once it
+// has answered, so the button stays "Refreshing" until then: the 1 s tick used
+// to turn it back on within a second, and a second press went to HenrikDev
+// again, its answer (a fallback after a rate limit, say) replacing the first's.
+let refreshing = false;
 let matchMode = 'competitive';   // always opens on Competitive; Unrated = unrated + swiftplay
 
 // ── Top score badges ─────────────────────────────────────────────────────────
@@ -59,23 +67,119 @@ function annotateSessionMvps() {
   }
 }
 
-// Mode toggle: same ratings, same treatment, just not ranked.
-// Sequenced so a slow older response can never overwrite a newer mode, and
-// re-clicking always retries (the old early-return left it stuck when the
-// first fetch failed, the "have to click a couple times" glitch).
-let matchSeq = 0;
-async function loadMatches(mode) {
-  const seq = ++matchSeq;
+/*
+ * WHOSE ANSWER PAINTS (after 9.2.2). The page's reads answer in any order: a
+ * load (a cold open, a Riot ID or game switch) waits on the tracker and brings
+ * everything, a queue click reads its list and its numbers apart, a Refresh
+ * the list past main's cache and then the numbers, and a saved review's push
+ * the graded matches. So each read carries the account and game (loadSeq) and
+ * the queue it was asked for, numbered in the order asked:
+ *
+ *   - an answer for an account, game or queue no longer on screen paints
+ *     nothing of a queue's. A slow first load painted Competitive's rank and
+ *     list under the Unrated capsule, and an older account's over the newer's.
+ *     The graded matches belong to no queue, and every load's answer paints
+ *     them: a load dropped whole would leave them empty;
+ *   - an older answer gives way to a newer one of its queue that has PAINTED,
+ *     never to one only asked. A Refresh pressed during a cold open threw the
+ *     load's good list and numbers away, and where the Refresh was slow or
+ *     failed the page was left without any;
+ *   - a read that failed is no empty page: safeHandle's { ok: false } for a
+ *     throw in main, no answer, or a list main could not read. This queue's
+ *     last good answer stands; with none, its part says it could not be read,
+ *     never "No recent matches found yet" or "Connect your Riot ID".
+ */
+const UNREAD = 'unread';
+let loadSeq = 0;                              // the account and game on the page: each load is its own
+let readSeq = 0;                              // every read, numbered as it is asked
+let kept = { list: {}, numbers: {} };         // by queue, the newest answer that painted: { n, got }
+// What is on screen: the queue whose list and whose numbers (true for the
+// graded matches), UNREAD for the line in their place, null for nothing yet.
+const shown = { list: null, numbers: null, graded: null };
+
+const newRead = (mode) => ({ n: ++readSeq, load: loadSeq, mode });
+const lastOf = (part, mode) => kept[part][mode] || { n: 0, got: null };
+/** Whether a read may still paint its part: its account, game and queue on screen, and no newer read painted there. */
+const owns = (part, read) => read.load === loadSeq && read.mode === matchMode && read.n > lastOf(part, read.mode).n;
+/** A dashboard main read. A failed one carries no graded matches. */
+const wasRead = (d) => !!d && d.ok !== false && Array.isArray(d.sessions);
+/**
+ * And its numbers: HenrikDev failing throws nothing, so main's dashboard comes
+ * whole, with no profile in it and `profileError` to say it could not be read.
+ */
+const hasNumbers = (d) => wasRead(d) && d.profileError !== true;
+/** A list main read, an empty one included. One it could not read comes with its error, and no rows unless main had some. */
+const hasList = (res) => !!res && Array.isArray(res.matches) && (res.matches.length > 0 || !res.error || res.error === 'no-riot-id');
+
+/**
+ * One list read's answer. A failed one leaves what this queue has on screen,
+ * or puts its last good list back, or says it could not be read; a Refresh's
+ * (`quiet`) says nothing, since it was pressed over what is there and a load
+ * or a queue's own read may still land. Rows main already had, from a read
+ * that failed or a Refresh it blocked, are a failed read's where this queue
+ * had a list as new, and never count as a newer read: any other paints over
+ * them.
+ */
+function landList(read, res, quiet) {
+  if (!owns('list', read)) return;
+  const was = lastOf('list', read.mode);
+  const had = !!res && (!!res.refreshBlockedFor || (!!res.error && res.error !== 'no-riot-id'));
+  if (!hasList(res) || (had && was.got && !(res.fetchedAt > was.got.fetchedAt))) {
+    if (quiet || shown.list === read.mode) return;
+    shown.list = was.got ? read.mode : UNREAD;
+    renderMatches(was.got);
+    return;
+  }
+  kept.list[read.mode] = { n: had ? was.n : read.n, got: res };
+  shown.list = read.mode;
+  renderMatches(res);
+}
+
+/** One dashboard read's rank, numbers, agents and acts, by the same rules. */
+function landNumbers(read, d, quiet) {
+  if (!owns('numbers', read) || (d && d.statsSupported === false)) return;
+  if (hasNumbers(d)) {
+    kept.numbers[read.mode] = { n: read.n, got: d };
+    paintNumbers(d, owns('list', read));
+    return;
+  }
+  if (quiet || shown.numbers === read.mode) return;
+  const was = lastOf('numbers', read.mode).got;
+  if (was) paintNumbers(was, false);
+  else if (shown.numbers !== UNREAD) numbersUnread();   // already said: its Try again may hold the keyboard
+}
+
+/**
+ * And its graded matches, which belong to no queue: main reads the library as
+ * it answers, so the answer that lands last is the newest one.
+ * @returns whether they were read and painted
+ */
+function landGraded(read, d) {
+  if (read.load !== loadSeq || (d && d.statsSupported === false)) return false;
+  if (!wasRead(d) && shown.graded === true) return false;
+  shown.graded = wasRead(d) ? true : UNREAD;
+  renderSessions(wasRead(d) ? d : null);
+  return shown.graded === true;
+}
+
+/** The list let go, for a queue or an account newly asked for. */
+function clearList() {
+  shown.list = null;
+  agentFeed.matches = [];
   matchListEl.innerHTML = '';
   matchEmptyEl.hidden = false;
   matchEmptyEl.textContent = 'Loading matches...';
-  try {
-    const res = await window.occlara.matchesFor(mode);
-    if (seq !== matchSeq || mode !== matchMode) return;   // superseded by a newer click
-    renderMatches(res);
-  } catch {
-    if (seq === matchSeq) matchEmptyEl.textContent = 'Could not load matches. Click the mode again to retry.';
-  }
+}
+
+// Mode toggle: same ratings, same treatment, just not ranked. Re-clicking a
+// mode always retries (the old early return left it stuck when the first
+// fetch failed, the "have to click a couple times" glitch).
+async function loadMatches(mode) {
+  const read = newRead(mode);
+  clearList();
+  let res = null;
+  try { res = await window.occlara.matchesFor(mode); } catch { /* main never answered */ }
+  landList(read, res);
 }
 
 const modeSeg = document.getElementById('modeseg');
@@ -87,7 +191,7 @@ modeSeg.addEventListener('click', (e) => {
   if (!btn) return;
   matchMode = btn.dataset.mode;   // re-clicking the same mode retries on purpose
   for (const b of modeSeg.querySelectorAll('button')) b.classList.toggle('active', b === btn);
-  refreshBlockedUntil = 0;
+  tickRefresh();   // this queue's own countdown
   loadMatches(matchMode);
   refreshDashboardForMode(matchMode);   // overview + agents follow the queue too
 });
@@ -275,7 +379,7 @@ function toggleRankNotes(rankValue) {
   const body  = document.createElement('p');
   if (!tier) {
     title.textContent = 'Rank insights';
-    body.textContent = 'Connect your Riot ID in Settings and play ranked to see what typically holds players back at your rank.';
+    body.textContent = (riotOn ? 'Play ranked' : 'Connect your Riot ID in Settings and play ranked') + ' to see what typically holds players back at your rank.';
     rankNotesEl.append(title, body);
   } else {
     const n = RANK_NOTES[tier];
@@ -307,6 +411,7 @@ function toggleRankNotes(rankValue) {
  * account's rank, and the overview is scrolled to, for a page kept between
  * visits further down.
  */
+let riotOn = false;          // the dashboard painted last was a connected Riot ID's
 let shownRank;               // the rank the tile shows, undefined until it is painted
 let journeyWanted = false;   // asked for before the tile was there to open it under
 function showJourney() {
@@ -442,6 +547,7 @@ function nothingToShow(d) {
 }
 
 function renderCards(d) {
+  riotOn = d.riotConnected === true;
   cardsEl.innerHTML = '';
   const rankCard = card('Rank', d.rank?.value, d.rank?.direction, true);
   // Empty until the rank history answers, never the trend's dash.
@@ -494,14 +600,20 @@ function renderCards(d) {
   // read as a broken page. The rank row alone stays, its value one line
   // saying what is missing and one ghost button to Settings; its notes still
   // open under it (the journey Home asks for), and the five columns are
-  // painted once there is a number to show.
+  // painted once there is a number to show. Asked to connect only when there
+  // is no Riot ID: the server's "no rank or match data yet" is also what a
+  // rate limit past its first call reads as, so a connected player's line is
+  // true either way.
   if (nothingToShow(d)) {
+    const missing = riotOn && d.riotMissing === true;
     const p = document.createElement('p');
     p.id = 'cards-none';
-    p.textContent = 'Connect your Riot ID in Settings to see your rank and numbers here.';
+    p.textContent = missing ? 'Your Riot ID could not be found. Check it in Settings to see your rank and numbers here.'
+      : riotOn ? 'Your rank and numbers are not here. Riot\'s record could not be read, or has none for this queue yet.'
+        : 'Connect your Riot ID in Settings to see your rank and numbers here.';
     const row = rankCard.querySelector('.val-row');
     row.replaceChildren(p);
-    if (typeof window.occlara.go === 'function') {
+    if ((!riotOn || missing) && typeof window.occlara.go === 'function') {
       const go = document.createElement('button');
       go.type = 'button';
       go.id = 'cards-settings';
@@ -631,9 +743,14 @@ function matchRow(m) {
   const kda = document.createElement('span');
   kda.className = 'kda';
   kda.textContent = `${m.kills}/${m.deaths}/${m.assists}`;
+  // Three results, as the row's own class above: the server sends 'Draw' for a
+  // tied score (the overtime draw vote), which read "Loss 14-14" in red. A
+  // draw has no tone, and a result none of the three is the score alone.
   const res = document.createElement('span');
-  res.className = `res ${m.result === 'Victory' ? 'win' : 'loss'}`;
-  res.textContent = m.result === 'Victory' ? `Win ${m.score}` : `Loss ${m.score}`;
+  const out = m.result === 'Victory' ? 'win' : m.result === 'Defeat' ? 'loss' : '';
+  const word = out === 'win' ? 'Win' : out === 'loss' ? 'Loss' : m.result === 'Draw' ? 'Draw' : '';
+  res.className = 'res' + (out ? ` ${out}` : '');
+  res.textContent = [word, m.score].filter(Boolean).join(' ');
   // THE TRACKER SCORE, never "Match rating" (9.1, one name for each number):
   // Occlara's match rating is how much the player moved their team's chance
   // to win (display.js NAMES.rating), on the same 100 scale, so the same match
@@ -720,11 +837,11 @@ function timeAgo(ts) {
   return m < 1 ? 'just now' : m === 1 ? '1 minute ago' : m < 60 ? `${m} minutes ago` : `${Math.round(m / 60)}h ago`;
 }
 
+/** The list, and Maps and Top agents counted from it. Null is a list that could not be read (landList). */
 function renderMatches(res) {
   matchListEl.innerHTML = '';
   const matches = (res && res.matches) || [];
-  lastFetchedAt = (res && res.fetchedAt) || lastFetchedAt;
-  if (res && res.refreshBlockedFor) refreshBlockedUntil = Date.now() + res.refreshBlockedFor;
+  lastFetchedAt = res ? res.fetchedAt || lastFetchedAt : 0;   // a list that could not be read was never updated
   updatedEl.textContent = lastFetchedAt ? `Last updated ${timeAgo(lastFetchedAt)}` : '';
 
   renderMaps(matches);
@@ -734,9 +851,9 @@ function renderMatches(res) {
   if (!matches.length) {
     matchEmptyEl.hidden = false;
     const noRiot = !!(res && res.error === 'no-riot-id');
-    matchEmptyEl.textContent = noRiot
-      ? 'Connect your Riot ID in Settings to see your recent matches here.'
-      : 'No recent matches found yet. Matches appear a few minutes after they end.';
+    matchEmptyEl.textContent = !res ? 'Could not load matches. Click the mode again to retry.'
+      : noRiot ? 'Connect your Riot ID in Settings to see your recent matches here.'
+        : 'No recent matches found yet. Matches appear a few minutes after they end.';
     // The queue switch and Refresh wait for a Riot ID too (8.7): with none,
     // nothing they do can answer.
     matchTools(!noRiot);
@@ -765,16 +882,39 @@ function matchTools(on) {
   updatedEl.hidden = !on;
 }
 
-// Manual refresh, rate limited to once per 3 minutes (mirrored on the server).
+// Manual refresh, rate limited to once per 3 minutes (mirrored on the server),
+// and one at a time: a press while one is out asks main nothing.
+//
+// EVERY ANSWER STARTS THE COUNTDOWN, a failed one included. Main answers its
+// own network or upstream error with the rows it had (getMatches), and
+// safeHandle a throw as { ok: false, error }. Main starts its three minutes
+// only on an answer that carries a list, a partial one and the server's stale
+// rows after an upstream error included, and the server only when it builds a
+// list, a partial one included; an error with no list counts nowhere. So the
+// countdown is what keeps a Refresh a second off a failing HenrikDev. It is
+// the queue's and the account's the Refresh was pressed for (blockedUntil):
+// the other queue's Refresh is free, and pressing a queue frees none. A queue
+// pressed is no Refresh: it asks the server only past main's two minute cache
+// of a list it has, and while its list fails every press does, short of the
+// server's own limit on Riot lookups (accounts.md, "Rate limits": 120 in ten
+// minutes an account, 40 a free one). Only a call that rejects, main never
+// answering, frees the button at once.
+//
+// Its answer is numbered as it lands, not as it was pressed: nothing asked
+// meanwhile, from main's cache, is newer than a list read past it. And it
+// paints as every list does (landList): one that failed keeps what is there.
 refreshBtn.addEventListener('click', async () => {
+  if (refreshing) return;
+  refreshing = true;
   refreshBtn.disabled = true;
   refreshBtn.textContent = 'Refreshing';
+  const read = newRead(matchMode);
   try {
-    const seq = ++matchSeq;
-    const res = await window.occlara.refreshMatches(matchMode);
-    if (!(res && res.refreshBlockedFor)) refreshBlockedUntil = Date.now() + 3 * 60 * 1000;
-    if (seq === matchSeq && (!res.mode || res.mode === matchMode)) renderMatches(res);
-  } catch {}
+    const res = await window.occlara.refreshMatches(read.mode);
+    if (read.load === loadSeq) blockedUntil[read.mode] = Date.now() + ((res && res.refreshBlockedFor) || 3 * 60 * 1000);
+    read.n = ++readSeq;
+    if (!(res && res.mode && res.mode !== read.mode)) landList(read, res, true);
+  } catch {} finally { refreshing = false; }
   // RR moved? The rank history is read again FORCED, because main keeps it
   // five minutes: a Refresh just after Riot published a game showed the game
   // before it on the tile as "RR from your last rated game", beside a match
@@ -788,8 +928,12 @@ refreshBtn.addEventListener('click', async () => {
 });
 
 function tickRefresh() {
-  const left = refreshBlockedUntil - Date.now();
-  if (left > 0) {
+  const left = (blockedUntil[matchMode] || 0) - Date.now();
+  if (refreshing) {
+    // Held until the refresh answers; the countdown starts from its answer.
+    refreshBtn.disabled = true;
+    refreshBtn.textContent = 'Refreshing';
+  } else if (left > 0) {
     refreshBtn.disabled = true;
     refreshBtn.textContent = `Refresh in ${Math.ceil(left / 1000)}s`;
   } else {
@@ -925,13 +1069,16 @@ function rrPoints(force) {
   return rrPointsCache;
 }
 
+const GRADED_NONE = sessionEmptyEl.textContent;   // the page's own words for a library with none
+
 // The grade each row on screen is showing, by review id, so a repaint can tell
 // a new or changed grade (counts up, slides in) from one already there.
 const shownGrades = new Map();
 
 /**
  * Every graded review in the library, newest first; the empty state only
- * appears with none at all. A review is saved the moment its match ends, so
+ * appears with none at all, and null is a read that failed, which says so
+ * (landGraded). A review is saved the moment its match ends, so
  * there is no "grading" placeholder any more: the row is the review, and it
  * repaints when Riot's record improves it (onReviews below).
  */
@@ -941,10 +1088,11 @@ function renderSessions(d) {
   const open = new Set([...sessionListEl.querySelectorAll('.row.session.open')].map((r) => r.dataset.id));
   sessionListEl.innerHTML = '';
   sessionMvpSlots.length = 0;   // rows are being rebuilt, drop stale slots
-  const sessions = d.sessions || [];
+  const sessions = (d && d.sessions) || [];
   const before = new Map(shownGrades);
   shownGrades.clear();
   if (!sessions.length) {
+    sessionEmptyEl.textContent = d ? GRADED_NONE : 'Your graded matches could not be read.';
     sessionEmptyEl.hidden = false;
     return;
   }
@@ -963,28 +1111,13 @@ function renderSessions(d) {
 const agentTilesEl = document.getElementById('agent-tiles');
 const agentEmptyEl = document.getElementById('agent-empty');
 
-// Agent portraits from the official Valorant asset API, cached for 7 days.
-// Offline or blocked, tiles fall back to a lettered badge and stay clean.
-let agentIconMap = null;
-async function loadAgentIcons() {
-  if (agentIconMap) return agentIconMap;
-  try {
-    const cached = JSON.parse(localStorage.getItem('agentIcons2') || 'null');
-    if (cached && cached.map && Date.now() - cached.at < 7 * 24 * 3600000) return (agentIconMap = cached.map);
-  } catch {}
-  try {
-    const r = await fetch('https://valorant-api.com/v1/agents?isPlayableCharacter=true');
-    const j = await r.json();
-    const map = {};
-    for (const a of (j && j.data) || []) {
-      map[String(a.displayName).toLowerCase()] = { icon: a.displayIcon, portrait: a.fullPortrait };
-    }
-    localStorage.setItem('agentIcons2', JSON.stringify({ at: Date.now(), map }));
-    return (agentIconMap = map);
-  } catch {
-    return (agentIconMap = {});
-  }
-}
+// Each agent's icon ships with the app (assets/valorant/agents, npm run
+// sync:agenticons), as on every other page, so the tiles draw at once and
+// offline. Until after 9.2.2 they waited on valorant-api.com's whole agents
+// list, the one third party call of any page, and were all letters without it.
+// A name the game data does not know, or a file that fails to load, is a
+// lettered badge.
+const agentArt = (name) => (typeof window.occlara.agentArt === 'function' ? window.occlara.agentArt(name) : null);
 
 function agentLetterBadge(name) {
   const s = document.createElement('span');
@@ -996,7 +1129,6 @@ function agentLetterBadge(name) {
 // What Top agents is drawn from, kept so the match list landing after the
 // dashboard (or the other way round) draws it again from the newest of both.
 const agentFeed = { top: [], matches: [], sessions: [], riot: true };
-let agentSeq = 0;
 
 /**
  * Top agents, never saying "play a few matches" over matches that are there.
@@ -1005,6 +1137,8 @@ let agentSeq = 0;
  * what the page does show: graded matches named, a Riot ID asked for.
  */
 function agentsEmptyLine() {
+  // The numbers, or the list they would be counted from, could not be read.
+  if (shown.numbers === UNREAD || shown.list === UNREAD) return 'Your agent numbers could not be read.';
   const graded = (agentFeed.sessions || []).some((s) => s && typeof s.title === 'string' && s.title.trim());
   if (!agentFeed.riot) return 'Connect your Riot ID in Settings to see your agent numbers here.';
   if (graded) return 'Your agent numbers come from Riot\'s record, which has none for this queue yet.';
@@ -1014,7 +1148,7 @@ function agentsEmptyLine() {
 function renderAgents(d) {
   if (d && typeof d === 'object') {
     if ('topAgents' in d) agentFeed.top = Array.isArray(d.topAgents) ? d.topAgents : [];
-    if (d.matches && Array.isArray(d.matches.matches)) agentFeed.matches = d.matches.matches;
+    if (hasList(d.matches)) agentFeed.matches = d.matches.matches;   // never a list that could not be read, over one that was
     if (Array.isArray(d.sessions)) agentFeed.sessions = d.sessions;
     if (typeof d.riotConnected === 'boolean') agentFeed.riot = d.riotConnected;
   }
@@ -1023,19 +1157,15 @@ function renderAgents(d) {
   return drawAgents(list);
 }
 
-async function drawAgents(list) {
-  const seq = ++agentSeq;
+function drawAgents(list) {
   agentTilesEl.innerHTML = '';
   agentEmptyEl.textContent = agentsEmptyLine();
   agentEmptyEl.hidden = list.length > 0;
   if (!list.length) return;
-  const icons = await loadAgentIcons();
-  if (seq !== agentSeq) return;   // drawn again while the icons loaded
   list.forEach((a, i) => {
     const tile = document.createElement('div');
     tile.className = 'agent-tile';
-    const entry = icons[String(a.name || '').toLowerCase()];
-    const url = entry && entry.icon;
+    const url = agentArt(a.name);
     let icon;
     if (url) {
       icon = document.createElement('img');
@@ -1261,24 +1391,79 @@ function renderActs(d) {
   if (M) M.stagger(table, 'rows');
 }
 
+/** A dashboard's rank, numbers, agents and acts, for the queue on screen; its match list too only where it is still its own (withList). */
+function paintNumbers(d, withList) {
+  const a = document.activeElement;
+  const onRetry = !!a && a.id === 'cards-retry';   // a push's read, landing under the keyboard
+  shown.numbers = matchMode;
+  renderCards(d);
+  renderNumbers(d);
+  renderAgents(withList ? d : { ...d, matches: null });
+  renderActs(d);
+  if (onRetry) focusNumbers();
+}
+
+/** The keyboard on what took Try again's place, not the body under a button that went away. */
+function focusNumbers() {
+  const to = cardsEl.querySelector('.card.clickable, #cards-retry');
+  if (to) to.focus();
+}
+
+/*
+ * THE NUMBERS COULD NOT BE READ, and nothing of this queue is there to keep:
+ * one line in the rank's place and Try again. renderCards would say "Connect
+ * your Riot ID" of an answer with no rank in it, to a player who has one. What
+ * the queue or the account before left goes too: its numbers, its acts, its
+ * agents and the rank's notes.
+ */
+function numbersUnread() {
+  shown.numbers = UNREAD;
+  shownRank = undefined;   // no tile for the journey to open under
+  closeRankNotes(true);
+  const box = document.createElement('div');
+  box.className = 'card unread';
+  const p = document.createElement('p');
+  p.id = 'cards-none';
+  p.textContent = 'Your rank and numbers could not be read. Try again in a moment.';
+  const again = document.createElement('button');
+  again.type = 'button';
+  again.id = 'cards-retry';
+  again.className = 'btn btn-ghost sm';
+  again.textContent = 'Try again';
+  again.addEventListener('click', tryAgain);
+  box.append(p, again);
+  cardsEl.replaceChildren(box);
+  renderNumbers(null);
+  renderActs(null);
+  agentFeed.top = [];
+  renderAgents();
+}
+
+/** Try again: the page read again for the queue on screen, and the keyboard on what it brought. */
+async function tryAgain() {
+  showCardSkeleton();
+  await readPage();
+  const a = document.activeElement;
+  if (a && a !== document.body && document.documentElement.contains(a)) return;   // gone elsewhere meanwhile
+  focusNumbers();
+}
+
 // The whole dashboard follows the mode toggle: overview numbers, agent tiles,
-// and the match list all re-pull for the selected queue.
-let dashSeq = 0;
+// and the match list all re-pull for the selected queue. The graded matches
+// too, where no load has painted them.
 async function refreshDashboardForMode(mode, force) {
-  const seq = ++dashSeq;
-  try {
-    const d = await window.occlara.getDashboard(mode, !!force);
-    if (!d || seq !== dashSeq || mode !== matchMode) return;   // superseded
-    renderCards(d);
-    renderNumbers(d);
-    renderAgents(d);
-    renderActs(d);
-  } catch {}
+  const read = newRead(mode);
+  if (!force && shown.numbers === UNREAD) showCardSkeleton();   // asked again, it reads as loading
+  let d = null;
+  try { d = await window.occlara.getDashboard(mode, !!force); } catch { /* main never answered */ }
+  landNumbers(read, d, force);
+  if (shown.graded !== true && wasRead(d)) landGraded(read, d);
 }
 
 // A skeleton for the overview cards so a cold open (which waits on a live
 // tracker fetch) reads as loading rather than frozen. Cleared by renderCards.
 function showCardSkeleton() {
+  shown.numbers = null;
   cardsEl.innerHTML = '';
   for (let i = 0; i < 6; i++) {
     const s = document.createElement('div');
@@ -1312,38 +1497,50 @@ function showDashboard(on) {
   if (ns) ns.hidden = on;
 }
 
-async function load() {
-  showCardSkeleton();
-  matchEmptyEl.hidden = false;
-  matchEmptyEl.textContent = 'Loading matches...';
+/**
+ * The whole page read for the queue on screen, each part landing by its own
+ * rules: a load's, Try again's, and a push's over numbers that could not be
+ * read.
+ */
+async function readPage() {
+  const read = newRead(matchMode);
+  let d = null;
   try {
-    const d = await window.occlara.getDashboard(matchMode);
-    if (!d) return;
-
-    // A game with no stats source says so and stops. It must never fall through
-    // to the render calls below, which would paint the Valorant tracker's last
-    // response under whatever game is now selected.
-    if (d.statsSupported === false) {
-      const label = d.gameLabel || 'This game';
-      document.getElementById('nostats-title').textContent = label + ' stats';
-      document.getElementById('nostats-body').textContent =
-        'Occlara has no stats source for ' + label + ' yet, so there is nothing here to show. '
-        + 'Rank and match history need a connection this app does not have yet. '
-        + 'Switch to Valorant in Settings for the full dashboard.';
-      showDashboard(false);
-      return;
-    }
-    showDashboard(true);
-
-    renderCards(d);
-    renderNumbers(d);
-    renderMatches(d.matches);
-    renderAgents(d);
-    renderActs(d);
-    renderSessions(d);
+    d = await window.occlara.getDashboard(read.mode);
   } catch (e) {
     console.error('[stats] load failed', e);
   }
+  if (read.load !== loadSeq) return;   // a newer load owns the page
+
+  // A game with no stats source says so and stops. It must never fall through
+  // to the render calls below, which would paint the Valorant tracker's last
+  // response under whatever game is now selected.
+  if (d && d.statsSupported === false) {
+    const label = d.gameLabel || 'This game';
+    document.getElementById('nostats-title').textContent = label + ' stats';
+    document.getElementById('nostats-body').textContent =
+      'Occlara has no stats source for ' + label + ' yet, so there is nothing here to show. '
+      + 'Rank and match history need a connection this app does not have yet. '
+      + 'Switch to Valorant in Settings for the full dashboard.';
+    showDashboard(false);
+    return;
+  }
+  showDashboard(true);
+  landNumbers(read, d);
+  landList(read, d && d.matches);
+  landGraded(read, d);
+}
+
+/** An account and game newly on the page: a cold open, a Riot ID or a game switch. Nothing read before it paints again. */
+function load() {
+  loadSeq++;
+  kept = { list: {}, numbers: {} };
+  blockedUntil = {};   // another account's, as main keeps its three minutes
+  tickRefresh();
+  shown.graded = null;
+  showCardSkeleton();
+  clearList();
+  return readPage();
 }
 
 /*
@@ -1357,28 +1554,37 @@ async function load() {
  * Only that list is repainted. The tracker sections did not change, and a
  * skeleton over them on every save reads as the dashboard reloading for
  * nothing. A Valorant review is saved again every time Riot's record improves
- * it, so a burst of pushes is folded into one fetch, and the sequence number
- * drops an older answer that lands after a newer one.
+ * it, so a burst of pushes is folded into one fetch; two fetches both paint,
+ * the one that lands last the newest (landGraded).
+ *
+ * TOP AGENTS IS THE QUEUE'S. The read asks for the queue on screen, and a
+ * queue clicked (or a Refresh pressed) while it is out has a read of its own:
+ * painted whole, this one drew Competitive's agents under the Unrated capsule.
+ * So its tiles are drawn only with that queue's numbers on screen and no newer
+ * read of it painted (owns), and otherwise only its graded matches reach the
+ * agents' empty line, which names them.
  */
 let reviewsTimer = null;
-let reviewsSeq = 0;
 async function refreshSessions() {
-  const seq = ++reviewsSeq;
+  const read = newRead(matchMode);
   try {
-    const d = await window.occlara.getDashboard(matchMode);
+    const d = await window.occlara.getDashboard(read.mode);
     // A dashboard that failed comes back as { ok: false, error } from
     // safeHandle, with no sessions in it. renderSessions reads a missing list as
     // an empty library, so painting it would wipe the graded matches already on
     // screen and show "no graded matches" over a hiccup. Keep what is there.
-    if (!d || seq !== reviewsSeq || d.statsSupported === false || !Array.isArray(d.sessions)) return;
-    renderSessions(d);
-    renderAgents(d);   // its empty line names graded matches
+    if (!wasRead(d) || !landGraded(read, d)) return;
+    // Its empty line names graded matches.
+    if (hasNumbers(d) && shown.numbers === read.mode && owns('numbers', read)) renderAgents(owns('list', read) ? d : { ...d, matches: null });
+    else renderAgents({ sessions: d.sessions });
   } catch {}
 }
 if (window.occlara.onReviews) {
   window.occlara.onReviews(() => {
     clearTimeout(reviewsTimer);
-    reviewsTimer = setTimeout(refreshSessions, 400);
+    // Over numbers that could not be read, the push reads the whole page: a
+    // page left unread brings itself back with the next review.
+    reviewsTimer = setTimeout(() => { if (shown.numbers === UNREAD) readPage(); else refreshSessions(); }, 400);
   });
 }
 
@@ -1393,11 +1599,22 @@ document.getElementById('close').addEventListener('click', () => {
 // tracker caches are already cleared in main, so wipe the local match/RR
 // caches, snap back to Competitive, and reload every panel from the new
 // account. Guarded so the frequent state pushes during coaching are no-ops.
+//
+// The ID it opens for is asked of main, as Home does (seedRiot). It was taken
+// from the first push heard, and a page made on its first visit is pushed
+// nothing until something changes: that push IS the switch, so the old
+// account's load painted under the new one, and "Connect your Riot ID" stood
+// over the ID just connected. A push heard before main answers loads the page
+// once more, whatever it says, which costs a read and never shows the wrong
+// account.
 let lastSeenRiot = null;
+async function seedRiot() {
+  let s = null;
+  try { s = await window.occlara.getState(); } catch { /* the first push heard loads the page instead */ }
+  if (lastSeenRiot === null && s && typeof s.riotId === 'string') lastSeenRiot = s.riotId;
+}
 window.occlara.onState((s) => {
-  if (!s || typeof s.riotId !== 'string') return;
-  if (lastSeenRiot === null) { lastSeenRiot = s.riotId; return; }
-  if (s.riotId === lastSeenRiot) return;
+  if (!s || typeof s.riotId !== 'string' || s.riotId === lastSeenRiot) return;
   lastSeenRiot = s.riotId;
   knownMatches.clear();
   rrPointsCache = null;
@@ -1431,5 +1648,6 @@ if (typeof window.occlara.onPage === 'function') {
   window.occlara.onPage((m) => { if (m && (m.phase === 'arm' || m.phase === 'enter')) askOpenedFor(); });
 }
 askOpenedFor();
+seedRiot();   // asked before the load, so the load is for this ID or a later one
 load();
 console.log('[stats] ready');

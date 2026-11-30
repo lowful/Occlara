@@ -239,6 +239,9 @@ section h3 { font-size: 15px; font-weight: 600; color: var(--text); margin-botto
    one line and its button, no columns under it. */
 .val-row:has(> #cards-none) { flex-direction: column; align-items: flex-start; gap: var(--space-2); }
 #cards-none { margin: 0; font-size: 14px; line-height: 1.5; color: var(--text-dim); }
+/* The rank and numbers could not be read (after 9.2.2, stats.js numbersUnread):
+   the one line across the card, and Try again under it at its own width. */
+.card.unread { grid-column: 1 / -1; align-items: flex-start; padding: 0; border-left: 0; }
 #nostats p.empty { color: var(--text-dim); line-height: 1.5; max-width: 60ch; }
 
 /* Loading skeleton for the overview: a soft shimmer while the live tracker

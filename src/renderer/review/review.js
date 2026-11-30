@@ -27,7 +27,7 @@ function stat(label, value, note) {
   return box;
 }
 
-function paintScores(s) {
+function paintScores(s, durationSec) {
   const host = $('r-scores');
   host.replaceChildren();
   const kda = [s.kills, s.deaths, s.assists].every((v) => v !== null && v !== undefined)
@@ -36,8 +36,11 @@ function paintScores(s) {
   host.append(stat('CS', s.cs));
   // Only shown when the recorder actually caught the ten minute mark. A game
   // that ended before 10:00, or a recorder started late, has no value here and
-  // must not show a zero.
-  host.append(stat('CS at 10:00', s.csAt10, s.csAt10 === null ? 'not reached' : ''));
+  // must not show a zero. Which of the two it was is said (9.2.3): a game that
+  // ran past 10:00 with none was not measured there (started late, or away
+  // across the mark: lol-recorder.js MARK_SLACK_SEC), never "not reached".
+  const past10 = typeof durationSec === 'number' && durationSec >= 600;
+  host.append(stat('CS at 10:00', s.csAt10, s.csAt10 === null ? (past10 ? 'not measured' : 'not reached') : ''));
   host.append(stat('Ward score', s.ward));
 }
 
@@ -53,9 +56,14 @@ function paintObjectives(o) {
     const row = el('div', 'obj-row');
     row.append(el('span', 'obj-name', name));
     const score = el('span', 'obj-score');
-    const a = el('b', forUs >= against ? 'good' : '', String(forUs));
-    const b = el('b', against > forUs ? 'bad' : '', String(against));
-    score.append(a, el('span', 'obj-sep', ' to '), b);
+    // Null is not measured (lol-review.js objectives, 9.2.3): "--", as every
+    // number here without one is, never "0 to 0" or "null to null".
+    if ([forUs, against].some((v) => v === null || v === undefined)) score.append(el('b', '', '--'));
+    else {
+      const a = el('b', forUs >= against ? 'good' : '', String(forUs));
+      const b = el('b', against > forUs ? 'bad' : '', String(against));
+      score.append(a, el('span', 'obj-sep', ' to '), b);
+    }
     row.append(score);
     host.append(row);
   }
@@ -65,7 +73,10 @@ function paintObjectives(o) {
  * YOUR DEATHS, a League game's (8.3): each by the game's clock, the clip of it
  * from the recording on this PC where the game was recorded, and the one fact
  * the record gives about it (lol-review.js deathList). Hidden when the player
- * did not die, or the review was saved before there was a list.
+ * did not die, when the game's list of kills cannot say which deaths were
+ * theirs (9.2.3: a game name they share, names it could not match; the line
+ * over it says why), or when the review was saved before there was a list. A
+ * death beside one that may have been an ally's has no fact.
  *
  * Drawn as a Valorant review draws its rounds (8.3.1): one list, a death with
  * its clip a row with the clip beside its fact, and one with nothing but its
@@ -133,13 +144,18 @@ function paintSkills(r) {
   host.replaceChildren();
   const note = $('r-skills-note');
 
+  // A game is compared with the games of its own mode (9.2.3, lol-grader.js
+  // historyOf), so a mode other than the Rift says which: "your last 4 ARAM
+  // games". A review saved before has no gamesMode, its count every mode's.
+  const id = typeof r.gamesMode === 'string' ? r.gamesMode.trim().toUpperCase() : '';
+  const other = id && id !== 'CLASSIC' ? lolModeName(id) : '';
   if (!r.scored.length) {
     note.textContent = r.gamesRecorded < 3
-      ? `This is game ${r.gamesRecorded + 1}. After three the coach can compare you against your own average, and this fills in.`
+      ? `This is game ${r.gamesRecorded + 1}${other ? ` of ${other}` : ''}. After three the coach can compare you against your own average, and this fills in.`
       : 'Nothing in this game carried the data to compare.';
     return;
   }
-  note.textContent = `Compared against your last ${r.gamesRecorded} games.`;
+  note.textContent = `Compared against your last ${r.gamesRecorded} ${other ? `${other} ` : ''}games.`;
 
   for (const s of r.scored) {
     const row = el('div', 'skill-row ' + s.verdict);
@@ -724,6 +740,15 @@ function paintVerdictStat(host, v) {
   host.append(el('span', 'vd-stat-value', s.value), el('span', 'vd-stat-label', s.label));
 }
 
+/**
+ * A League mode by its name (shared/display.js lolMode, 9.2.3): "Summoner's
+ * Rift", never the API's 'CLASSIC' the review keeps.
+ */
+function lolModeName(mode) {
+  const D = window.OcclaraDisplay;
+  return D && typeof D.lolMode === 'function' ? D.lolMode(mode) : (typeof mode === 'string' ? mode : '');
+}
+
 /** League's Verdict, as the Valorant one: the icon and the role, the grade and the standout. */
 function paintLolVerdict(v, game) {
   const host = $('r-verdict');
@@ -735,12 +760,12 @@ function paintLolVerdict(v, game) {
   const icon = el('span', 'vd-icon');
   paintVerdictIcon(icon, v);
   who.append(icon);
-  // ONE LINE, THE CHAMPION FIRST (9.1): "Ahri · Mid · Ranked Solo · 30:00",
-  // the line over it gone while this shows. League keeps no result, so
-  // nothing stands at the right, where the champion ran on from the queue
-  // ("Mid · Ranked Solo Ahri · 30:00").
+  // ONE LINE, THE CHAMPION FIRST (9.1): "Ahri · Mid · Summoner's Rift ·
+  // 30:00", the line over it gone while this shows. League keeps no result,
+  // so nothing stands at the right, where the champion ran on from the queue
+  // ("Mid · Summoner's Rift Ahri · 30:00").
   const g = game || {};
-  const line = [g.champion, g.role, g.mode, g.duration].filter((x) => typeof x === 'string' && x.trim());
+  const line = [g.champion, g.role, lolModeName(g.mode), g.duration].filter((x) => typeof x === 'string' && x.trim());
   const meta = line.length ? line.join(' · ') : [v.sub, v.right].filter(Boolean).join(' · ');
   if (meta) who.append(el('div', 'v-meta', meta));
   top.append(who);
@@ -2104,7 +2129,9 @@ function paintEye(r) {
  */
 const BUILD_STEPS = {
   saved: { label: 'Match saved', note: 'Kept in Matches' },
-  riot: { label: "Waiting for Riot's record", note: 'Riot publishes a match 1 to 4 minutes after it ends' },
+  // When Riot publishes is said one way everywhere (9.2.3), the Recording
+  // screen's: "90 seconds to four minutes" (shell.js SEALED_FACTS).
+  riot: { label: "Waiting for Riot's record", note: 'Riot publishes a match 90 seconds to four minutes after it ends' },
   deaths: { label: 'Checking your deaths against it' },
   look: { label: "The coach's look at your deaths" },
   writing: { label: 'Writing your review' },
@@ -2696,9 +2723,11 @@ function paint(r) {
   // opened on, drawn again; over any other, or none, it closes.
   const sameReview = !!(r && current && r.id && r.id === current.id);
   // The match's menu, with a saved review that is whole; the menu and the
-  // confirm close over any other review, or none.
+  // confirm close over any other review, or none, or one being made again,
+  // the confirm even with its delete still asked of main (closeDelete's
+  // force): it deletes only the review it was opened on (deleteFor).
   $('more').hidden = !r || !r.id || !!r.work || typeof window.occlara.deleteMatch !== 'function';
-  if (!sameReview || $('more').hidden) { closeMore(false); closeDelete(false); }
+  if (!sameReview || $('more').hidden) { closeMore(false); closeDelete(false, true); }
   $('share').hidden = true;
   if (!r || r.work) { closeShare(false); shareVerdict = null; }
   if (window.RatingView && (!r || r.work || r.kind !== 'valorant' || r.locked === true)) window.RatingView.paint(null);
@@ -2772,16 +2801,16 @@ function paint(r) {
   const g = r.game || {};
   $('r-champ').textContent = g.champion || 'Your game';
   // The middot the Valorant line carries, so the two agree.
-  const bits = [g.role, g.mode, g.duration].filter(Boolean);
+  const bits = [g.role, lolModeName(g.mode), g.duration].filter(Boolean);
   $('r-meta').textContent = bits.join('  ·  ');
 
   paintLolVerdict(verdict, g);
   // SAID ONCE (9.1): the Verdict's line names the champion, the role, the
   // queue and the length, so the plain line over it goes while it is shown
-  // ("Ahri / Mid, Ranked Solo, 30:00", then the same again under it).
+  // ("Ahri / Mid, Summoner's Rift, 30:00", then the same again under it).
   const ident = document.querySelector('#review > .ident');
   if (ident) ident.hidden = !!verdict;
-  paintScores(r.scoreline || {});
+  paintScores(r.scoreline || {}, g.durationSec);
   paintCommon(r, { grade: $('r-scores') }, verdict);
   paintProgress(r);
   $('r-death-head').textContent = (r.deaths || {}).headline || '';
@@ -2864,9 +2893,9 @@ function paintLocked(r) {
     resetSections();
     const g = r.game || {};
     $('r-champ').textContent = g.champion || 'Your game';
-    $('r-meta').textContent = [g.role, g.mode, g.duration].filter(Boolean).join('  ·  ');
+    $('r-meta').textContent = [g.role, lolModeName(g.mode), g.duration].filter(Boolean).join('  ·  ');
     paintLolVerdict(null);
-    paintScores(r.scoreline || {});
+    paintScores(r.scoreline || {}, g.durationSec);
     for (const id of ['r-death-wrap', 'r-deaths-wrap', 'r-moments-wrap', 'r-obj-wrap', 'r-skills-wrap', 'r-next-wrap']) $(id).hidden = true;
     $('r-deaths').replaceChildren();
     $('r-scores').after(card);
@@ -3004,11 +3033,16 @@ for (const b of $('share-sheet').querySelectorAll('.sh-opt')) {
 }
 $('share').addEventListener('click', () => (shareOpen() ? closeShare(false) : openShare()));
 $('sh-close').addEventListener('click', () => closeShare(true));
+// Save hands the image over and Windows asks where to keep it (verdict-card.js
+// save, true once handed over): that dialog is what the player sees next, so
+// nothing here says Saved (9.2.3). It said Saved as the dialog opened, before
+// anything was written, and still after a cancel, and a screen reader heard
+// it either way. An image that could not be made says so.
 $('sh-save').addEventListener('click', () => {
   const v = shareVerdict;
   if (!v || !window.VerdictCard) return;
   Promise.resolve(window.VerdictCard.save(v, { size: share.size, paper: share.paper }))
-    .then((done) => sayOn($('sh-save'), done ? 'Saved' : 'Could not save'));
+    .then((done) => { if (!done) sayOn($('sh-save'), 'Could not save'); });
 });
 $('sh-copy').addEventListener('click', () => {
   const v = shareVerdict;
@@ -3109,27 +3143,66 @@ $('delete-match').addEventListener('click', () => askDelete());
 function askDelete() {
   closeMore(false);
   if (!current || !current.id || typeof window.occlara.deleteMatch !== 'function') return;
+  // One confirm at a time: a menu reached behind it from the keyboard (its
+  // buttons disabled while main deletes let the focus go) opens no second
+  // over it, and a match whose delete is still asked is not asked again.
+  if (deleteOpen() || deletesAsked.has(current.id)) return;
+  deleteFor = current.id;
   $('del-said').hidden = true;
   $('del-said').textContent = '';
   // What goes, as Matches says it: an import's own video file stays (9.1).
   $('del-body').textContent = DELETE_BODY + (current.imported ? DELETE_IMPORT : '');
   $('del-go').disabled = false;
   $('del-go').textContent = 'Delete match';
+  $('del-keep').disabled = false;
   $('del-scrim').hidden = false;
   $('del-keep').focus();
 }
-function closeDelete(refocus) {
+/*
+ * A DELETE UNDER WAY IS NOT KEPT (9.2.3, Matches' rule). While main deletes
+ * (a file another program holds is tried again for about four seconds),
+ * Keep it, Escape and the backdrop used to close the confirm as if the match
+ * were kept: main deleted it all the same and took the page back, or wrote
+ * its refusal into the closed confirm. Now the confirm waits for the answer,
+ * Keep it disabled with Delete, and the answer closes it or says why.
+ *
+ * AND IT DELETES THE REVIEW IT WAS OPENED ON (9.2.3, `deleteFor`), never the
+ * one painted when Delete is pressed. Main pushes every review it shows to
+ * this page, so while a held file was tried the player could open another
+ * (Matches by the bar, Home, Ctrl+Shift+E): the confirm, kept up by the rule
+ * above, said main's refusal over that one with Delete live, and a press
+ * deleted the review on screen, which nobody had asked to delete. So another
+ * review painted, or none, or work begun on this one, closes the confirm
+ * whatever is under way (`force`, as before 9.2.3), and an answer coming back
+ * to a confirm closed so is dropped: it is about a match the page no longer
+ * shows (main takes the page back only from the review it deletes).
+ */
+let deleteFor = null;            // the id the open confirm asks about (askDelete)
+const deletesAsked = new Set();  // the ids this page asked main to delete, until each answers
+function closeDelete(refocus, force) {
   if (!deleteOpen()) return;
+  // The player's own closes (Keep it, Escape, the backdrop) wait for the answer.
+  if (!force && deletesAsked.has(deleteFor)) return;
   $('del-scrim').hidden = true;
+  deleteFor = null;
   if (refocus && !$('more').hidden) $('more').focus();
 }
 async function doDelete() {
-  const id = current && current.id;
-  if (!id || $('del-go').disabled) return;
+  const id = deleteFor;
+  if (!id || deletesAsked.has(id) || $('del-go').disabled) return;
+  deletesAsked.add(id);
   $('del-go').disabled = true;
+  $('del-keep').disabled = true;
   $('del-go').textContent = 'Deleting';
   let got = null;
   try { got = await window.occlara.deleteMatch(id); } catch { got = null; }
+  deletesAsked.delete(id);
+  // Closed meanwhile (another review painted, or none, or work begun on this
+  // one): the answer has no confirm to be said in. Nor is an open one this
+  // delete's: askDelete opens none for a match whose delete is still asked.
+  if (deleteFor !== id) return;
+  $('del-go').disabled = false;
+  $('del-keep').disabled = false;
   $('del-go').textContent = 'Delete match';
   // Main has taken the page back already; the dialog goes with it.
   if (got && got.ok) { closeDelete(false); return; }
@@ -3137,7 +3210,8 @@ async function doDelete() {
   if (why === 'gone') { closeDelete(false); goBack(); return; }
   $('del-said').textContent = DELETE_SAID[why] || DELETE_SAID.failed;
   $('del-said').hidden = false;
-  $('del-go').disabled = false;
+  // Kept: the keyboard back on Keep it, should the disabled buttons have let it go.
+  if (deleteOpen() && !$('del-dialog').contains(document.activeElement)) $('del-keep').focus();
 }
 $('del-keep').addEventListener('click', () => closeDelete(true));
 $('del-go').addEventListener('click', () => { doDelete(); });
@@ -3189,7 +3263,8 @@ if (window.occlara.onReviewWork) {
       $('share').hidden = true;
       $('more').hidden = true;
       closeMore(false);
-      closeDelete(false);
+      // As paint closes it over a review being made again, a delete asked or not.
+      closeDelete(false, true);
       paintBuilding(m.work);
       return;
     }

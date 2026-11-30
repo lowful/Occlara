@@ -124,7 +124,7 @@ html.ambient-off .sky-twinkle, html.rec-still .sky-twinkle { animation-play-stat
 .h-actions .btn.h-big { height: 60px; min-width: 228px; padding: 0 30px; gap: 12px; border-radius: 14px; font-size: 17px; }
 .h-actions .btn-rec.h-big { font-size: 19px; letter-spacing: -0.015em; }
 .h-actions .btn-rec.h-big .rec-ico { width: 16px; height: 16px; }
-.h-actions .btn-rec.h-big .rec-ico::after { width: 7px; height: 7px; }
+.h-actions .btn-rec.h-big .rec-ico::after { width: 8px; height: 8px; }
 /* CENTRED AS A GROUP (item 8: Start's icon sat too far left). At rest the
    arrow is unseen and its room (the 12px gap and its 16px) sat at the
    label's right, so the label was pushed left of the middle by 6px, ui.css
@@ -142,9 +142,6 @@ html.ambient-off .sky-twinkle, html.rec-still .sky-twinkle { animation-play-stat
   .h-actions .btn.h-big > .btn-arrow { display: none; }
   .h-actions .btn.h-big:has(> .btn-arrow) > .btn-label, .h-actions .btn.h-big:where(:not(:disabled)):is(:hover, :focus-visible) > .btn-label { transform: none; }
 }
-/* Start's word sits on the ring's centre line: Onest's figures ride a hair
-   high against a 16px circle. */
-.h-start-word { position: relative; top: -0.5px; }
 .h-note { margin-top: 18px; max-width: 460px; font-size: 13px; line-height: 1.5; color: var(--text-2); }
 /* Recording between matches (Home is sealed mid match): Start goes, the bar
    holds Stop, and the line says so. */

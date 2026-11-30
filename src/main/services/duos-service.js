@@ -117,10 +117,11 @@ function createDuos(deps = {}) {
    * round). While Duos is NOT known to be live, this service asks NOTHING of
    * its own: it reads the status the profiles service already holds
    * (social-service.js, which asks at launch when the shell paints the account
-   * menu, and when a social page opens), on every tick (deps.peekStatus). Once
-   * live, its answer is kept at least LIVE_KEEP_MS, and then asked again by
-   * this service (only while it is live: to notice Duos switched off).
-   * Null when it is not known yet.
+   * menu and Home its Players link, when a social page opens, before a
+   * profile's snapshot goes, and as Settings loads and each time it comes in),
+   * on every tick (deps.peekStatus). Once live, its answer is kept at least
+   * LIVE_KEEP_MS, and then asked again by this service (only while it is live:
+   * to notice Duos switched off). Null when it is not known yet.
    */
   function adopt(p) {
     if (!p || p.live === null || p.live === undefined || !Number.isFinite(p.at) || p.at <= status.at) return;
@@ -138,7 +139,7 @@ function createDuos(deps = {}) {
     }
     return status.known ? status.duos : null;
   }
-  /** For the shell and the page: the profiles service's own ask (it remembers its answer a minute), then its answer. */
+  /** For the shell, the page and Settings: the profiles service's own ask (it remembers its answer a minute), then its answer. */
   async function liveForPage() {
     if (typeof deps.socialLive === 'function') {
       try { const r = await deps.socialLive(); if (r && r.live !== null && r.live !== undefined) adopt({ live: r.live, duos: r.duos === true, at: now() }); } catch { /* the peek below */ }

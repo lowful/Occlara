@@ -28,9 +28,10 @@
 const valorantData = require('./valorant-data.generated.json');
 const kitIndex = require('./valorant-kit-icons.generated.json');
 const champions = require('./lol-champions');
-const { repeatTitle, clutchWonAlive } = require('./insights');
+const { repeatTitle, clutchWonAlive, areaSpot } = require('./insights');
 const { cardSatOut } = require('./sat-out');
 const { savedOwnSide } = require('./valorant-verify');
+const { leadUnjudged } = require('./uneven');
 
 const SCHEMA = 1;
 // THE MINIMUM FOR A YEAR (docs/claude/wrapped.md): five reviewed matches of a
@@ -218,7 +219,8 @@ function rowOf(id, game, at, review, extra) {
   // The counted mistakes of a recorded match: key, count, and the list's own
   // title (a fixed phrase with at most an agent or a place in it). A match
   // graded from Riot's record alone has none to count (insights.countable).
-  const mistakes = source === 'riot' ? null : (r.insights && Array.isArray(r.insights.mistakes) ? r.insights.mistakes : [])
+  const listed = r.insights && Array.isArray(r.insights.mistakes) ? r.insights.mistakes : [];
+  const mistakes = source === 'riot' ? null : listed
     .filter((m) => m && typeof m.key === 'string' && /^[a-z][a-z0-9:-]{1,40}$/.test(m.key))
     .slice(0, 12)
     .map((m) => ({ key: m.key, n: int(m.count, 99) || (Array.isArray(m.rounds) ? m.rounds.length : 1),
@@ -235,6 +237,10 @@ function rowOf(id, game, at, review, extra) {
     riotRounds: rd.riotRounds, multi: rd.multi, clutches: rd.clutches, clutchBest: rd.clutchBest,
     fk: rd.fk, fd: rd.fd, weapons: rd.weapons, killedBy: rd.killedBy,
     mistakes, highlights: rd.highlights, highlightClips: rd.highlightClips, deathClips: rd.deathClips,
+    // What the list can say of a mistake (9.2.3, countedOf): a lead Riot's
+    // record could not count, and that its spot, if it has one, is no area.
+    ...(mistakes && leadUnjudged(r) ? { leadUnsure: true } : {}),
+    ...(mistakes && !listed.some(areaSpot) ? { spots: 1 } : {}),
     ...(rank ? { rank } : {}),
     matchStartedAt: num(r.matchStartedAt),
     // Riot's id for the match (a uuid, no name in it), so a rank the history
@@ -464,33 +470,58 @@ function highlightsOf(rows, has) {
     riotMatches: rows.filter((r) => r.riotRounds > 0).length };
 }
 
+/** Whether a row's own list holds a mistake. */
+const holds = (r, k) => r.mistakes.some((m) => m.key === k);
+
+/**
+ * The recorded matches that could count a mistake (9.2.3, as progress.js
+ * couldCount and patterns.js comparable): one that could not is no match
+ * without it. After five matches with an advantage given back, five that gave
+ * four real ones back after a teammate left, which no list counts, read "A
+ * habit you broke ... From 100% of your matches to 0%." So a match with a lead
+ * Riot's record could not count (leadUnsure) is in neither half of that key's,
+ * unless it holds it all the same. Nor, for a spot, is one that cannot say its
+ * spot was none of the areas no match counts now ("Mid", insights.areaSpot):
+ * every row from before, and one whose review still lists an area, once any
+ * row can.
+ */
+function countedOf(recorded, k) {
+  if (k === 'lost-advantage') return recorded.filter((r) => r.leadUnsure !== true || holds(r, k));
+  if (k === 'same-spot' && recorded.some((r) => r.spots === 1)) return recorded.filter((r) => r.spots === 1);
+  return recorded;
+}
+
 /**
  * The mistake beaten and the one still to beat: each key's share of the
  * recorded matches it showed in, the early half of the year's against the
- * late half, SIDE matches a side at least.
+ * late half, SIDE matches a side at least, of those that could count it.
  */
 function mistakesOf(rows) {
   const recorded = rows.filter((r) => Array.isArray(r.mistakes)).sort((a, b) => a.at - b.at);
   if (recorded.length < MIN_RECORDED) return null;
   const half = Math.floor(recorded.length / 2);
-  const early = recorded.slice(0, half);
-  const late = recorded.slice(recorded.length - half);
   const keys = new Map();
   for (const r of recorded) for (const m of r.mistakes) if (!keys.has(m.key) || r.at >= keys.get(m.key).at) keys.set(m.key, { title: m.title, at: r.at });
-  const rate = (side, k) => side.filter((r) => r.mistakes.some((m) => m.key === k)).length;
+  const rate = (side, k) => side.filter((r) => holds(r, k)).length;
   const list = [...keys.entries()].map(([k, v]) => {
-    const e = rate(early, k);
-    const l = rate(late, k);
-    return { key: k, title: mistakeTitle(k, v.title), early: e, late: l, side: half, drop: e / half - l / half };
-  });
+    const some = countedOf(recorded, k);
+    const side = Math.floor(some.length / 2);
+    const e = rate(some.slice(0, side), k);
+    const l = rate(some.slice(some.length - side), k);
+    return { key: k, title: mistakeTitle(k, v.title), early: e, late: l, side, drop: e / side - l / side };
+  }).filter((m) => m.side >= SIDE);
   // Counted in whole matches, never shares: 3 of 5 down to 2 of 5 is 20 points,
   // which 0.6 - 0.4 in floating point is not.
-  const beaten = list.filter((m) => m.early >= 3 && 10 * m.early >= 3 * half && 5 * (m.early - m.late) >= half)
+  const beaten = list.filter((m) => m.early >= 3 && 10 * m.early >= 3 * m.side && 5 * (m.early - m.late) >= m.side)
     .sort((a, b) => b.drop - a.drop || b.early - a.early || (a.key < b.key ? -1 : 1))[0] || null;
-  const still = list.filter((m) => (!beaten || m.key !== beaten.key) && m.late >= 3 && 10 * m.late >= 3 * half)
+  const still = list.filter((m) => (!beaten || m.key !== beaten.key) && m.late >= 3 && 10 * m.late >= 3 * m.side)
     .sort((a, b) => b.late - a.late || a.drop - b.drop || (a.key < b.key ? -1 : 1))[0] || null;
   if (!beaten && !still) return null;
-  return { recorded: recorded.length, side: half, beaten, still };
+  // The slide's line under the bars: the halves by their number, where every bar is out of them.
+  const whole = [beaten, still].every((m) => !m || m.side === half);
+  const note = `Your ${recorded.length} recorded matches, ${whole ? `the first ${half} against the last ${half}.`
+    : 'the early half against the late half of those that could count it.'}`;
+  return { recorded: recorded.length, side: half, beaten, still, note };
 }
 
 /** Fights: the gun, the agent that got the player most, first fights, the longest run of wins. */
@@ -509,7 +540,11 @@ function fightsOf(rows) {
   }
   const weaponKills = sum(weapons.map((w) => w.n));
   const gun = weapons[0] && weapons[0].n >= 10 ? { name: weapons[0].name, kills: weapons[0].n, share: pct(weapons[0].n, weaponKills) } : null;
-  const nemesis = killers[0] && killers[0].n >= 5 ? { agent: killers[0].name, times: killers[0].n } : null;
+  // "More than any other agent" (renderer/wrapped/wrapped.js) only where it is
+  // (9.2.3, as valorant-review.js strictLead): with Jett and Reyna on 12 each
+  // mergeCounts' alphabet named Jett, so a tie at the top names nobody.
+  const ahead = killers[0] && !(killers[1] && killers[1].n === killers[0].n) ? killers[0] : null;
+  const nemesis = ahead && ahead.n >= 5 ? { agent: ahead.name, times: ahead.n } : null;
   const first = riotRounds >= 40 ? { fk, fd, rounds: riotRounds, matches: riotRows.length, fkRate: round1((100 * fk) / riotRounds), fdRate: round1((100 * fd) / riotRounds) } : null;
   const streak = longest >= 2 ? longest : null;
   if (!gun && !nemesis && !first && !streak) return null;

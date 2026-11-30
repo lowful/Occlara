@@ -33,6 +33,17 @@
  * exist. A match the coach never looked at is no evidence either way. Its
  * counts, in how many matches and how many times, are every match's.
  *
+ * NOR IS A TREND OVER A MATCH THAT COULD NOT COUNT THE MISTAKE (9.2.3, the
+ * second review of the branch). An advantage given back is in no list where
+ * Riot's record cannot say who was ahead (uneven.js), nor a clutch, won or
+ * lost, in any round a side may have been short of five in, and a spot saved as
+ * "Mid" is one no match counts now (insights.areaSpot). Two leaver matches
+ * after three that gave the advantage back read "Getting better" on Home and
+ * "less often lately" on Matches, where the player had given it back in each.
+ * Such a match is left out of that key's halves (comparable), with no trend
+ * before four of the rest, and `trendOver` says how many were compared where it
+ * is not all of them.
+ *
  * THE GRADES COUNT EVERY MATCH, THE LISTS ONLY THE RECORDED ONES. A match
  * graded from Riot's record alone has a grade like any other and nothing to
  * count in a list (insights.countable): counted, its lists made Home's "most
@@ -44,9 +55,10 @@
  * Pure: the library hands it the saved reviews, newest first.
  */
 
-const { repeatTitle, specificOf, countable, RANK_CAP } = require('./insights');
+const { repeatTitle, specificOf, countable, areaSpot, RANK_CAP } = require('./insights');
 const { variantOf } = require('./death-causes');
 const { cardSatOut } = require('./sat-out');
+const { leadUnjudged, someUneven } = require('./uneven');
 
 const MIN_MATCHES = 2;
 const WINDOW = 10;
@@ -99,6 +111,14 @@ function withoutSatOut(e, out) {
   return { ...e, rounds: kept, count: Math.max(kept.length, count - (rounds.length - kept.length)) };
 }
 
+/** Whether a match says anything of a key's trend: one that holds it does, one that could not count it does not, nor one with a spot none counts now. */
+function comparable(review, key, seen) {
+  if (key === 'lost-advantage') return seen || !leadUnjudged(review);
+  if (key === 'clutch' || key === 'one-v-one') return seen || !someUneven(review);
+  if (key === 'same-spot') return !countable(review).mistakes.some(areaSpot);
+  return true;
+}
+
 function tally(reviews, list) {
   const map = new Map();
   // A cause's trend: the matches looked at by the newest look's prompt, newest first.
@@ -129,17 +149,28 @@ function tally(reviews, list) {
   return [...map.values()]
     .filter((t) => t.matches >= MIN_MATCHES)
     .map((t) => {
+      // The newer and the older half of some of the matches, newest first.
+      const halvesOf = (some) => ({
+        newer: some.filter((rv, i) => i < some.length / 2 && t.seenIn.has(rv)).length,
+        older: some.filter((rv, i) => i >= some.length / 2 && t.seenIn.has(rv)).length,
+      });
       let trend = trendOf(t.newer, t.older, reviews.length);
+      let over = {};
       if (String(t.key).startsWith('cause:')) {
-        const n = byPrompt.length;
-        const at = byPrompt.map((rv) => t.seenIn.has(rv));
-        trend = trendOf(at.filter((x, i) => x && i < n / 2).length, at.filter((x, i) => x && i >= n / 2).length, n);
+        const h = halvesOf(byPrompt);
+        trend = trendOf(h.newer, h.older, byPrompt.length);
+      } else {
+        const some = reviews.filter((rv) => comparable(rv.review, t.key, t.seenIn.has(rv)));
+        if (some.length < reviews.length) {
+          over = { ...halvesOf(some), trendOver: some.length };
+          trend = over.newer + over.older ? trendOf(over.newer, over.older, some.length) : null;
+        }
       }
       // The title and fix the count may carry (insights.repeatTitle): the
       // newest one's only when every sighting named the same place or agent.
       const { title, fix } = repeatTitle(t.key, list, t, t.specifics);
       const { specifics, seenIn, ...rest } = t;
-      return { ...rest, title, fix, share: t.matches / reviews.length, trend };
+      return { ...rest, ...over, title, fix, share: t.matches / reviews.length, trend };
     });
 }
 

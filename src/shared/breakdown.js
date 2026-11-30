@@ -38,6 +38,7 @@ const { roleOf } = require('./agent-roles');
 const { letter } = require('./grade');
 const { countable } = require('./insights');
 const { savedOwnSide } = require('./valorant-verify');
+const Display = require('./display');
 
 const FLOOR = {
   winMatches: 3,      // a match win rate
@@ -593,18 +594,16 @@ function lolRow(label, es, rest) {
  * reason the Valorant breakdown leaves Spike Rush out. Left out instead, a
  * player whose games are all ARAM or Swiftplay had no breakdown at all, so
  * each mode is its own, the most played first. A game with no mode recorded
- * is the Rift, since nothing says it was not; the practice tool and the
- * tutorial are no games.
+ * is the Rift, since nothing says it was not; the practice tool, the tutorials
+ * (TUTORIAL_MODULE_1 and on) and Teamfight Tactics are no games (display.js
+ * LOL_NO_GAME, the recorder's own list). Each mode is named as every page
+ * names it (display.js lolMode, 9.2.3), from one list.
  */
-const LOL_MODES = {
-  CLASSIC: "Summoner's Rift", ARAM: 'ARAM', CHERRY: 'Arena', SWIFTPLAY: 'Swiftplay', URF: 'URF', ARURF: 'ARURF',
-  ONEFORALL: 'One for All', NEXUSBLITZ: 'Nexus Blitz', ULTBOOK: 'Ultimate Spellbook', PRACTICETOOL: null, TUTORIAL: null,
-};
 function lolMode(mode) {
-  const m = String(mode || '').trim().toUpperCase();
-  if (!m) return LOL_MODES.CLASSIC;
-  if (Object.prototype.hasOwnProperty.call(LOL_MODES, m)) return LOL_MODES[m];
-  return m.charAt(0) + m.slice(1).toLowerCase();
+  const m = String(mode || '').trim();
+  if (!m) return Display.LOL_MODES.CLASSIC;
+  if (Display.LOL_NO_GAME.test(m)) return null;
+  return Display.lolMode(m) || null;
 }
 
 function lol(list, opts) {
@@ -613,7 +612,7 @@ function lol(list, opts) {
   const games = all.filter((e) => e.mode);
   const queues = queuesOf(games);
   const want = opts && typeof opts.queue === 'string' ? opts.queue : null;
-  const queue = queues.some((q) => q.label === want) ? want : queues[0] ? queues[0].label : LOL_MODES.CLASSIC;
+  const queue = queues.some((q) => q.label === want) ? want : queues[0] ? queues[0].label : Display.LOL_MODES.CLASSIC;
   const kept = games.filter((e) => e.mode === queue);
   const dims = [{ key: 'champion', label: 'By champion', one: 'champion', many: 'champions' }];
   const rows = { champion: rowsBy(kept, 'champion', lolRow) };

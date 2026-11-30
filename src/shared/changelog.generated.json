@@ -1,5 +1,61 @@
 [
   {
+    "version": "9.2.3",
+    "date": "2026-11-29",
+    "title": "Fairer reviews, a quieter app and many fixes",
+    "summary": "Reviews stop blaming you for what did not happen, pages load less while you play, and many small bugs are gone.",
+    "items": [
+      {
+        "kind": "fixed",
+        "text": "A match is no longer charged as a second game when our server updates while you play."
+      },
+      {
+        "kind": "fixed",
+        "text": "When a teammate leaves, your review no longer says you threw away advantages you never had. Two killers level on kills are never called the one who killed you most, and dying at Mid or a spawn no longer counts as a repeated spot."
+      },
+      {
+        "kind": "fixed",
+        "text": "A match Occlara joined partway grades Survival on the rounds it watched, and your average no longer counts AFK and remake matches."
+      },
+      {
+        "kind": "fixed",
+        "text": "A match you delete stays deleted after a restart, and Connect never grades it again."
+      },
+      {
+        "kind": "fixed",
+        "text": "A match is linked under the Riot ID you ended it with, so a different Riot ID typed afterwards is never asked for it. Windows shutting down mid match keeps the rounds read so far."
+      },
+      {
+        "kind": "fixed",
+        "text": "During a match an open AI log answers nothing, the six hour update check waits, and a saved review no longer makes pages reload behind your game."
+      },
+      {
+        "kind": "improved",
+        "text": "Faster pages: Profile, Matches, Clips, Home and Stats read far less from disk, and the update check waits until the window is up."
+      },
+      {
+        "kind": "fixed",
+        "text": "Pages that could not load now say so with Try again, instead of telling you that you have no matches, clips or Riot ID."
+      },
+      {
+        "kind": "improved",
+        "text": "Report a problem takes pictures up to 20 MB, sends your last match with the report, never cuts your words, and says why Send is off."
+      },
+      {
+        "kind": "fixed",
+        "text": "The dot beside Start is centred. Delete and Clear wait for the real answer, a drawn match reads as a draw, double clicks open one checkout, and Ctrl+W no longer quits the app."
+      },
+      {
+        "kind": "fixed",
+        "text": "Duos plays a partner clip in a sandbox and needs this version for clips. Its match sheet no longer counts you twice, and uninstalling removes the clips a partner shared."
+      },
+      {
+        "kind": "improved",
+        "text": "F6 moves the keyboard between a page and the bar, dropdowns read out the option you are on, and Enter in the Trainer plays the row you are on."
+      }
+    ]
+  },
+  {
     "version": "9.2.2",
     "date": "2026-11-29",
     "title": "Fixes for matches, deletes and reviews",
@@ -7,7 +63,7 @@
     "items": [
       {
         "kind": "fixed",
-        "text": "Crouch walking back in Valorant (Ctrl+Shift+S) could bring Occlara up over the game. No Occlara shortcut does anything during a match now."
+        "text": "Crouch walking back in Valorant (Ctrl+Shift+S) could bring Occlara up over the game. During a match no Occlara shortcut can bring a window up now: only the flag key works, and it shows nothing."
       },
       {
         "kind": "fixed",
@@ -35,7 +91,7 @@
       },
       {
         "kind": "fixed",
-        "text": "Ask Coach no longer cuts several true sentences, such as a teammate trading you or the spike timer running out."
+        "text": "Ask Coach no longer cuts several true sentences, such as you trading a teammate or the spike timer running out."
       },
       {
         "kind": "fixed",

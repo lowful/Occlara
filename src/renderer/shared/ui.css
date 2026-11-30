@@ -128,7 +128,11 @@
    dot takes the accent's tint and grows to 7px over 160ms. Recording, the
    same icon in Stop is the stop glyph: the dot squares off. The dot is
    centred by the grid, never by pixel offsets, so it stays centred on a
-   button that lands between device pixels. */
+   button that lands between device pixels. A ring and its dot always differ
+   by an even number of pixels (14 and 6 here, 14 and 10 for Stop, Home's 16
+   and 8): the grid's gap is then a whole pixel a side at 100, 125, 150 and
+   175%, where Home's old 16 and 7 left 4.5, and the dot sat half a pixel off
+   (the owner, 29 Nov 2026). test:look holds every pair to it. */
 .rec-ico {
   position: relative; flex: none; display: inline-grid; place-items: center;
   width: 14px; height: 14px; border-radius: 50%;
@@ -142,6 +146,13 @@
 .btn-rec:hover:not(:disabled):not(.active) .rec-ico::after { background: var(--accent-tint); transform: scale(1.1667); }
 .btn-rec.active .rec-ico { box-shadow: none; }
 .btn-rec.active .rec-ico::after { width: 10px; height: 10px; border-radius: 2.5px; }
+/* The word beside the icon is centred by its capitals, not its line box.
+   Onest's line box runs 0.97em over the baseline and 0.305em under it, so
+   its middle sat under the capitals' middle and the ring sat low beside
+   Start, Home's by about 1.5px. Trimmed to the cap height and the baseline,
+   the word's box is its capitals, and the row's centring puts the ring
+   level with them at every size, with no pixel nudge. */
+.btn-rec .rec-ico + * { text-box: trim-both cap alphabetic; }
 
 /* The icon button: 36px round in the quiet glass. A press squishes it to
    .86 in 90ms and the gentle spring lets it back. */

@@ -30,6 +30,7 @@
 
 const { CAUSES, isAvoidable, causeTitle } = require('./death-causes');
 const { satOut } = require('./sat-out');
+const { gaveBack } = require('./uneven');
 const { validBand } = require('./rank-band');
 const { TITLES, todaysTitle, todaysEntryTitle } = require('./mistake-titles');
 const { noSemicolons, practiceSpelling } = require('./plain-text');
@@ -136,8 +137,47 @@ const targetLine = (now, floor) => `This match: ${now}. Next match, this goes aw
 /*
  * WHOLE SITES ARE NO SPOT (Nov 2026, as death-chain.js isSite): "A Site" names
  * half of a map, so dying there three times is no place the enemy learned.
+ * NOR ANY OTHER AREA THE LOCATOR WIDENS TO (9.2.3, the deep hunt): a point
+ * Riot's record places between callouts is said as its region, "A site",
+ * "Mid", "Attacker Side" or "Defender Side" (server callout-locator.js), and
+ * four deaths "at Mid" made "Dying at Mid: ... They know you play there.",
+ * the reasoning the audit rejected for "A Site". The regions are the map
+ * data's super regions that are no site letter, never a callout's own name,
+ * so "Mid Top" stays a spot (knowledge.js WIDE_AREAS, the same set). With no
+ * data a whole site is still no spot.
  */
 const WHOLE_SITE = /^[abc] site$/i;
+let WIDE_AREAS = null;
+function wideAreas() {
+  if (WIDE_AREAS) return WIDE_AREAS;
+  WIDE_AREAS = new Set();
+  try {
+    for (const g of Object.values(require('./valorant-data.generated.json').mapGeometry || {})) {
+      for (const c of (g && Array.isArray(g.callouts) ? g.callouts : [])) {
+        if (c && typeof c.s === 'string' && c.s && !/^[abc]$/i.test(c.s)) WIDE_AREAS.add(c.s.toLowerCase());
+      }
+    }
+  } catch { /* no data, no area known */ }
+  return WIDE_AREAS;
+}
+// A spot's title, its place behind these words.
+const SPOT_TITLE = 'Dying at ';
+/** Whether a place is an area and never a spot: a whole site, or another region the locator widens to. */
+function isArea(place) {
+  const t = String(place == null ? '' : place).trim();
+  return WHOLE_SITE.test(t) || wideAreas().has(t.toLowerCase());
+}
+
+/**
+ * A saved 'same-spot' entry whose place is an area (isArea): one a version
+ * before 9.2.3 counted and none counts now, so what reads the library for a
+ * mistake that went away passes over it (progress.js, practice.js, patterns.js).
+ */
+function areaSpot(e) {
+  if (!e || e.key !== 'same-spot') return false;
+  const title = typeof e.title === 'string' ? e.title : '';
+  return isArea(typeof e.place === 'string' && e.place ? e.place : title.startsWith(SPOT_TITLE) ? title.slice(SPOT_TITLE.length) : title);
+}
 
 /** The side most of these rows were played on, more than half of them, or null. */
 function sideMost(rows) {
@@ -302,10 +342,12 @@ function valorant(rounds, opts = {}) {
     // Mostly on defence, for any role (Nov 2026, the coaching audit): there
     // the attackers have to come, so the first duel is no Duelist's job either.
     const defenceMost = firstRows.filter((r) => r.side === 'defending').length * 2 > firstRows.length;
+    // What it left the team, only where every one of those rounds stood five
+    // a side (9.2.3, uneven): with an enemy gone they were level after it.
+    const left = firstRows.some((r) => r.uneven === true) ? '.' : ', so your team played those rounds a player down.';
     push(out.mistakes, {
       key: 'first-death', title: 'First to die',
-      detail: `You were the first player down and nobody traded it in ${plural(firsts.length, 'round')}, ${roundList(firsts)}, `
-        + 'so your team played those rounds a player down.',
+      detail: `You were the first player down and nobody traded it in ${plural(firsts.length, 'round')}, ${roundList(firsts)}${left}`,
       rounds: firsts, weight: WEIGHT['first-death'], untradedOnly: true,
       fix: defenceMost
         ? 'On defence, hold your first angle from a spot a teammate also covers or you can step back from, and take one look for information instead of the round\'s first duel.'
@@ -318,9 +360,11 @@ function valorant(rounds, opts = {}) {
 
   // Died with the team ahead in numbers, and the round was lost. A traded
   // death keeps the advantage (4 against 3 becomes 3 against 2), so it is not
-  // one given back (8.7.2).
-  const thrown = mVerified.filter((r) => r.died && r.aliveAtDeath && r.aliveAtDeath.mates > r.aliveAtDeath.enemies
-    && r.result === 'lost' && r.traded !== true);
+  // one given back (8.7.2). In a round whose five a side standing Riot's
+  // record proves wrong or cannot rule out (9.2.3, uneven), only where the
+  // enemy alone may be short, whose counted lead is a real one: after a
+  // teammate left, a round that stood 3 against 3 read as one given back.
+  const thrown = mVerified.filter((r) => gaveBack(r) === true);
   if (thrown.length >= 2) {
     // The fix by the side and the plant of those rounds (advantageFix): on
     // attack before the plant, waiting loses the round to the clock, so the
@@ -406,12 +450,12 @@ function valorant(rounds, opts = {}) {
   // the same rule, written here because that file requires this one).
   const placeOf = (r) => (r.verified && typeof r.riotSpot === 'string' && r.riotSpot ? r.riotSpot
     : typeof r.deathSpot === 'string' && r.deathSpot ? r.deathSpot : null);
-  // A whole site is never the spot (WHOLE_SITE): it is counted among the
-  // deaths the coach could place, never as a place of its own.
+  // A whole site, or Mid or a spawn side, is never the spot (isArea): it is
+  // counted among the deaths the coach could place, never as a place of its own.
   const spots = new Map();
   for (const r of mDeaths) {
     const place = placeOf(r);
-    if (!place || WHOLE_SITE.test(place.trim())) continue;
+    if (!place || isArea(place)) continue;
     const k = place.toLowerCase();
     const e = spots.get(k) || { name: place, rounds: [] };
     e.rounds.push(r.n);
@@ -422,7 +466,7 @@ function valorant(rounds, opts = {}) {
   const spotClears = (n) => n >= 3 && n * 10 >= placed * 3;
   if (top && spotClears(top.rounds.length)) {
     push(out.mistakes, {
-      key: 'same-spot', title: `Dying at ${top.name}`,
+      key: 'same-spot', title: `${SPOT_TITLE}${top.name}`,
       detail: `${top.rounds.length} of the deaths the coach could place were at ${top.name}, ${roundList(top.rounds)}. `
         + 'They know you play there.',
       rounds: top.rounds, weight: WEIGHT['same-spot'], place: top.name,
@@ -621,7 +665,9 @@ function valorant(rounds, opts = {}) {
     const r = thrown[0];
     push(out.missed, {
       key: 'lost-advantage', title: 'An advantage given back',
-      detail: `Round ${r.n}: ${r.aliveAtDeath.mates} against ${r.aliveAtDeath.enemies} when you died, and the round was lost.`,
+      // The lead without its numbers in an uneven round: theirs is one too many.
+      detail: r.uneven === true ? `Round ${r.n}: your team was up in numbers when you died, and the round was lost.`
+        : `Round ${r.n}: ${r.aliveAtDeath.mates} against ${r.aliveAtDeath.enemies} when you died, and the round was lost.`,
       // The fix for its side and plant, as the repeated one's (advantageFix).
       rounds: [r.n], untradedOnly: true, fix: advantageFix([r]),
     });
@@ -966,4 +1012,4 @@ function chainCounts(chains) {
 
 module.exports = { chainCounts, CHAIN_COST, valorant, lol, roundList, repeatTitle, specificOf, WEIGHT, aliveAtPlant, shareFloor,
   factsView, asFacts, countable, inTodaysWords, tradesDetail, clutchWonAlive, CLUTCH_RE, ONLY_RE, TRADES_RE,
-  RANK_CAP, rankOf, HS_USUAL, HS_BELOW, HS_HITS_MIN, hsLine, WHOLE_SITE, CAUSE_FIX, ADVANTAGE_FIX };
+  RANK_CAP, rankOf, HS_USUAL, HS_BELOW, HS_HITS_MIN, hsLine, WHOLE_SITE, isArea, areaSpot, CAUSE_FIX, ADVANTAGE_FIX };

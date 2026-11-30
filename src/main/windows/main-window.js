@@ -6,6 +6,7 @@ const registry = require('./registry');
 const store = require('../services/store');
 const C = require('../../shared/channels');
 const { pageOf, createNav, createMotion, createHistory } = require('../../shared/shell-nav');
+const { holdOwnSize } = require('./web-guard');
 
 /**
  * THE ONE WINDOW (8.1).
@@ -137,6 +138,7 @@ let nav = createNav();
 let hist = createHistory();
 let historyHooks = { key: null, ok: null, ask: null };
 let held = false;          // the seal is the one a stop mid match left
+let words = null;          // what the sealed screen says in place of its ordinary words (setSealed)
 let quitting = false;      // the app is quitting: closing the window closes it
 let maximizeOnShow = false;
 let onChange = null;       // index.js: the corner mark and the tray follow the window
@@ -226,7 +228,8 @@ function create(opts) {
   const deferShow = !!(opts && opts.deferShow);
   const b = savedBounds() || { width: DEFAULT_W, height: DEFAULT_H };
   // A window made again opens on Home, and KEEPS THE SEAL: made mid match by a
-  // page asked for, it showed that page until the next check sealed it.
+  // page asked for, it showed that page until the next check sealed it. What
+  // the sealed screen says (words) stays as it was too.
   const was = { sealed: nav.state().sealed, held, rec: nav.state().rec };
   nav = createNav();
   // A window made again starts its history on the page it opens on.
@@ -262,6 +265,8 @@ function create(opts) {
   win = self;
   // Made again while sealed, it is out of the recording from its first frame.
   protect(nav.state().sealed);
+  // The pages are laid under the bar by its own pixels: it is never zoomed.
+  holdOwnSize(self.webContents, { keys: app.isPackaged });
   self.loadFile(path.join(__dirname, '../../renderer/shell/index.html'));
   self.once('ready-to-show', () => { if (!deferShow && win === self) bringUp(true); });
   // The account menu's view is made once the shell has loaded, hidden, so its
@@ -435,7 +440,12 @@ function ensureView(id) {
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      // Chromium's sandbox for a page that plays media another account chose
+      // (shell-nav.js PAGES `sandbox: true`, the Duos page alone, 9.2.3): a
+      // bug in its demuxer or a decoder then stays inside the sandbox. Every
+      // other page loads only our own files and keeps it off
+      // (ui-rules-ipc.md, "Locks on the app itself").
+      sandbox: p.sandbox === true,
       preload: path.join(__dirname, '../../preload', p.preload),
     },
   });
@@ -506,6 +516,8 @@ function ensureMenu() {
     loaded = true;
   }
   v.__occlaraLoaded = () => loaded;
+  // Its rectangle is the bar's pixels too.
+  holdOwnSize(wc, { keys: app.isPackaged });
   wc.loadFile(path.join(__dirname, '../../renderer/menu/index.html'));
   registry.register('menu', v);
   return v;
@@ -870,11 +882,15 @@ if (ipcMain && typeof ipcMain.on === 'function') {
       closeMenu({ refocus: !!m.refocus });
     }
   });
+  // F6 (9.2.3), from the page on screen or the shell alone: the keyboard to the other (paneKey).
+  ipcMain.on(C.SHELL_FOCUS, (e) => {
+    try { paneKey(e && e.sender); } catch (err) { console.warn('[main-window] pane key:', err.message); }
+  });
 }
 
 function state() {
   const s = nav.state();
-  return { ...s, held: s.sealed && held, maximized: !!(win && !win.isDestroyed() && win.isMaximized()) };
+  return { ...s, held: s.sealed && held, words: s.sealed ? words : null, maximized: !!(win && !win.isDestroyed() && win.isMaximized()) };
 }
 
 let lastShown = null;
@@ -969,15 +985,25 @@ function show(id, opts) {
   return true;
 }
 
-/** @param opts.held  the seal a stop mid match left: the sidebar stays open */
+/**
+ * @param opts.held   the seal a stop mid match left: the sidebar stays open
+ * @param opts.words  what the sealed screen says where its ordinary words would
+ *   be false (index.js sealWords): 'looking', 'unread', 'rest', 'unkept', or none.
+ *   They change nothing of the seal, so alone they only tell the shell.
+ */
 function setSealed(on, opts) {
   const h = !!on && !!(opts && opts.held);
+  const w = on && opts && typeof opts.words === 'string' ? opts.words : null;
   protect(!!on);
   shutMenuForSeal(!!on);
   // Wrapped goes in this tick, its page closed: nothing of it mid match.
   if (on) closeWrapped({ refocus: false });
-  if (nav.state().sealed === !!on && held === h) return;
+  if (nav.state().sealed === !!on && held === h) {
+    if (words !== w) { words = w; push(); }
+    return;
+  }
   held = h;
+  words = w;
   nav.seal(!!on);
   // Sealed, the toast goes in this tick, with the pages; lifted, the ones
   // that waited come.
@@ -1018,6 +1044,39 @@ function handKeyboard(on) {
     if (alive(page)) page.webContents.focus();
     else if (win.webContents && typeof win.webContents.focus === 'function') win.webContents.focus();
   } catch { /* gone */ }
+}
+
+/**
+ * F6, THE PANE KEY (9.2.3, ui.md "Top navigation"). A page has the keyboard
+ * after every show(), and Tab only ever wraps inside its own view (Electron
+ * hands a WebContentsView's Tab past its last control back to its first), so
+ * nothing gave a keyboard player the bar's links, Start or the account menu
+ * again. F6 in a page or in the bar asks here (page-motion.js paneKey,
+ * SHELL_FOCUS): from the page on screen the bar takes the keyboard and is told
+ * to put it on a link (PUSH_SHELL_FOCUS); from the bar the page on screen
+ * takes it back. Only in a window already in front, as handKeyboard: focusing
+ * web contents pulls a window over the game on Windows. Never to or from a
+ * page while sealed or on the Recording view (none is shown then), never
+ * under Wrapped, which holds the whole window, and from no other sender.
+ * Answers who took the keyboard, 'bar' or 'page', or null.
+ */
+function paneKey(sender) {
+  const w = get();
+  if (!w || !sender || !w.isFocused()) return null;
+  if (alive(wrappedView) && wrappedView.getVisible()) return null;
+  const s = nav.state();
+  const page = s.shown && !s.sealed && !s.rec ? views.get(s.shown) : null;
+  if (!alive(page)) return null;
+  if (sender === page.webContents) {
+    w.webContents.focus();
+    registry.sendTo('main', C.PUSH_SHELL_FOCUS, {});
+    return 'bar';
+  }
+  if (sender === w.webContents) {
+    page.webContents.focus();
+    return 'page';
+  }
+  return null;
 }
 
 /**

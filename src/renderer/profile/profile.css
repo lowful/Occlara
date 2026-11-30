@@ -221,3 +221,7 @@ html, body { width: 100%; height: 100%; background: var(--bg); overflow: hidden;
    left stay the page's one hero, at the display numeral. */
 .pr-title { font-family: var(--font-mono); font-size: 12px; font-weight: 500; letter-spacing: var(--track-eyebrow); text-transform: uppercase; color: var(--accent-2); }
 .pr-sec, .pr-hero { padding: 26px 28px; background: var(--card); box-shadow: none; border: 1px solid var(--line); border-radius: var(--r-panel); }
+
+/* A checkout button held while one opens (profile.js holdCheckout): ui.css's
+   disabled look on a button that keeps the keyboard. */
+#pr-buy[aria-disabled="true"], .pr-gift[aria-disabled="true"] { opacity: 0.4; cursor: default; }

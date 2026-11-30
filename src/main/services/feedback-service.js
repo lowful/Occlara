@@ -13,7 +13,7 @@ const Links = require('../../shared/chat-links');
  *                   Null mid match.
  *   prepare(file)   one picture the player picked, pasted or dropped:
  *                   { type, size, bytes }. Checked (PNG, JPG or WebP, at most
- *                   5 MB, its bytes really an image), downscaled to at most
+ *                   20 MB, its bytes really an image), downscaled to at most
  *                   1600 px on its long side and recompressed to JPEG HERE,
  *                   then held under a token until it is sent. The page gets
  *                   the token and a small preview, never the bytes back.
@@ -22,7 +22,8 @@ const Links = require('../../shared/chat-links');
  *   send(report)    { kind, text, tokens, withReview }: the words scrubbed of
  *                   the Riot ID, any licence key and any email, the pictures
  *                   held, the version, Windows, the game, and the last
- *                   review's id only when the player ticked it, POSTed to
+ *                   review's id and its match by its words (the words' first
+ *                   line) only when the player ticked it, POSTed to
  *                   /api/feedback with the account's own auth.
  *
  * Built with its effects passed in, so test-feedback.js drives it.
@@ -39,7 +40,8 @@ const Links = require('../../shared/chat-links');
  * @param deps.email()      the account's email, only to take it out of the words
  * @param deps.gameLabel()  the game's name as the page shows it
  * @param deps.signedIn()   whether a report would carry any auth at all (may be async)
- * @param deps.chatMatch(reviewId)  a reported chat's match: { reviewId, map, agent, mode, result, score, day } or null
+ * @param deps.chatMatch(reviewId)  a reported chat's match: { reviewId, map, agent, mode, result, score, day, matchId } or null
+ *                   (ask-coach.js reportMatch; matchId, Riot's, only for the server's name set lookup)
  */
 const ROUTE = '/api/feedback';
 const SEND_MS = 30000;
@@ -126,9 +128,14 @@ function createFeedback(deps) {
     if (tokens.length > F.MAX_IMAGES) return said(false, 'many');
     const pictures = tokens.map((t) => held.get(t)).filter(Boolean);
     if (pictures.length !== tokens.length) return said(false, 'image');
-    const text = F.scrubText(raw, { riotId: safe(d.riotId), email: safe(d.email) });
+    const words = F.scrubText(raw, { riotId: safe(d.riotId), email: safe(d.email) });
     let row = null;
     if (r.withReview === true) { try { row = d.lastReview ? d.lastReview() : null; } catch { row = null; } }
+    // ATTACH IT (the review of 9.2.2): the review's id means nothing off this
+    // PC, so its match goes by its words too (feedback.js aboutLine), at the
+    // head of the report's words when the whole fits the server's 4,000, and
+    // left out when it does not, the words never cut for it (textWithAbout).
+    const text = F.textWithAbout(words, row ? F.aboutLine(matchLabel(row)) : null);
     const body = {
       kind: r.kind,
       text,
@@ -228,6 +235,15 @@ function said(ok, error) {
 
 function safe(fn) {
   try { return typeof fn === 'function' ? fn() : null; } catch { return null; }
+}
+
+/**
+ * A library row's match in fields (chat-context.js labelOf, the words a
+ * reported chat's match is named by), or null. Required here, not at the top:
+ * it is read only when a report is sent with its review.
+ */
+function matchLabel(row) {
+  try { return require('../../shared/chat-context').labelOf(row); } catch { return null; }
 }
 
 function toBuffer(b) {

@@ -41,11 +41,13 @@ const { el, gradeTone } = window.GradeView;
 const EMPTY = {
   none: ['No matches yet', 'Press Start, play a match, and its deaths and highlights land here when the review opens.'],
   quiet: ['Nothing to show yet', 'Your saved matches have no deaths or highlights on record. A match checked against Riot\'s record fills this page.'],
+  failed: ['Your matches could not be read', 'Something went wrong reading your saved matches. Try again in a moment.'],
 };
 // League has deaths and no highlights: its own words where the page names them.
 const EMPTY_LOL = {
   none: ['No games yet', 'Press Start, play a game, and its deaths land here when the review opens.'],
   quiet: ['Nothing to show yet', 'Your saved games have no deaths on record.'],
+  failed: ['Your games could not be read', 'Something went wrong reading your saved games. Try again in a moment.'],
 };
 const SUB = {
   valorant: 'Every death and highlight from your matches, the clips kept beside them.',
@@ -66,6 +68,8 @@ const MORE_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentC
 let game = null;
 let data = null;
 let ask = 0;
+let dataGame = null;     // the game the data on screen was read for
+let readFailed = false;  // the read on screen failed: the empty card says so, with Try again
 // The filters (9.1): the kind, the repeated mistake (a compilation chip or
 // its dropdown, the same state), and the match's map, agent and result.
 const state = { kind: 'all', pattern: null, map: '', agent: '', result: '' };
@@ -309,7 +313,8 @@ function matchHead(m) {
   // and a line saying "No result" over every League match said nothing.
   const said = resultText(m);
   if (said) head.append(el('span', 'mo-res ' + resultClass(m.result), said));
-  const who = el('span', 'mo-who', [[m.title, m.map ? `on ${m.map}` : null].filter(Boolean).join(' '), m.mode].filter(Boolean).join(', '));
+  // A League match's mode and its map can be one name (the Rift): said once.
+  const who = el('span', 'mo-who', [[m.title, m.map ? `on ${m.map}` : null].filter(Boolean).join(' '), m.mode === m.map ? null : m.mode].filter(Boolean).join(', '));
   const when = el('span', 'mo-when', fmtWhen(m.at));
   head.append(who, when);
   if (m.grade && typeof m.grade.score === 'number') {
@@ -712,6 +717,7 @@ function paint(first) {
   const empty = $('mo-empty');
   empty.hidden = any;
   $('mo-log').hidden = !any;
+  $('mo-retry').hidden = !readFailed;
   if (!any) {
     $('mo-comp').hidden = true;
     $('mo-reel').hidden = true;
@@ -720,7 +726,7 @@ function paint(first) {
     $('mo-hero').replaceChildren();
     $('mo-hero').hidden = true;
     const words = game === 'lol' ? EMPTY_LOL : EMPTY;
-    const [title, hint] = matches.length ? words.quiet : words.none;
+    const [title, hint] = readFailed ? words.failed : matches.length ? words.quiet : words.none;
     $('mo-empty-title').textContent = title;
     $('mo-empty-hint').textContent = hint;
     return;
@@ -746,18 +752,48 @@ function paint(first) {
   }
 }
 
+/*
+ * THE KEYBOARD ON TRY AGAIN, when a read lands and the button goes (its own or
+ * a saved review's push): to the first moment, else the list's title, else
+ * the empty card's, never the body. Put there by the pointer it scrolls
+ * nothing, or the page would open past its hero on the list below it.
+ */
+const keyed = (n) => { try { return n.matches(':focus-visible'); } catch { return true; } };
+function firstPlace() {
+  const row = $('mo-log').hidden ? null : $('mo-list').querySelector('.mo-row .mo-open');
+  if (row) return row;
+  const head = $('mo-log').hidden ? $('mo-empty-title') : $('mo-log-title');
+  if (!head.hasAttribute('tabindex')) head.setAttribute('tabindex', '-1');
+  return head;
+}
+
 // After a delete, for a moment: where the keyboard belongs once the page is
 // painted again ({ key, fromHero, until }), so a repaint that removes the
 // focused button (main's push after the delete) never leaves it on the body.
 let refocus = null;
 
+/*
+ * A READ THAT FAILED IS NO EMPTY LIBRARY (after 9.2.2). safeHandle answers a
+ * throw in main as { ok: false, error }, and the page painted that as "No
+ * matches yet" over every match the player has. A failed read now keeps the
+ * same game's last good read on screen; with none to keep (the first read, or
+ * another game's on screen, which is never shown under this one's name) the
+ * empty card says the matches could not be read, with Try again.
+ */
 async function load() {
   const mine = ++ask;
   const got = await api.getMoments(game).catch(() => null);
   if (mine !== ask) return;
-  data = got && !got.error ? got : { matches: [], compilation: [], counts: { matches: 0, deaths: 0, highlights: 0, clips: 0 }, clipsNote: null };
+  const good = !!(got && !got.error && got.ok !== false && Array.isArray(got.matches));
+  if (!good && data && !readFailed && dataGame === game) return;
+  const retry = $('mo-retry');
+  const onRetry = good && document.activeElement === retry ? { preventScroll: !keyed(retry) } : null;
+  readFailed = !good;
+  dataGame = game;
+  data = good ? got : { matches: [], compilation: [], counts: { matches: 0, deaths: 0, highlights: 0, clips: 0 }, clipsNote: null };
   closeMenu(false);
   paint(risen !== game);
+  if (onRetry) firstPlace().focus(onRetry);
   if (refocus && !cf.open) {
     const r = refocus;
     if (Date.now() > r.until) { refocus = null; return; }
@@ -951,8 +987,17 @@ function askDelete(m, x, back) {
 // ── The confirm (9.1) ─────────────────────────────────────────────────────
 // Over the page, the page behind inert; the safe answer has the keyboard,
 // Esc is the safe answer, and Tab stays inside. Yes runs once.
-const cf = { open: false, run: null, back: null };
+//
+// WHILE YES RUNS IT WAITS FOR IT (9.2.3, Matches' rule). Main tries a clip
+// another program holds again for about four seconds (index.js deleteClip,
+// freeClips), and Esc and the veil closed the confirm as if the clip were
+// kept while it went all the same; a confirm opened meanwhile was then
+// closed by the first one's end, and its keyboard target taken by the first.
+// So while it runs (`cf.running`) nothing closes it but its own end, and no
+// other opens.
+const cf = { open: false, run: null, back: null, running: false };
 function askConfirm(o) {
+  if (cf.running) return;
   closeMenu(false);
   closeStore(false);
   cf.open = true;
@@ -973,7 +1018,7 @@ function askConfirm(o) {
   $('mo-cf-no').focus();
 }
 function closeConfirm() {
-  if (!cf.open) return;
+  if (!cf.open || cf.running) return;
   cf.open = false;
   cf.run = null;
   const host = $('mo-confirm');
@@ -990,9 +1035,10 @@ $('mo-cf-yes').addEventListener('click', async () => {
   const run = cf.run;
   if (!run) return;
   cf.run = null;
+  cf.running = true;
   $('mo-cf-yes').disabled = true;
   $('mo-cf-no').disabled = true;
-  try { await run(); } finally { closeConfirm(); }
+  try { await run(); } finally { cf.running = false; closeConfirm(); }
 });
 $('mo-confirm').addEventListener('click', (e) => { if (e.target === $('mo-confirm')) closeConfirm(); });
 
@@ -1387,6 +1433,8 @@ if (window.Motion && typeof window.Motion.onAmbient === 'function') window.Motio
 // A page of the main window has no window of its own to close.
 const closeWindow = () => { if (!(window.occlaraEmbedded && window.occlaraEmbedded())) api.close(); };
 $('close').addEventListener('click', closeWindow);
+// A read that failed asks again (load, above, which hands the keyboard on).
+$('mo-retry').addEventListener('click', () => { $('mo-retry').focus(); load(); });
 
 (async () => {
   const st = await api.getState().catch(() => null);

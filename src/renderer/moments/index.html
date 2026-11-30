@@ -60,10 +60,12 @@
       <!-- Asking main. -->
       <p id="mo-wait" class="mo-wait" aria-live="polite">Reading your matches</p>
 
-      <!-- Nothing saved yet, or nothing in the saved matches. -->
+      <!-- Nothing saved yet, nothing in the saved matches, or a read that
+           failed (with Try again, never "No matches yet" over saved ones). -->
       <section id="mo-empty" class="mo-sec" hidden>
         <h3 id="mo-empty-title" class="mo-title"></h3>
         <p id="mo-empty-hint" class="mo-hint"></p>
+        <button id="mo-retry" class="btn btn-ghost md" type="button" hidden>Try again</button>
       </section>
 
       <!-- THE HERO (9.1, the owner's item 13): ONE, the player's best recent

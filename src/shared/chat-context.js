@@ -38,8 +38,11 @@
  */
 
 const DATA = require('./valorant-data.generated.json');
+// A League game's map and mode by their names (9.2.3).
+const Display = require('./display');
 const { secondPistol } = require('./breakdown');
 const { killFeedOf, savedOwnSide } = require('./valorant-verify');
+const unevenness = require('./uneven');
 
 // A match recording was stopped in the middle of may still be being played
 // for this long: one stopped in round 2 can run another hour with overtime.
@@ -456,6 +459,10 @@ function cardOf(c, review, pistols) {
       ...(r.afk === true || r.inSpawn === true ? { afk: true } : {}),
       // How the round ended, Riot's word (the context audit), only where the card has it.
       ...(typeof r.end === 'string' && r.end ? { end: r.end } : {}),
+      // A side short of five in the round, or not ruled out (9.2.3,
+      // riot-rounds.js unevenRounds), and which, only where the card has it:
+      // the server's prompt gives no standing of it (chat-prompt.js cardOf).
+      ...unevenness.carried(r),
     } : null,
     derived: derivedOf(c),
     screen: spot || ult || digits.length ? { spot, ult: ult ? 'ready' : null, lookDigits: digits } : null,
@@ -564,10 +571,38 @@ function valorantMatch(review) {
   };
 }
 
+/**
+ * A LEAGUE GAME BY ITS NAMES (9.2.3). The review keeps the API's ids ('Map11',
+ * 'CLASSIC'), and shown and sent as they came the page asked for the player
+ * "Go through my Map11 Ahri match with me", and the model, told to name the
+ * mode, called the game CLASSIC. What the player reads and the server is told
+ * are their names (display.js lolMap, lolMode), in both shapes; a map that
+ * only says the mode again is left out, as the library's rows leave it
+ * (review-store.js listed): the Rift, "Summoner's Rift" in both.
+ */
+function lolNames(review) {
+  const g = (review && review.game) || {};
+  const mode = Display.lolMode(g.mode) || null;
+  const map = Display.lolMap(g.map) || null;
+  return { mode, map: map === mode ? null : map };
+}
+
+/** The map a review is named by: a League game's by its name, a Valorant match's as it is. */
+function mapWords(game, review) {
+  const r = review || {};
+  return game === 'lol' || r.kind === 'lol' ? lolNames(r).map : (r.game && r.game.map) || null;
+}
+
+// A death beside one that may have been an ally's has no fact on the review
+// (lol-review.js deathList): said as what it is, never sent as an empty one.
+const UNSURE_FACT = 'Not known whether an ally died near it.';
+
 /*
  * A LEAGUE GAME IS ITS COMPUTED REVIEW ALONE: the scoreline, the grade, the
- * lists, every death by the game's clock with its one fact. Never the
- * summoner name the recorder kept (`game.me`).
+ * lists, every death by the game's clock with its one fact, where the game's
+ * list of kills could say which deaths were the player's (lol-review.js
+ * deathList; none otherwise). Never the summoner name the recorder kept
+ * (`game.me`).
  */
 function lolMatch(review) {
   const g = review.game || {};
@@ -578,7 +613,7 @@ function lolMatch(review) {
   if (review.next && review.next.title) facts.push(`The lesson to work on next: ${review.next.title}.`);
   return {
     id: review.id || null, at: fin(review.at) ? review.at : null, day: dayOf(review.at),
-    champion: g.champion || null, role: g.role || null, mode: g.mode || null, durationSec: fin(g.durationSec) ? g.durationSec : null,
+    champion: g.champion || null, role: g.role || null, mode: lolNames(review).mode, durationSec: fin(g.durationSec) ? g.durationSec : null,
     result: g.result || null,
     scoreline: { kills: sl.kills, deaths: sl.deaths, assists: sl.assists, cs: sl.cs, csAt10: sl.csAt10, ward: sl.ward, level: sl.level },
     grade: review.grade && fin(review.grade.score) ? {
@@ -590,7 +625,7 @@ function lolMatch(review) {
       strengths: (ins.strengths || []).map(entryOf).filter(Boolean),
       missed: (ins.missed || []).map(entryOf).filter(Boolean),
     },
-    deaths: (Array.isArray(review.deathList) ? review.deathList : []).map((d) => ({ n: d.n, atSec: d.atSec, fact: d.fact })),
+    deaths: (Array.isArray(review.deathList) ? review.deathList : []).map((d) => ({ n: d.n, atSec: d.atSec, fact: d.fact || UNSURE_FACT })),
     facts,
   };
 }
@@ -668,7 +703,7 @@ function startersOf(review) {
   return {
     walk: looked ? looked.n : lost.length ? lost[0].n : null,
     agent: (r.game && (r.game.agent || r.game.champion)) || null,
-    map: (r.game && r.game.map) || null,
+    map: mapWords(null, r),
     riotOnly: r.source === 'riot',
     lol: r.kind === 'lol',
   };
@@ -742,8 +777,9 @@ function oldText(game, at, review) {
   const r = review || {};
   const g = r.game || {};
   const lines = [];
+  const mode = game === 'lol' || r.kind === 'lol' ? lolNames(r).mode : g.mode;
   lines.push(`${game} match on ${new Date(at).toLocaleDateString([], { month: 'short', day: 'numeric' })}: `
-    + [g.map, g.agent || g.champion, g.mode, g.result, g.score].filter(Boolean).join(', ') + '.');
+    + [mapWords(game, r), g.agent || g.champion, mode, g.result, g.score].filter(Boolean).join(', ') + '.');
   const sl = r.scoreline || {};
   if (typeof sl.kills === 'number') lines.push(`Scoreline ${sl.kills}/${sl.deaths}/${sl.assists}${sl.acs ? `, ACS ${sl.acs}` : ''}.`);
   const gr = r.grade;
@@ -781,6 +817,6 @@ function oldStats(st) {
 module.exports = {
   HOLD_MS, LIST_SIZE, MAX_ROUNDS, ROUND_LIST, held, holdEndsAt, chatList, pickMatch, mapNamed, roundOf, roundsOf, pistolsOf, build, startersOf,
   needsFill, applyRoundRecord, fillRefused, oldText, oldStats, labelOf, dayOf, phraseHit, lookDigits, feedOf, derivedOf,
-  trackerOf, oldFacts, PHRASES, MATCH_WORDS, ROUND_DIGITS, R_LABEL, ROUND_SPELLED, PISTOL, LOOK_DIGIT,
+  trackerOf, oldFacts, lolNames, mapWords, UNSURE_FACT, PHRASES, MATCH_WORDS, ROUND_DIGITS, R_LABEL, ROUND_SPELLED, PISTOL, LOOK_DIGIT,
   DEATH_LINE, ALIVE_LINE, KILLS_LINE, TRADES_LINE, CLUTCH_LINE,
 };

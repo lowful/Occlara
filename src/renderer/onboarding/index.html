@@ -34,11 +34,16 @@
       </div>
       <!-- Three ruled steps, each its index, its title and one line. -->
       <ol class="steps">
-        <li><span class="n">1</span><div><b>Press Start before your match</b><span>Set your game to Windowed Fullscreen and press Start. While you play, Occlara shows only the map, your agent, the score and the round, each switchable in Settings, and never coaches.</span></div></li>
-        <!-- No agent to confirm since 8.4.4: the engine reads it off the
-             player's own ability bar in the match (coaching-engine.js
-             lookForAgent), and nothing on the sidebar asks for it. -->
-        <li><span class="n">2</span><div><b>Just play</b><span>Nothing asks which agent you are on. Occlara reads it off your own ability bar during the match.</span></div></li>
+        <!-- No agent while you play: the look that would read it off the
+             player's own ability bar is off (coaching-engine.js
+             AGENT_LOOKS_PER_MATCH 0, agent-hud.md "And the look is off"), so
+             the Recording screen never has one to show. Put "your agent"
+             back here, and in step 2, the day the look is turned on. -->
+        <li><span class="n">1</span><div><b>Press Start before your match</b><span>Set your game to Windowed Fullscreen and press Start. While you play, Occlara shows only the map, the score and the round, each switchable in Settings, and never coaches.</span></div></li>
+        <!-- No agent to confirm since 8.4.4, and none read in the match
+             while the look is off: the review takes it from Riot's record
+             once the match links (agent-hud.md), and nothing asks for it. -->
+        <li><span class="n">2</span><div><b>Just play</b><span>Nothing asks which agent you are on. Your review takes it from Riot's record of the match.</span></div></li>
         <li><span class="n">3</span><div><b>Read your graded review</b><span>It opens when the match ends: a grade out of 100, your repeated mistakes, what went well and what you missed.</span></div></li>
       </ol>
     </section>
@@ -118,7 +123,7 @@
         <div class="ob-opt has-res">
           <button type="button" class="ob-opt-main" id="ob-rec" role="radio" aria-checked="true">
             <span class="ob-opt-title">Record gameplay <span class="ob-tag" id="ob-rec-tag" hidden>Recommended</span></span>
-            <span class="ob-opt-text">Recorded at about 30 fps for clips of your deaths, kept on this PC. For the smoothest game, turn off NVIDIA Instant Replay, AMD ReLive or Xbox Game Bar capture while Occlara records.</span>
+            <span class="ob-opt-text">Recorded on this PC at about 30 fps, for clips of your deaths. For the smoothest game, turn off NVIDIA Instant Replay, AMD ReLive or Xbox Game Bar capture while Occlara records.</span>
           </button>
           <div class="ob-res seg" id="ob-res" role="radiogroup" aria-label="Recording quality">
             <button type="button" data-res="480" role="radio" aria-checked="false">480p</button>

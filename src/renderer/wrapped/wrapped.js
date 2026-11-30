@@ -367,7 +367,7 @@
       if (s.beaten) duel.append(side(s.beaten, 'The one you beat', 420, true));
       if (s.still) duel.append(side(s.still, 'Still to beat', 640, false));
       n.append(duel);
-      n.append(up(el('p', 'note', `Your ${s.recorded} recorded matches, the first ${s.side} against the last ${s.side}.`), 1300));
+      n.append(up(el('p', 'note', s.note), 1300));
       return { node: n, land: 1 };
     },
 
@@ -487,7 +487,7 @@
       const v = cardValue(s);
       const save = el('button', 'wr-cta primary', 'Save image');
       save.type = 'button';
-      save.addEventListener('click', async (e) => { e.stopPropagation(); said.textContent = (await window.WrappedCard.save(v)) ? 'Saved. Windows asked where to keep it.' : 'The image could not be saved.'; });
+      save.addEventListener('click', async (e) => { e.stopPropagation(); said.textContent = (await window.WrappedCard.save(v)) ? 'Windows asks where to keep it.' : 'The image could not be saved.'; });
       const copy = el('button', 'wr-cta', 'Copy image');
       copy.type = 'button';
       copy.addEventListener('click', async (e) => { e.stopPropagation(); said.textContent = (await window.WrappedCard.copy(v)) ? 'Copied. Paste it anywhere.' : 'The image could not be copied.'; });

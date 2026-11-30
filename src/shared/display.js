@@ -31,6 +31,11 @@
  *   and the trend chart all say it with these two, where Clips said
  *   "Nov 28, 8:24 AM" and Practice "Sat, Nov 28" for a match played today.
  *
+ *   A LEAGUE MODE BY ITS NAME (9.2.3): "Summoner's Rift", never the API's
+ *   'CLASSIC' (lolMode), on the rows, the review's line, its Verdict and the
+ *   breakdown's queues alike. And a League map by its name, "Howling Abyss",
+ *   never the API's 'Map12' (lolMap).
+ *
  * A plain file in both worlds, like killfeed.js: required in main, shared
  * modules and the tests, and loaded by a page as
  *   <script src="../../shared/display.js"></script>
@@ -228,10 +233,76 @@
     return `${matchDay(t, now)}, ${new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
   }
 
+  // ── A League mode by its name ────────────────────────────────────────────
+
+  /*
+   * THE NAME, NOT THE ID (9.2.3). The League recorder keeps the Live Client
+   * Data API's gameMode as it comes, an id: the Rift is 'CLASSIC', Arena
+   * 'CHERRY'. Shown as it came, every League row read "CLASSIC" where a
+   * result would be, and the review's line and its Verdict "Ahri · Mid ·
+   * CLASSIC · 30:00". The id stays saved (the breakdown groups by it, with
+   * these names); only what is shown is the name.
+   */
+  const LOL_MODES = {
+    CLASSIC: "Summoner's Rift", ARAM: 'ARAM', CHERRY: 'Arena', SWIFTPLAY: 'Swiftplay', URF: 'URF', ARURF: 'ARURF',
+    ONEFORALL: 'One for All', NEXUSBLITZ: 'Nexus Blitz', ULTBOOK: 'Ultimate Spellbook', PRACTICETOOL: 'Practice Tool',
+    TUTORIAL: 'Tutorial',
+  };
+
+  /*
+   * THE MODES THAT ARE NO GAME (9.2.3): the practice tool, the tutorials
+   * (TUTORIAL_MODULE_1 and on) and Teamfight Tactics, another game served by
+   * the same client. Never recorded (lol-recorder.js NO_GAME), and no game of
+   * the breakdown's if one was saved before (breakdown.js lolMode).
+   */
+  const LOL_NO_GAME = /^(?:PRACTICETOOL|TUTORIAL|TFT)/i;
+
+  /**
+   * A League mode as shown: "Summoner's Rift" for 'CLASSIC', "Arena" for
+   * 'CHERRY', a tutorial's module as "Tutorial", an id the list has not met
+   * in words ("DOOMBOTSTEEMO" as "Doombotsteemo"), a name already as it is,
+   * and '' for none, never the Rift made up for a mode not recorded.
+   */
+  function lolMode(mode) {
+    const s = typeof mode === 'string' ? mode.trim() : '';
+    if (!s) return '';
+    const up = s.toUpperCase();
+    if (Object.prototype.hasOwnProperty.call(LOL_MODES, up)) return LOL_MODES[up];
+    if (/^TUTORIAL/.test(up)) return LOL_MODES.TUTORIAL;
+    for (const k of Object.keys(LOL_MODES)) if (LOL_MODES[k].toUpperCase() === up) return LOL_MODES[k];
+    if (s === up && /^[A-Z0-9_]+$/.test(s)) {
+      const words = s.replace(/_+/g, ' ').trim().toLowerCase();
+      return words.charAt(0).toUpperCase() + words.slice(1);
+    }
+    return s;
+  }
+
+  /*
+   * THE MAP BY ITS NAME (9.2.3). The recorder keeps gameData.mapName as it
+   * comes too, "Map" and Riot's map number: shown as it came, every League
+   * row and Clips line read "Ahri on Map11". The numbers of the maps a League
+   * game is played on, Arena's by its mode's own name (what the map itself is
+   * called is not checked against a live game), and nothing for one the list
+   * has not met, never the id as it came: the mode already says what was played.
+   */
+  const LOL_MAPS = { 11: "Summoner's Rift", 12: 'Howling Abyss', 30: 'Arena' };
+
+  /**
+   * A League map as shown: "Summoner's Rift" for 'Map11', a name already as
+   * it is, and '' for none or for a map number the list has not met.
+   */
+  function lolMap(map) {
+    const s = typeof map === 'string' ? map.trim() : '';
+    const m = /^map(\d+)$/i.exec(s);
+    if (!m) return s;
+    return Object.prototype.hasOwnProperty.call(LOL_MAPS, m[1]) ? LOL_MAPS[m[1]] : '';
+  }
+
   return {
     NAMES, grade, gradeWords, gradeDelta,
     ratingPoints, rating, ratingDelta, ratingMove, moveWay, ratingWords,
     inSentence, addNames, AGENTS, MAPS,
     matchDay, matchWhen,
+    LOL_MODES, LOL_NO_GAME, lolMode, LOL_MAPS, lolMap,
   };
 });

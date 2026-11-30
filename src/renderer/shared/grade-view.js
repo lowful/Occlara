@@ -85,11 +85,18 @@
    * long one its tooltip; both say only what the row itself shows. One rule
    * for Matches and Home's recent matches, so the two never word one row two
    * ways. League keeps no result or score, so its row is never "too little
-   * read" for want of one (`m.game === 'lol'`).
+   * read" for want of one (`m.game === 'lol'`), and one stopped while the
+   * game was away says so in League's words.
    */
   function whyUngraded(m) {
     const r = m || {};
     if (r.locked) return ['No games left, not graded', 'Saved while your account had no games left, so it was not graded. Open it for what Riot recorded.'];
+    // A League game stopped while it was away (a crash, a reconnect: index.js
+    // finishLolGameNow marks it), in League's words: its screen is never read.
+    // Two facts and no cause between them: a game that had really ended with
+    // no GameEnd seen (a player who leaves early) is saved the same, and Stop
+    // measured nothing less than waiting out the grace would have.
+    if (r.stoppedLive && r.game === 'lol') return ['Stopped early, not graded', 'Stop was pressed while this game was away, and too little of it was measured to grade it. Open it to see what was.'];
     if (r.stoppedLive && !r.result) return ['Stopped early, not graded', 'Stop was pressed before this match ended, so too little of it was read to grade. Open it for what was read.'];
     if (r.game === 'lol') return ['Not enough measured to grade', 'Not enough of this game was measured to grade it. Open it to see what was.'];
     if (!r.result && !r.score) return ['Too little read to grade', 'Too little of this match was read to grade it: its score was never on screen long enough. Open it for what was read.'];
@@ -380,7 +387,7 @@
    */
   const CHECKING = {
     riot: { pill: 'Checking', title: "Being checked against Riot's record",
-      sub: 'Riot publishes a match 1 to 4 minutes after it ends. Its grade shows here once the review is complete.' },
+      sub: 'Riot publishes a match 90 seconds to four minutes after it ends. Its grade shows here once the review is complete.' },
     screen: { pill: 'Writing', title: 'The review is being written',
       sub: 'Its grade shows here once the review is complete.' },
   };

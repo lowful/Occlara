@@ -251,8 +251,32 @@ function patternChips(p, total, bad) {
   return box;
 }
 
-/** @param byId  the listed rows by id, for each match's tooltip on the trend */
+let patternsGame = null;   // the game whose patterns are on screen, or the line that they could not be read
+
+/**
+ * @param p     patterns.summarise(), or a read that failed: safeHandle's
+ *              { ok: false, error } to a throw in main, or no answer. One that
+ *              failed keeps this game's patterns on screen; with none, it says
+ *              so with Try again. It read as "Play two matches and this shows
+ *              what keeps happening" beside an average with no number.
+ * @param byId  the listed rows by id, for each match's tooltip on the trend
+ */
 function paintPatterns(p, byId) {
+  const read = !!p && p.ok !== false && !p.error;
+  if (!read && patternsGame === game) return;
+  patternsGame = game;
+  const retry = $('p-retry');
+  const onRetry = read && document.activeElement === retry ? { preventScroll: !keyed(retry) } : null;
+  retry.hidden = read;
+  if (onRetry) focusTitle(onRetry);
+  if (!read) {
+    $('p-sub').textContent = 'Your patterns could not be read. Something went wrong, try again in a moment.';
+    $('p-avg').hidden = true;
+    paintTrend([], null, null, byId);
+    paintCats([], 0);
+    $('p-lists').replaceChildren();
+    return;
+  }
   $('p-avg').hidden = p.average === null;
   $('p-avg-num').textContent = p.average === null ? '' : p.average;
   // THE AVERAGE NAMES ITS WINDOW (9.1 fix): Matches says "Average" under
@@ -846,6 +870,7 @@ async function refreshRiotId() {
 let imp = { state: 'idle' };
 let impCard = null;
 let impNote = '';
+let impPicking = false;   // a press of Import a recording not answered yet (below)
 const IMP_STEPS = { saved: 'Saving the match', riot: "Getting Riot's record", deaths: 'Checking the deaths',
   look: 'Looking at your deaths', writing: 'Writing the review' };
 const clockOf = (sec) => {
@@ -874,7 +899,7 @@ function paintImport() {
   const box = $('imp');
   const visible = !!lock || choosing || running || ['review', 'done', 'failed'].includes(s.state) || !!impNote;
   box.hidden = game !== 'valorant' || !visible;
-  $('imp-go').disabled = running || s.state === 'review';
+  $('imp-go').disabled = running || s.state === 'review' || impPicking;
   if (box.hidden) return;
   let title = s.fileName || 'Import a recording';
   let line = impNote;
@@ -923,13 +948,30 @@ function takeImport(s) {
   paintImport();
 }
 
+/*
+ * ONE PICKER AT A TIME (9.2.3). A press waits for the plan's gate (up to
+ * 15 s) and then for Windows' Open dialog, and the button stayed live through
+ * both: a player who saw nothing happen pressed again and got a second gate
+ * call and a second picker, each file probed and Riot's matches listed again,
+ * the second choice replacing the first. So the button waits, disabled, from
+ * the press until main answers (and main shares one picker between two asks,
+ * owned by the window: import-video.js pick, index.js chooseFile).
+ */
 $('imp-go').addEventListener('click', async () => {
-  const got = await window.occlara.getImport(true).catch(() => null);
-  if (!got || got.sealed) return;
-  impCard = got.card;
-  impNote = got.card ? '' : 'Imports are not available right now. Try again shortly.';
-  if (!got.card || got.card.allowed === false) { imp = got.status || imp; paintImport(); return; }
-  takeImport(await window.occlara.pickImport().catch(() => null));
+  if (impPicking) return;
+  impPicking = true;
+  $('imp-go').disabled = true;
+  try {
+    const got = await window.occlara.getImport(true).catch(() => null);
+    if (!got || got.sealed) return;
+    impCard = got.card;
+    impNote = got.card ? '' : 'Imports are not available right now. Try again shortly.';
+    if (!got.card || got.card.allowed === false) { imp = got.status || imp; return; }
+    takeImport(await window.occlara.pickImport().catch(() => null));
+  } finally {
+    impPicking = false;
+    paintImport();
+  }
 });
 $('imp-start').addEventListener('click', async () => {
   const id = $('imp-pick').hidden ? null : $('imp-match').value || null;
@@ -1286,6 +1328,9 @@ const DELETE_ERRORS = {
 let confirmFor = null;   // { m, back } the dialog is asking about
 
 function askDelete(m) {
+  // One delete at a time: the dialog waits for its answer (closeConfirm), and
+  // a row reached behind it opens no second one over it.
+  if (deleting > 0) return;
   const box = $('m-confirm');
   const what = [nameOf(m), m.result ? [m.result, scoreText(m.score)].filter(Boolean).join(' ') : null, whenOf(m.at)].filter(Boolean).join(', ');
   $('m-confirm-what').textContent = what + '.';
@@ -1296,6 +1341,7 @@ function askDelete(m) {
   const go = $('m-confirm-go');
   go.disabled = false;
   go.textContent = 'Delete match';
+  $('m-confirm-keep').disabled = false;
   const item = [...$('list').querySelectorAll('.m-item')].find((it) => it.dataset.id === m.id) || null;
   confirmFor = { m, back: item && item.querySelector('.m-more') };
   box.hidden = false;
@@ -1305,9 +1351,19 @@ function askDelete(m) {
   $('m-confirm-keep').focus();
 }
 
+/*
+ * A DELETE UNDER WAY IS NOT KEPT (9.2.3). Main tries a file another program
+ * holds again for about four seconds (index.js deleteMatch), and Keep it,
+ * Escape and a press on the backdrop used to close the dialog as if the
+ * match were kept: the delete went on, the row folded away a moment later,
+ * and a refusal ('held') was written into the closed dialog. So while one is
+ * asked of main the dialog waits for its answer, Keep it disabled with
+ * Delete, and the answer closes it or says why it stayed.
+ */
 function closeConfirm(refocus) {
   const box = $('m-confirm');
   if (box.hidden) return;
+  if (deleting > 0) return;
   const back = confirmFor && confirmFor.back;
   confirmFor = null;
   box.hidden = true;
@@ -1340,11 +1396,14 @@ async function doDelete() {
   if (!confirmFor) return;
   const { m } = confirmFor;
   const go = $('m-confirm-go');
+  const keep = $('m-confirm-keep');
   go.disabled = true;
+  keep.disabled = true;
   go.textContent = 'Deleting';
   deleting++;
   let r = null;
   try { r = await window.occlara.deleteMatch(m.id).catch(() => null); } finally { deleting = Math.max(0, deleting - 1); }
+  keep.disabled = false;
   if (!r || !r.ok) {
     go.disabled = false;
     go.textContent = 'Delete match';
@@ -1352,6 +1411,9 @@ async function doDelete() {
     $('m-confirm-error').textContent = err;
     $('m-confirm-error').hidden = false;
     if (r && r.error === 'gone') { closeConfirm(false); removeRow(m.id); return; }
+    // Kept: the keyboard back on Keep it, where the dialog opened, should
+    // the disabled button have let it go.
+    if (!$('m-confirm').contains(document.activeElement)) keep.focus();
     loadHeld();
     return;
   }
@@ -1360,13 +1422,18 @@ async function doDelete() {
 }
 
 /** The keyboard to the row whose id is given, else the list's first, else the page's title. */
-function focusRow(id) {
+function focusRow(id, opts) {
   const items = [...$('list').querySelectorAll('.m-item')];
   const target = (id && items.find((it) => it.dataset.id === id)) || items[0] || null;
   const b = target && target.querySelector('.m-row');
-  if (b) { b.focus(); return; }
+  if (b) b.focus(opts);
+  else focusTitle(opts);
+}
+
+/** The keyboard on the page's own title, where there is no row for it. */
+function focusTitle(opts) {
   const h = document.querySelector('.sheet > header .h-brand h2');
-  if (h) { h.tabIndex = -1; h.focus(); }
+  if (h) { h.tabIndex = -1; h.focus(opts); }
 }
 
 /**
@@ -1581,13 +1648,45 @@ function paintWhen(rows) {
   });
 }
 
+/*
+ * A READ THAT FAILED IS NO EMPTY LIBRARY (after 9.2.2, as Clips says it).
+ * safeHandle answers a throw in main as { ok: false, error }, and the page
+ * painted that as "No matches yet" over every saved match. A failed read, or
+ * none at all, now keeps the same game's last good read on screen, the page
+ * as it was; with none to keep (the first read, or another game's list on
+ * screen, which is never shown under this one's name) the card says the
+ * matches could not be read, with Try again. An answer for a game no longer
+ * chosen paints nothing: the read for the game now chosen does.
+ */
+const FAILED = {
+  valorant: ['Your matches could not be read', 'Something went wrong reading your saved matches. Try again in a moment.'],
+  lol: ['Your games could not be read', 'Something went wrong reading your saved games. Try again in a moment.'],
+};
+let listGame = null;     // the game whose list is on screen
+let listFailed = false;  // what is on screen is a read that failed
+let listById = {};       // its rows by id, for the patterns' trend
+const keyed = (n) => { try { return n.matches(':focus-visible'); } catch { return true; } };
+
 async function load() {
+  const g = game;
   const [list, patterns, cfg] = await Promise.all([
-    window.occlara.listReviews(game), window.occlara.getPatterns(game),
+    window.occlara.listReviews(g).catch(() => null), window.occlara.getPatterns(g).catch(() => null),
     window.occlara.getConfig().catch(() => null),
   ]);
+  if (g !== game) return;
+  const good = Array.isArray(list);
+  // The list as it was; the patterns have a read of their own.
+  if (!good && listGame === g && !listFailed) { paintPatterns(patterns, listById); return; }
+  // THE KEYBOARD ON TRY AGAIN, when a read lands and the button goes (its own
+  // or a saved review's push): to the first row, or the page's title, never
+  // the body. Put there by the pointer it scrolls nothing: the first row sits
+  // under the chart and When you play, and the page opened past them both.
+  const retry = $('m-retry');
+  const onRetry = good && document.activeElement === retry ? { preventScroll: !keyed(retry) } : null;
+  listGame = g;
+  listFailed = !good;
   riotId = String((cfg && cfg.riotId) || '').trim();
-  const rows = Array.isArray(list) ? list : [];
+  const rows = good ? list : [];
   const host = $('list');
   closeMenu(false);
   host.replaceChildren();
@@ -1617,25 +1716,36 @@ async function load() {
     if (typeof window.occlaraOnShown === 'function') window.occlaraOnShown(rise); else rise();
   }
   $('empty').hidden = rows.length > 0;
-  $('empty').querySelector('.m-card-title').textContent = game === 'lol' ? 'No games yet' : 'No matches yet';
-  $('empty').querySelector('.empty').textContent = game === 'lol'
+  const failed = listFailed ? FAILED[game === 'lol' ? 'lol' : 'valorant'] : null;
+  $('empty').querySelector('.m-card-title').textContent = failed ? failed[0] : game === 'lol' ? 'No games yet' : 'No matches yet';
+  $('empty').querySelector('.empty').textContent = failed ? failed[1] : game === 'lol'
     ? 'Press Start before you queue and play a game: its graded review lands here when it ends, with every game after it.'
     : 'Press Start before you queue and play a match: its graded review lands here when it ends, with every match after it.';
+  // The one button the card ever holds, and only over a read that failed.
+  $('m-retry').hidden = !listFailed;
   paintChart(rows, deltas);
   paintWhen(rows);
   // The list's own heading, once a card stands over it.
   $('list-title').hidden = !rows.length || ($('m-chart').hidden && $('when').hidden);
   paintRR(game);
-  paintPatterns(patterns || { matches: 0, enough: false, grades: [], categories: [], average: null },
-    Object.fromEntries(rows.map((m) => [m.id, m])));
+  if (onRetry) focusRow(null, onRetry);
+  listById = Object.fromEntries(rows.map((m) => [m.id, m]));
+  paintPatterns(patterns, listById);
   paintBf();
-  await loadBreakdown();
+  // THE BREAKDOWN IS PATTERNS' ALONE (9.2.3): it is the folded line at the
+  // foot of #patterns, which the list page never shows (matches.css), and
+  // main builds it from every saved review whenever a save has cleared its
+  // cache, 0.3 s of main on 300 reviews, which the list page asked for on
+  // every save and its startup waited on. Patterns and Ask Coach ask for it.
+  if (document.documentElement.dataset.section !== 'list') await loadBreakdown();
 }
 
 // A page of the main window has no window of its own to close: the sidebar is
 // how a player leaves it.
 const closeWindow = () => { if (!(window.occlaraEmbedded && window.occlaraEmbedded())) window.occlara.close(); };
 $('close').addEventListener('click', closeWindow);
+// A read that failed asks again (load, above, which hands the keyboard on).
+for (const id of ['m-retry', 'p-retry']) $(id).addEventListener('click', () => { $(id).focus(); load(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeWindow(); });
 
 // ONE SURFACE, TWO PAGES (8.1; the Breakdown page folded into Patterns in
@@ -1681,7 +1791,7 @@ const SECTION_SUBS = { list: 'Every match you played, the newest first.', patter
   window.addEventListener('focus', () => { refreshRiotId(); });
   // A review saved or improved while this is open (Riot's record landing a few
   // minutes after the match, or a match graded from it) repaints the list, the
-  // patterns and the breakdown.
+  // patterns and, on Patterns, the breakdown (the list page never asks for it).
   // A delete asked, or a row folding away after one, holds the repaint
   // until it is gone (held, loadAfter), main's own push for it included.
   window.occlara.onReviews(() => { if (held()) { loadAfter = true; return; } load(); });

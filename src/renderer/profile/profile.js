@@ -24,6 +24,8 @@ const AGAIN_MS = 30 * 1000;
 
 let ask = 0;
 let askedAt = 0;
+// A review saved while the page was out of sight (9.2.3): asked for once it is back.
+let stale = false;
 let model = null;
 let billing = 'monthly';
 let segsReady = false;
@@ -81,6 +83,37 @@ function paintHero(h) {
   $('pr-retry').hidden = h.state !== 'error';
 }
 
+// ── One checkout a press (after 9.2.2) ─────────────────────────────────────
+// Buy and each Gift open the site's checkout in the browser, a new tab every
+// time, and nothing held them, so a double click opened two. A press is turned
+// away while one is with main and for a beat after it answers, where a double
+// click's second press lands, and its button is held for as long: aria-disabled and
+// dimmed (profile.css), never disabled, which dropped the keyboard from the
+// very button it pressed to the body, for good.
+const CHECKOUT_BEAT_MS = 1000;
+let checkoutHeld = false;
+/** Whether Buy has nothing to buy: signed in with no number it could (signed out it signs in). */
+const buyOff = () => !!model && !!model.signedIn && !quoteOf($('pr-games').value).ok;
+/**
+ * Every checkout button as the hold stands, and nothing else: the gift
+ * buttons (the Monthly and Yearly toggle builds them again) and Buy. Never
+ * paintBuy, whose note would put the default words back over what the press
+ * just said.
+ */
+function paintHeld() {
+  for (const b of [...document.querySelectorAll('#pr-gift-offers button'), $('pr-buy')]) b.setAttribute('aria-disabled', String(checkoutHeld));
+}
+/** One checkout press: main's answer, or null when it failed. */
+async function holdCheckout(open) {
+  checkoutHeld = true;
+  paintHeld();
+  try {
+    return await Promise.resolve().then(open).catch(() => null);
+  } finally {
+    setTimeout(() => { checkoutHeld = false; paintHeld(); }, CHECKOUT_BEAT_MS);
+  }
+}
+
 // ── Buying games ────────────────────────────────────────────────────────────
 function paintPicks(picks) {
   const row = $('pr-picks');
@@ -104,7 +137,7 @@ function paintBuy() {
   const out = !model.signedIn;
   const buy = model.buy || {};
   $('pr-buy').textContent = out ? buy.signIn : q.label;
-  $('pr-buy').disabled = !out && !q.ok;
+  $('pr-buy').disabled = buyOff();
   $('pr-note').textContent = q.note || (out ? buy.signInNote : buy.checkout) || '';
   for (const b of $('pr-picks').children) {
     if (b.tagName !== 'BUTTON') continue;
@@ -138,8 +171,8 @@ async function buy() {
     return;
   }
   const q = quoteOf($('pr-games').value);
-  if (!q.ok || typeof api.buy !== 'function') return;
-  const r = await Promise.resolve(api.buy(q.n)).catch(() => null);
+  if (!q.ok || typeof api.buy !== 'function' || checkoutHeld) return;
+  const r = await holdCheckout(() => api.buy(q.n));
   const said = r && r.ok ? 'Checkout opened in your browser.' : 'The checkout could not be opened. Try again.';
   $('pr-note').textContent = said;
   $('pr-said').textContent = said;
@@ -260,6 +293,7 @@ function paintGiftOffers(g) {
     price.className = 'pr-gift-price';
     price.textContent = o.price;
     b.append(name, price);
+    b.setAttribute('aria-disabled', String(checkoutHeld));
     b.addEventListener('click', () => giftOffer(o.id));
     return b;
   }));
@@ -268,8 +302,8 @@ function paintGiftOffers(g) {
 async function giftOffer(id) {
   if (!model || !model.gifts) return;
   if (!model.gifts.signedIn) { signInFirst(); return; }
-  if (typeof api.gift !== 'function') return;
-  const r = await Promise.resolve(api.gift(id)).catch(() => null);
+  if (typeof api.gift !== 'function' || checkoutHeld) return;
+  const r = await holdCheckout(() => api.gift(id));
   const said = r && r.ok ? model.gifts.checkout : 'The checkout could not be opened. Try again.';
   $('pr-gift-note').textContent = said;
   $('pr-said').textContent = said;
@@ -371,6 +405,7 @@ function paint(m) {
 async function load() {
   const mine = ++ask;
   askedAt = Date.now();
+  stale = false;
   // Painted once already, the page stays up while it is asked for again.
   if (!model) show('wait');
   const m = typeof api.getProfile === 'function' ? await Promise.resolve(api.getProfile()).catch(() => null) : null;
@@ -681,10 +716,23 @@ $('pr-monthly').addEventListener('click', () => setBilling('monthly'));
 $('pr-yearly').addEventListener('click', () => setBilling('yearly'));
 $('pr-redeem').addEventListener('submit', redeem);
 
+// The account at once, on screen or not: a sign out or another account must
+// never leave the last one's games, gifts or public profile on the page to
+// show on return.
 if (typeof api.onAccount === 'function') api.onAccount(() => load());
-if (typeof api.onReviews === 'function') api.onReviews(() => load());
+// A REVIEW SAVED (9.2.3) is asked for at once while the page is on screen,
+// and once it is back if it came while out of sight. The page is kept for the
+// session, a match's end saves its review several times, and each ask has
+// main build the figures and ask the server for the gifts, for a page no one
+// was looking at.
+if (typeof api.onReviews === 'function') {
+  api.onReviews(() => {
+    if (document.visibilityState === 'hidden') { stale = true; return; }
+    load();
+  });
+}
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && Date.now() - askedAt > AGAIN_MS) load();
+  if (document.visibilityState === 'visible' && (stale || Date.now() - askedAt > AGAIN_MS)) load();
 });
 
 load().then(() => console.log('[profile] ready')).catch(() => show('wait'));
