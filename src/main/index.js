@@ -889,6 +889,9 @@ function accountForPage(v) {
  */
 const libraryWaits = { reviews: new Map(), work: new Map(), posters: false };
 function pushLibrary(ch, msg) {
+  // Coaching's queue hears every save and delete, held or not: a note on this
+  // PC only, sent after the match (coaching-service.js noteReview).
+  if (ch === C.PUSH_REVIEWS) { try { coachingIpc.noteReview(msg); } catch { /* not built yet at launch */ } }
   if (matchInProgress()) {
     if (ch === C.PUSH_REVIEW_WORK) libraryWaits.work.set(msg.id, msg);
     else libraryWaits.reviews.set(msg.removed ? 'removed' : 'save', msg);
@@ -959,6 +962,11 @@ function flushAccountWaits() {
     try { socialIpc.forget(); } catch { /* not built yet at launch */ }
     // Nor of its duos: the queue and the partner's clips in the duo cache go.
     try { duosIpc.forget(); } catch { /* not built yet at launch */ }
+    // Nor of its coaching: the queue, the link kept here and the coach cache
+    // go, but only when it is another account or none. A change of the state
+    // alone (games used, the bonus) keeps them: what was sent is the one
+    // record of what a deleted match withdraws (coaching-service noteAccount).
+    try { coachingIpc.noteAccount(gamesToast.whoOf(account.cached())); } catch { /* not built yet at launch */ }
     registry.broadcast(C.ACCOUNT_CHANGED, accountForPage(account.view()));
   }
   if (capNoticeWaiting && !state.isCoaching && !windowSealed()) {
@@ -7171,6 +7179,44 @@ const duosIpc = createDuos({
   log: (...a) => console.log(...a),
 });
 /*
+ * OCCLARA COACHING (docs/claude/coaching.md, services/coaching-service.js): a
+ * real coach and the players who linked them, through /api/social/coaching
+ * with the account's own auth, the clips straight to and from the private
+ * bucket through signed URLs. Nothing asked, shown, uploaded or downloaded mid
+ * match or sealed: an upload in flight is aborted the moment a match starts
+ * and sent again after it. Told of every saved or deleted review
+ * (pushLibrary), of every Practice mark and Trainer run (their changed), and
+ * forgotten with the account (flushAccountWaits).
+ */
+const { createCoaching } = require('./services/coaching-service');
+const coachingIpc = createCoaching({
+  api,
+  auth: authed,
+  busy: () => matchInProgress() || windowSealed(),
+  reviews: {
+    list: (game) => reviewStore.list(game),
+    get: (id) => reviewStore.get(id),
+    hasClip: (id, name) => reviewStore.hasClip(id, name),
+    clipFile: (id, name) => reviewStore.clipFile(id, name),
+    clipsOf: (id) => reviewStore.clipsOf(id),
+    stampOf: (id) => reviewStore.stampOf(id),
+  },
+  clipUrl: (id, name) => clipScheme.urlFor(id, name),
+  store,
+  cacheDir: path.join(app.getPath('userData'), 'coach-cache'),
+  broadcast: (payload) => registry.broadcast(C.PUSH_COACHING, payload),
+  // The status the profiles service already holds, its `coaching` field (as Duos reads it).
+  peekStatus: () => socialIpc.peekStatus(),
+  socialLive: () => socialIpc.state({ only: 'live' }),
+  // What progress is judged from, on this PC: the Practice log and the Trainer's runs.
+  practiceState: () => require('../shared/practice').normaliseState(store.get('practice')),
+  trainerState: () => require('../shared/trainer-math').normaliseState(store.get('trainer')),
+  // An assignment opened through the pages' own ways in.
+  openPractice: (key, title) => practiceIpc.open(key, title),
+  openTrainer: (id, from) => trainerIpc.open(id, from),
+  log: (...a) => console.log(...a),
+});
+/*
  * PRACTICE (docs/claude/ui.md, "The Practice page", services/practice-store.js):
  * a plan from the player's own repeated mistakes, read from the Patterns
  * page's own read (getPatterns: reviewStore.recent and patterns.summarise),
@@ -7188,7 +7234,13 @@ const practiceIpc = createPractice({
   game: () => gameRegistry.get(store.get('game')).id,
   gameLabel: (id) => { const g = gameRegistry.get(id); return g ? g.label : null; },
   open: (page) => openPage(page),
-  changed: () => registry.broadcast(C.PUSH_PRACTICE, null),
+  // Linked to a coach: the page says the assignments' progress goes to them.
+  coached: () => { try { return coachingIpc.linked(); } catch { return false; } },
+  changed: () => {
+    registry.broadcast(C.PUSH_PRACTICE, null);
+    // A mark may move a coach's assignment (coaching-service.js noteProgress).
+    try { coachingIpc.noteProgress(); } catch { /* not built yet */ }
+  },
   // The player's own clip of each mistake (8.11): the clips kept beside each
   // review, their frames and the look's poster frame, read in main only.
   reviews: reviewStore,
@@ -7208,7 +7260,12 @@ const trainerIpc = createTrainer({
   store,
   busy: () => matchInProgress() || windowSealed(),
   open: (page) => openPage(page),
-  changed: () => registry.broadcast(C.PUSH_TRAINER, null),
+  coached: () => { try { return coachingIpc.linked(); } catch { return false; } },
+  changed: () => {
+    registry.broadcast(C.PUSH_TRAINER, null);
+    // A run may move a coach's assignment (coaching-service.js noteProgress).
+    try { coachingIpc.noteProgress(); } catch { /* not built yet */ }
+  },
   // Fight it again (shared/trainer-replay.js): the deaths of the last ten
   // saved Valorant reviews, and one review by id for a row's own replay.
   recent: () => reviewStore.recent('valorant', TRAINER_REPLAY_MATCHES),
@@ -7905,7 +7962,9 @@ if (!app.requestSingleInstanceLock()) {
     try {
       protocol.handle(clipScheme.SCHEME, clipScheme.createHandler({ fileOf: (id, name) => reviewStore.clipFile(id, name),
         // A duo partner's clip, from the duo cache (docs/claude/duos.md).
-        duoFileOf: (ref, name) => duosIpc.cacheFile(ref, name) }));
+        duoFileOf: (ref, name) => duosIpc.cacheFile(ref, name),
+        // A coach's copy of a player's clip, from the coach cache (docs/claude/coaching.md).
+        coachFileOf: (link, rid, name) => coachingIpc.cacheFile(link, rid, name) }));
     } catch (e) { console.warn('[clips] the clip scheme could not be handled:', e.message); }
     // And the cap on them, once at launch too: a run that quit between keeping
     // a clip and applying the cap left the clips past it. Twelve seconds after
@@ -7917,7 +7976,7 @@ if (!app.requestSingleInstanceLock()) {
     // then are told when it took any (clipsCleared).
     setTimeout(() => { if (!matchInProgress()) applyClipCap(true); }, CLIP_CAP_LAUNCH_MS);
 
-    registerIpc({ controller, license, account: accountIpc, profile: profileIpc, community: communityIpc, changelog: changelogIpc, feedback: feedbackIpc, practice: practiceIpc, trainer: trainerIpc, wrapped: wrappedIpc, social: socialIpc, duos: duosIpc });
+    registerIpc({ controller, license, account: accountIpc, profile: profileIpc, community: communityIpc, changelog: changelogIpc, feedback: feedbackIpc, practice: practiceIpc, trainer: trainerIpc, wrapped: wrappedIpc, social: socialIpc, duos: duosIpc, coaching: coachingIpc });
     changelogIpc.start();
     // The public profile's snapshot: at launch (at most once every 3 hours), and
     // after a review is saved, never mid match (social-service.js sync).
@@ -7925,6 +7984,10 @@ if (!app.requestSingleInstanceLock()) {
     // Duos: after a match, its report, then the sheet and the clips one at a
     // time; nothing while a match is live (duos-service.js tick).
     duosIpc.start();
+    // Coaching: after a match, the summaries, the clips and the progress the
+    // player shares with their coach; nothing while a match is live
+    // (coaching-service.js tick).
+    coachingIpc.start();
     // occlara:// for the sign in's fallback link (8.7), on an installed build
     // only: a dev run would point Windows at electron.exe.
     if (app.isPackaged) {

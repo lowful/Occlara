@@ -70,6 +70,7 @@ const WINDOW = 5;       // matches in each half of "Is it working?"
 const ENOUGH = 3;       // matches since the plan before it says anything
 const LOG_MAX = 400;    // entries kept in the log
 const GENERAL = 'general';
+const DRILL_OPEN = 'drill:';   // open('drill:<id>'): one drill in the asked slot (planView)
 
 const WHERE = { range: 'Practice Range', deathmatch: 'Deathmatch', tdm: 'Team Deathmatch', custom: 'Custom game', unrated: 'Unrated match' };
 
@@ -672,10 +673,15 @@ function trainerView(list) {
  * @param o.patterns, o.library, o.band, o.state (after choosePlan), o.now
  * @param o.saved     the saved reviews the patterns were made from, newest first
  * @param o.riotId    whether a Riot ID is set in Settings
- * @param o.focus     { key, title } the review asked the page to open on, or null
+ * @param o.focus     { key, title } the review asked the page to open on, or null;
+ *                    a key 'drill:<id>' (a coach's assignment, 9.3) is that one
+ *                    drill in the asked slot, `asked.drill` its id
  * @param o.clipOf    (key) => the player's own clip of that mistake (clipFor), or none
  * @returns { status: 'plan' | 'norepeats' | 'nomatches' | 'nolibrary', ... }
  */
+/** What leaves this PC while the player has a coach: their progress on the coach's assignments, and only that. */
+const COACHED_LINE = 'Only your progress on your coach\'s assignments is sent, to your coach.';
+
 function planView(o) {
   const clipFn = (key) => {
     if (typeof o.clipOf !== 'function') return null;
@@ -710,7 +716,18 @@ function planView(o) {
 
   // The review's link to a mistake the plan does not hold: its drills, shown, not stored.
   let asked = null;
-  if (library && focusKey && !focus.some((f) => f.key === focusKey)) {
+  // ONE DRILL BY ITS ID (9.3, docs/claude/coaching.md): 'drill:<id>', what a
+  // coach's assignment opens, puts that drill alone in the asked slot, titled
+  // by the opener's words or the drill's own. An id the library does not hold
+  // asks for nothing.
+  const drillAsked = focusKey !== null && focusKey.startsWith(DRILL_OPEN) ? focusKey.slice(DRILL_OPEN.length) : null;
+  if (drillAsked !== null) {
+    const d = library ? byId.get(drillAsked) : null;
+    if (d) {
+      const given = clean(o.focus.title, 120);
+      asked = { key: focusKey, title: given || d.title, drills: [drillView(d, log, now)], line: null, clip: null, drill: d.id };
+    }
+  } else if (library && focusKey && !focus.some((f) => f.key === focusKey)) {
     const drills = drillsFor(library, focusKey, band, log).slice(0, DRILLS_N).map((d) => drillView(d, log, now));
     const title = titleOfKey(focusKey, o.focus.title);
     asked = { key: focusKey, title, drills, line: drills.length ? null : 'The drill library has no drills for this mistake yet.', clip: clipFn(focusKey) };
@@ -749,8 +766,12 @@ function planView(o) {
     streak: streakOf(log, now),
     today: todayOf(state, library, now, 'valorant'),
     log: log.map((e) => ({ id: e.id, title: e.title, minutes: e.minutes, at: e.at, day: dayKey(e.at) })),
-    privacy: status === 'plan' ? 'Your plan and log are kept on this PC. Nothing on this page is sent anywhere.'
-      : 'Your practice log is kept on this PC. Nothing on this page is sent anywhere.',
+    // Linked to a coach (Occlara Coaching), the progress on their assignments
+    // goes to them (coaching-service.js reportProgress): said, never denied.
+    privacy: o.coached === true
+      ? `${status === 'plan' ? 'Your plan and log are' : 'Your practice log is'} kept on this PC. ${COACHED_LINE}`
+      : status === 'plan' ? 'Your plan and log are kept on this PC. Nothing on this page is sent anywhere.'
+        : 'Your practice log is kept on this PC. Nothing on this page is sent anywhere.',
   };
 }
 
@@ -775,7 +796,7 @@ function unmark(state, id) {
 }
 
 module.exports = {
-  SCHEMA, FOCUS_N, DRILLS_N, GROUP_MAX, FINISH, WINDOW, ENOUGH, GENERAL, WHERE, BAND_LABEL, DEMO_BASE, GROUPS,
+  SCHEMA, FOCUS_N, DRILLS_N, GROUP_MAX, FINISH, WINDOW, ENOUGH, GENERAL, DRILL_OPEN, WHERE, BAND_LABEL, DEMO_BASE, GROUPS,
   normaliseLibrary, normaliseState, emptyState, choosePlan, planView, progressOf, streakOf,
   todayOf, drillsFor, carries, mark, unmark, dayKey, causeKey, clipFor, demoOf, trainerOf, groupOf,
 };

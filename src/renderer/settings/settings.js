@@ -300,6 +300,22 @@ const REC_LEAD = `${REC_HERE} The video never leaves this PC.`;
 const DUO_CLIPS = "while the upload switch on the Duos page is on, the clips of a match you played with your duo go to Occlara's private storage for your partner, and are deleted 30 days after the match.";
 const REC_LEAD_DUOS = `${REC_HERE} The video never leaves this PC, except a duo's clips: ${DUO_CLIPS}`;
 const REC_HINT_DUOS = `${VAL_RECORDS}The one exception is a duo's clips: ${DUO_CLIPS} ${SMOOTHEST}`;
+/*
+ * AND FOR OCCLARA COACHING (9.3.0, docs/claude/coaching.md "Clips"): while
+ * coaching is open, a player who shares their clips with their coach sends
+ * the deaths they flag, and any clip the coach asks for, to Occlara's private
+ * storage for that coach, deleted 30 days after upload. So the same lines
+ * name it, only while coaching is open and this player's clips are shared
+ * (COACHING_STATE, asked { only: 'live' } as the account menu's row asks it:
+ * { coaching, sharingClips }), and in Valorant alone. With Duos open
+ * too, both are named. The 30 days is coaching.js COACH.KEEP_DAYS, which
+ * test:surfaces holds it to.
+ */
+const COACH_CLIPS = "while Share my clips is on for your coach, the deaths you flag and any clip your coach asks for go to Occlara's private storage for your coach, and are deleted 30 days after they go up.";
+const REC_LEAD_COACH = `${REC_HERE} The video never leaves this PC, except clips you share with your coach: ${COACH_CLIPS}`;
+const REC_HINT_COACH = `${VAL_RECORDS}The one exception is clips you share with your coach: ${COACH_CLIPS} ${SMOOTHEST}`;
+const REC_LEAD_BOTH = `${REC_HERE} The video never leaves this PC, except a duo's clips: ${DUO_CLIPS} And clips you share with your coach: ${COACH_CLIPS}`;
+const REC_HINT_BOTH = `${VAL_RECORDS}The two exceptions are a duo's clips: ${DUO_CLIPS} And clips you share with your coach: ${COACH_CLIPS} ${SMOOTHEST}`;
 const REC_HINT = {
   valorant: VAL_RECORDS + SMOOTHEST,
   lol: "On records each game on this PC at about 30 frames a second (15 at 480p, the lightest size, whose death moments are less sharp); if your PC cannot keep up while you play, recording stops for that session. Off records nothing. Either way your review is built from the game's own record. The video stays on this PC: once a review is built, short clips of up to six of your deaths, spread across the game, are kept beside it and the rest is deleted. " + SMOOTHEST,
@@ -313,11 +329,14 @@ const READ_HINTS = [
   { el: document.getElementById('perf-hint'), lol: `In League of Legends this does nothing: ${OWN_RECORD}. It is for Valorant.` },
 ].filter((h) => h.el).map((h) => ({ ...h, own: h.el.textContent }));
 let duosOpen = false;
+let coachingOpen = false;
 function paintRecHint() {
   const hint = REC_HINT[recGame] || REC_HINT.valorant;
-  const shared = duosOpen && hint === REC_HINT.valorant;
-  recHint.textContent = shared ? REC_HINT_DUOS : hint;
-  recLead.textContent = shared ? REC_LEAD_DUOS : REC_LEAD;
+  const valorant = hint === REC_HINT.valorant;
+  const duo = duosOpen && valorant;
+  const coach = coachingOpen && valorant;
+  recHint.textContent = duo && coach ? REC_HINT_BOTH : duo ? REC_HINT_DUOS : coach ? REC_HINT_COACH : hint;
+  recLead.textContent = duo && coach ? REC_LEAD_BOTH : duo ? REC_LEAD_DUOS : coach ? REC_LEAD_COACH : REC_LEAD;
   for (const h of READ_HINTS) h.el.textContent = h[recGame] || h.own;
 }
 // Before anything asks main: the hint is the page's own words.
@@ -331,6 +350,18 @@ async function askDuos() {
   paintRecHint();
 }
 askDuos();
+/** Whether coaching is open, said again; null mid match or sealed leaves what was painted. */
+async function askCoaching() {
+  if (typeof window.occlara.coachingLive !== 'function') return;
+  const s = await Promise.resolve(window.occlara.coachingLive()).catch(() => null);
+  if (!s) return;
+  // Said only while this player's clips are shared with a coach (main's sharingClips).
+  coachingOpen = s.coaching === true && s.sharingClips === true;
+  paintRecHint();
+}
+askCoaching();
+// Asked again each time the page comes in, as Duos is, so it says what is true now.
+if (typeof window.occlara.onPage === 'function') window.occlara.onPage((m) => { if (m && m.phase === 'enter') askCoaching(); });
 const REC_NOTE = {
   autoOff: () => `Recording turned itself off: your PC was busy in two sessions this week. ${still()}`,
   noEncoder: () => `This PC has no hardware video encoder Occlara can record with, so matches are not recorded. ${still()}`,

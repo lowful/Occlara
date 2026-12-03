@@ -62,6 +62,29 @@ function parseDuo(url) {
   return { ref: parts[1], name: parts[2] };
 }
 
+/*
+ * OCCLARA COACHING (docs/claude/coaching.md): a coach's copy of a player's
+ * clip, downloaded when it was opened into the coach cache
+ * (coaching-service.js), is played the same way:
+ * occlara-clip://coach/<link ref>/<review id>/<name>, the link 16 hex the
+ * server gave it, the review id the player's own (valorant-<ms>-<rand>), the
+ * name a clip's. The cache decides whether it is one of its files.
+ */
+const COACH_HOST = 'coach';
+const COACH_LINK = /^[0-9a-f]{16}$/;
+const COACH_RID = /^valorant-\d{10,16}-[a-z0-9]{1,12}$/;
+function coachUrlFor(link, rid, name) {
+  return `${SCHEME}://${COACH_HOST}/${link}/${rid}/${name}`;
+}
+function parseCoach(url) {
+  let u;
+  try { u = new URL(String(url)); } catch { return null; }
+  if (u.protocol !== `${SCHEME}:` || u.hostname !== COACH_HOST || u.port || u.username || u.password || u.search || u.hash) return null;
+  const parts = u.pathname.split('/');
+  if (parts.length !== 4 || parts[0] !== '' || !COACH_LINK.test(parts[1]) || !COACH_RID.test(parts[2]) || !clips.CLIP_RE.test(parts[3])) return null;
+  return { link: parts[1], rid: parts[2], name: parts[3] };
+}
+
 /**
  * The review id and clip name a URL names, or null for anything else. The
  * id is only split off here; the store decides whether it is one.
@@ -128,6 +151,8 @@ function createHandler(opts) {
   const fileOf = opts && opts.fileOf;
   // A duo partner's clip in the duo cache (duos-service.js cacheFile), or none.
   const duoFileOf = opts && opts.duoFileOf;
+  // A coach's copy of a player's clip in the coach cache (coaching-service.js cacheFile), or none.
+  const coachFileOf = opts && opts.coachFileOf;
   const fsp = (opts && opts.fs) || fs.promises;
   return async function handle(request) {
     const method = String((request && request.method) || 'GET').toUpperCase();
@@ -138,6 +163,10 @@ function createHandler(opts) {
     if (!where) {
       const duo = parseDuo(request && request.url);
       try { file = duo && typeof duoFileOf === 'function' ? duoFileOf(duo.ref, duo.name) : null; } catch { file = null; }
+      if (!duo) {
+        const coach = parseCoach(request && request.url);
+        try { file = coach && typeof coachFileOf === 'function' ? coachFileOf(coach.link, coach.rid, coach.name) : null; } catch { file = null; }
+      }
     }
     if (!file) return nothing(404);
     let st;
@@ -166,4 +195,4 @@ function createHandler(opts) {
   };
 }
 
-module.exports = { SCHEME, HOST, DUO_HOST, PRIVILEGED, urlFor, parse, duoUrlFor, parseDuo, rangeOf, createHandler };
+module.exports = { SCHEME, HOST, DUO_HOST, COACH_HOST, PRIVILEGED, urlFor, parse, duoUrlFor, parseDuo, coachUrlFor, parseCoach, rangeOf, createHandler };

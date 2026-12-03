@@ -45,7 +45,7 @@ function createSocial(deps = {}) {
   const rows = deps.rows || (() => []);
   const broadcast = deps.broadcast || (() => {});
 
-  const status = { at: 0, live: null, riotProof: false, duos: false };
+  const status = { at: 0, live: null, riotProof: false, duos: false, coaching: false };
   let lastMe = null;          // the last /me profile, to know whether to upload
   let pending = null;         // the profile the Players page was opened at
   let wanted = false;         // an upload waits for the match to end
@@ -90,6 +90,8 @@ function createSocial(deps = {}) {
     status.riotProof = !!(status.live && r.data && r.data.riotProof === true);
     // Occlara Duos (docs/claude/duos.md): the Discoverable switch says what it does only while Duos is open.
     status.duos = !!(status.live && r.data && r.data.duos === true);
+    // Occlara Coaching (docs/claude/coaching.md): kept for the coaching service to reuse.
+    status.coaching = !!(status.live && r.data && r.data.coaching === true);
     status.at = now();
     return status.live;
   }
@@ -135,7 +137,7 @@ function createSocial(deps = {}) {
     if (opts && opts.only === 'live') {
       let signed = null;
       try { signed = typeof deps.signedIn === 'function' ? !!(await deps.signedIn()) : null; } catch { signed = null; }
-      return { live: isLive, riotProof: isLive === true && status.riotProof === true, duos: isLive === true && status.duos === true, signedIn: signed, problem: isLive === null ? 'offline' : isLive ? (signed === false ? 'signed-out' : null) : 'not-live' };
+      return { live: isLive, riotProof: isLive === true && status.riotProof === true, duos: isLive === true && status.duos === true, coaching: isLive === true && status.coaching === true, signedIn: signed, problem: isLive === null ? 'offline' : isLive ? (signed === false ? 'signed-out' : null) : 'not-live' };
     }
     if (isLive === null) return { live: null, signedIn: null, problem: 'offline', profile: null, words: words(null), preview: null };
     if (!isLive) return { live: false, signedIn: null, problem: 'not-live', profile: null, words: words(null), preview: null };
@@ -362,10 +364,10 @@ function createSocial(deps = {}) {
   function stop() { if (ticker) clearInterval(ticker); ticker = null; }
 
   /** Signed out or another account: nothing of the last one is kept. */
-  function forget() { lastMe = null; pending = null; status.at = 0; status.live = null; status.riotProof = false; status.duos = false; }
+  function forget() { lastMe = null; pending = null; status.at = 0; status.live = null; status.riotProof = false; status.duos = false; status.coaching = false; }
 
   /** The last status answer, for the duos service to reuse rather than ask again. */
-  const peekStatus = () => ({ live: status.live, duos: status.duos, at: status.at });
+  const peekStatus = () => ({ live: status.live, duos: status.duos, coaching: status.coaching, at: status.at });
   return { state, checkName, setName, setFlags, search, view, block, report, riotStart, riotCheck, open, take, sync, tick, start, stop, forget, peekStatus,
     _wanted: () => wanted };
 }

@@ -73,6 +73,9 @@ contextBridge.exposeInMainWorld('occlara', {
   // Whether Occlara Duos is open (duos.md), as the account menu's row asks it,
   // for what the recording lines say of where a duo's clips go; null mid match.
   duosLive:      () => ipcRenderer.invoke(C.DUOS_STATE, { only: 'live' }),
+  // Whether Occlara Coaching is open (coaching.md), the same way, for what the
+  // recording lines say of where clips shared with a coach go; null mid match.
+  coachingLive:  () => ipcRenderer.invoke(C.COACHING_STATE, { only: 'live' }),
   // The row a page opened Settings at (9.1, Clips' Storage card), once: 'clips' | null.
   settingsAt:    () => ipcRenderer.invoke(C.SETTINGS_AT),
   // What Occlara keeps on this PC and the room left (9.1, STORAGE_GET).

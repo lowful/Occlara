@@ -87,6 +87,10 @@ contextBridge.exposeInMainWorld('occlara', {
   // Duos (docs/claude/duos.md): whether Duos is open, so its row shows only
   // then; null mid match.
   duosLive:   () => ipcRenderer.invoke(C.DUOS_STATE, { only: 'live' }),
+  // Coaching (docs/claude/coaching.md): whether coaching is open, so its row
+  // shows only then; null mid match. Asked again when coaching moves.
+  coachingLive: () => ipcRenderer.invoke(C.COACHING_STATE, { only: 'live' }),
+  onCoaching: (cb) => subscribe(C.PUSH_COACHING, cb),
 
   // THE UPDATER IN THE BAR (9.1, updater.js): what its green control may
   // show, null while the player is playing, and its "Restart to update",

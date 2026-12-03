@@ -64,8 +64,10 @@ const pickOf = (sc) => sc.pick || sc.id;
 let settings = M.normaliseSettings(null);
 let soundsOn = true;
 let runs = [];
+let coached = false;   // linked to a coach: the progress on their assignments is sent to them (main says)
 let selected = SCENARIOS.find((s) => s.kind === 'flick') ? 'flick-grid' : SCENARIOS[0].id;
 let asked = null;        // the scenario Practice asked for
+let askedFrom = null;    // 'coach' when a coach's assignment opened it (docs/claude/coaching.md)
 let current = null;      // the scenario of the run on screen
 let ctl = null;          // its controller
 let run = null;          // its counters
@@ -287,7 +289,7 @@ async function free() {
   if (document.visibilityState !== 'visible' || !document.hasFocus()) return false;
   const got = await bridge.getRuns().catch(() => null);
   if (got && got.replay && got.replay.id && !replays.some((r) => r.id === got.replay.id)) replays.unshift(got.replay);
-  if (got && got.opened && byId(got.opened)) asked = got.opened;
+  if (got && got.opened && byId(got.opened)) { asked = got.opened; askedFrom = got.from === 'coach' ? 'coach' : null; }
   return !!got;
 }
 /** No button keeps the keyboard into a run: Space is the jump, not a click. */
@@ -417,7 +419,10 @@ async function finish() {
   reportAt = performance.now();
   eng.still();
   let best = false;
-  const saved = await bridge.saveRun({ scenario: sc.id, ...rep, weapon: settings.primary, sens: settings.sens }).catch(() => null);
+  // A replay run keeps which death it fought and its fights won (9.3.0,
+  // trainer-math.js cleanRun): a coach's Fight it again assignment reads them.
+  const fought = sc.kind === 'replay' ? { pick: sc.pick, wins: done.wins | 0, fights: done.fights | 0 } : {};
+  const saved = await bridge.saveRun({ scenario: sc.id, ...rep, weapon: settings.primary, sens: settings.sens, ...fought }).catch(() => null);
   if (saved && saved.ok) { best = saved.best; runs.push(saved.run); }
   paintReport(sc, rep, done, c, before, best, !!(saved && saved.ok));
 }
@@ -618,7 +623,7 @@ function paintDetail() {
   if (e.list.length > 1) segOf(lv, e.list.map((s) => [s.id, s.level === 'hard' ? 'Hard' : 'Easy']), selected, (id) => select(id));
   const a = $('d-asked');
   a.hidden = asked !== selected;
-  a.textContent = asked !== selected ? '' : sc.kind === 'replay' ? 'Your review sent you here to fight this one again.' : 'Practice sent you here for this one.';
+  a.textContent = asked !== selected ? '' : askedFrom === 'coach' ? 'Your coach sent you here.' : sc.kind === 'replay' ? 'Your review sent you here to fight this one again.' : 'Practice sent you here for this one.';
   const h = M.historyOf({ schema: M.SCHEMA, runs }, sc.id, 5);
   const accs = h.last.map((r) => r.accuracy).filter((v) => v != null);
   const stats = sc.kind === 'calibration'
@@ -726,7 +731,8 @@ function paintSettings() {
   onOff($('s-fps'), s.fps, (v) => apply({ ...settings, fps: v }, true));
   $('s-volume').value = String(s.volume);
   $('s-volume-v').textContent = `${Math.round(s.volume * 100)}`;
-  $('s-runs').textContent = runs.length ? `${fmt(runs.length)} run${runs.length === 1 ? '' : 's'} kept on this PC, the newest ${M.RUNS_MAX} at most.` : 'No runs yet. They are kept on this PC only.';
+  $('s-runs').textContent = (runs.length ? `${fmt(runs.length)} run${runs.length === 1 ? '' : 's'} kept on this PC, the newest ${M.RUNS_MAX} at most.` : 'No runs yet. They are kept on this PC only.')
+    + (coached ? ' Only your progress on your coach\'s assignments is sent, to your coach.' : '');
   $('s-clear').disabled = !runs.length;
   const binds = $('binds');
   binds.textContent = '';
@@ -858,6 +864,7 @@ async function load() {
   // A read main could not make (safeHandle's { ok: false }) keeps every run and best on screen.
   if (!got || got.ok === false) return;
   runs = got.runs || [];
+  coached = got.coached === true;
   if (typeof bridge.getReplays === 'function') {
     const rp = await bridge.getReplays().catch(() => null);
     if (rp && rp.ok !== false) { const had = replays; replays = Array.isArray(rp.list) ? rp.list : []; for (const r of had) if (!replays.some((x) => x.id === r.id) && [selected, asked, current && current.pick].includes(REPLAY + r.id)) replays.unshift(r); fresh = Array.isArray(rp.fresh) ? rp.fresh.filter((id) => replays.some((r) => r.id === id)) : []; }
@@ -866,6 +873,7 @@ async function load() {
   if (!byId(selected)) selected = 'flick-grid';
   if (got.opened && byId(got.opened)) {
     asked = got.opened;
+    askedFrom = got.from === 'coach' ? 'coach' : null;
     if (phase !== 'menu') toMenu();
     if (tabNow !== 'play') tab('play');
     selected = asked;

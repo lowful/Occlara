@@ -6,7 +6,8 @@
  * Imported by the main process, every preload but the Duos page's, and
  * (indirectly) every renderer. The Duos page's is sandboxed and carries a copy
  * that npm run sync:duospreload writes: run it after a change here (test:duos
- * fails until it is).
+ * fails until it is). The Coaching page's is sandboxed the same way, its copy
+ * written by npm run sync:coachingpreload.
  * No channel string is ever hand-typed anywhere else in the app. This is the
  * fix for the old client's #1 bug: main and preload drifted to different
  * channel names and the overlay silently stopped receiving events.
@@ -131,6 +132,32 @@ const CHANNELS = {
   DUOS_CLIP:        'duos:clip',         // ({ ref, name, match }) → { ok, url } | { ok: false, line } downloaded into the duo cache when opened
   DUOS_PIN:         'duos:pin',          // ({ clip, at, label, reaction }) → { ok, ref } | { ok: false, line }
   DUOS_UNPIN:       'duos:unpin',        // (ref) → { ok }
+  // Occlara Coaching (docs/claude/coaching.md, services/coaching-service.js):
+  // a real coach the owner gave the role, and the players who linked them.
+  // Every one answers null mid match or sealed, and no request is made then.
+  // The player:
+  COACHING_STATE:   'coaching:state',    // (opts?) → the page's model | null mid match; ({ only: 'live' }) → { coaching, sharingClips }
+  COACHING_LINK:    'coaching:link',     // ({ code, share: { matches, clips }, backfill }) → { ok, reason, line, bonusLine, state }
+  COACHING_UNLINK:  'coaching:unlink',   // () → { ok, state } what was shared is deleted
+  COACHING_SHARE:   'coaching:share',    // ({ matches, clips }) → { ok, state } a switch off deletes what it shared
+  COACHING_OPEN:    'coaching:open',     // (assignmentRef) → { ok, line? } Practice at the drill, the Trainer at the scenario, or Fight it again
+  COACHING_HOME:    'coaching:home',     // () → Home's "From your coach" model | null (mid match, no link, or off)
+  COACHING_OWNCLIP: 'coaching:ownclip',  // ({ rid, name }) → { ok, url } the player's own kept clip a coach pinned
+  // The coach:
+  COACHING_CODE:    'coaching:code',     // () → { ok, code, codeLine, line } a new roster code, shown once
+  COACHING_PLAYERS: 'coaching:players',  // () → { ok, players: [{ link, label, name, linkedAt, lastMatch, matches, open }] }
+  COACHING_PLAYER:  'coaching:player',   // ({ link }) → { ok, player, matches, progress, focus, assignments }
+  COACHING_MATCH:   'coaching:match',    // ({ link, rid }) → { ok, match: matchView }
+  COACHING_CLIP:    'coaching:clip',     // ({ link, rid, name }) → { ok, url } | { ok: false, line } downloaded into the coach cache when opened
+  COACHING_WANT:    'coaching:want',     // ({ link, rid, name }) → { ok, line } Ask for this clip
+  COACHING_PIN:     'coaching:pin',      // ({ link, rid, name, ms, text }) → { ok, ref } | { ok: false, line }
+  COACHING_UNPIN:   'coaching:unpin',    // ({ ref }) → { ok }
+  COACHING_FOCUS:   'coaching:focus',    // ({ link, focus: [{ text, key }] }) → { ok, focus } | { ok: false, line }
+  COACHING_ASSIGN:  'coaching:assign',   // ({ link, kind, targetRef, target, note }) → { ok, ref, line }
+  COACHING_UNASSIGN: 'coaching:unassign', // ({ link, ref }) → { ok }
+  COACHING_LABEL:   'coaching:label',    // ({ link, label }) → { ok }
+  COACHING_REMOVE:  'coaching:remove',   // ({ link }) → { ok } what the player shared is deleted
+  COACHING_CATALOG: 'coaching:catalog',  // () → { drills, scenarios } the assign picker (shared/coaching.js catalogOf)
 
   // ── renderer → main commands (ipcRenderer.send ⇄ ipcMain.on) ──────────────
   COACH_START:     'coach:start',
@@ -182,6 +209,7 @@ const CHANNELS = {
   PUSH_PRACTICE:   'push:practice',      // main -> pages: the plan or the log moved; ask again
   PUSH_SOCIAL:     'push:social',        // main -> Profile, Players: { open?: username } the public profile moved, or open this one
   PUSH_DUOS:       'push:duos',          // main -> Duos, shell: the duos or the uploads moved; ask again
+  PUSH_COACHING:   'push:coaching',      // main -> Coaching, shell, Home: the link, the roster or the uploads moved; ask again
   // The Trainer (docs/claude/trainer.md, services/trainer-store.js): the runs
   // kept on this PC and the scenario asked for. All local, no AI and no
   // network, every one quiet mid match: null, or { ok: false, error: 'match' }.
@@ -457,6 +485,7 @@ CHANNELS.PUSH_LIST = [
   CHANNELS.PUSH_TRAINER,
   CHANNELS.PUSH_SOCIAL,
   CHANNELS.PUSH_DUOS,
+  CHANNELS.PUSH_COACHING,
 ];
 
 module.exports = CHANNELS;

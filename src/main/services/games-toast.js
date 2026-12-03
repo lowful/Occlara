@@ -13,13 +13,13 @@
  * the seal's waits) and hands it to the main window's toast view.
  *
  * What it compares is the allowance's PARTS, never `left`: tier, source,
- * cap_monthly, free_total, bonus_pool, bonus_earned. `left` moves with every
+ * cap_monthly, free_total, bonus_pool, bonus_earned, coach_bonus. `left` moves with every
  * game played and every new month, so it is never a reason: a monthly reset
  * (left back to the cap, period_end a month on) raises nothing by
  * construction.
  *
  * Kept in the store so it survives a restart:
- *   gamesSeen         { who, tier, source, cap_monthly, free_total, bonus_pool, bonus_earned }
+ *   gamesSeen         { who, tier, source, cap_monthly, free_total, bonus_pool, bonus_earned, coach_bonus }
  *                     who is a short hash of the account's key or email, never
  *                     the key or the email itself
  *   gamesToastPending the events raised and not yet shown (a match was on)
@@ -87,6 +87,11 @@ function partsOf(st) {
     free_total: num(st.free_total),
     bonus_pool: whole(st.bonus_pool),
     bonus_earned: whole(st.bonus_earned),
+    // Games given for linking a first coach (9.3.0, coaching.md "The bonus"),
+    // 0 or 5: they land in bonus_pool, and are said as the coach's, never as
+    // bought. null when the server did not say (Coaching off, its read
+    // failed): unknown, never a fall to 0 (observe).
+    coach_bonus: num(st.coach_bonus) === null ? null : whole(st.coach_bonus),
   };
 }
 
@@ -98,7 +103,7 @@ function capOf(p) {
 
 /**
  * The events between two parts of ONE account, oldest reason first. Each is
- * { kind, n, tier? }: kind 'gift' | 'plan' | 'invite' | 'bought' | 'raise'.
+ * { kind, n, tier? }: kind 'gift' | 'plan' | 'invite' | 'coach' | 'bought' | 'raise'.
  */
 function diff(prev, cur) {
   const out = [];
@@ -116,9 +121,12 @@ function diff(prev, cur) {
   // Referral games: bonus_earned is the referral's alone.
   const earned = cur.bonus_earned - prev.bonus_earned;
   if (earned > 0) out.push({ kind: 'invite', n: earned });
-  // bonus_pool holds referral games AND games bought: what rose beyond the
-  // referral's share was bought.
-  const bought = (cur.bonus_pool - prev.bonus_pool) - Math.max(0, earned);
+  // Linking a first coach (9.3.0): coach_bonus rises once, by the games given.
+  const coach = whole(cur.coach_bonus) - whole(prev.coach_bonus);
+  if (coach > 0) out.push({ kind: 'coach', n: coach });
+  // bonus_pool holds referral games, the coach's games AND games bought: what
+  // rose beyond the referral's and the coach's shares was bought.
+  const bought = (cur.bonus_pool - prev.bonus_pool) - Math.max(0, earned) - Math.max(0, coach);
   if (bought > 0) out.push({ kind: 'bought', n: bought });
   // The free allowance raised (2 to 4 on 2026-11-09), or an invite redeemed
   // as the friend: either way free_total went up.
@@ -164,6 +172,9 @@ function words(ev) {
     case 'invite':
       return { pre: 'You got ', n, post: ` ${games(n)}`, line: 'Your invite paid off.',
         ...rev('gift', n, games(n), 'Your invite paid off.') };
+    case 'coach':
+      return { pre: 'You got ', n, post: ` ${games(n)}`, line: 'From linking your coach.',
+        ...rev('gift', n, games(n), 'From linking your coach.') };
     case 'bought':
       return { pre: 'You got ', n, post: ` ${games(n)}`, line: 'Thanks for your purchase.',
         ...rev('gift', n, games(n), 'Thanks for your purchase.') };
@@ -233,12 +244,23 @@ function createGamesWatch(deps) {
     if (!prev || typeof prev !== 'object' || !prev.who) {
       const up = upgradeRaise(cur);
       if (up) raised = [up];
+      remember(cur);
     } else if (prev.who === cur.who) {
-      raised = diff(prev, cur);
-    }
+      // coach_bonus only ever goes up. A state kept with none (9.2, or first
+      // seen while unknown) takes this one's as its own, so games another PC
+      // already announced are not said again; an unknown one keeps the last
+      // known; and while it is unknown a rise in bonus_pool is not said as
+      // bought (it may be the coach's).
+      const known = cur.coach_bonus !== null;
+      const had = prev.coach_bonus !== undefined && prev.coach_bonus !== null;
+      const base = had ? prev : { ...prev, coach_bonus: known ? cur.coach_bonus : 0 };
+      const seen = { ...cur, coach_bonus: Math.max(whole(base.coach_bonus), known ? cur.coach_bonus : 0) };
+      raised = diff(base, seen);
+      if (!known) raised = raised.filter((e) => e.kind !== 'bought');
+      remember(seen);
+    } else remember(cur);
     // Any other account: remembered, nothing said. The upgrade rule is for
     // the first state ever seen, so once anything is remembered it is decided.
-    remember(cur);
     if (!store.get(KEYS.raise)) store.set(KEYS.raise, true);
     if (!raised.length) return [];
     const at = d.now();

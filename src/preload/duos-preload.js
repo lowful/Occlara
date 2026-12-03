@@ -31,7 +31,7 @@ const C = Object.freeze({
   "PAGE_READY": "page:ready",
   "PUSH_DUOS": "push:duos",
   "PUSH_HISTORY": "push:history",
-  "PUSH_LIST": Object.freeze(["push:status","push:state","push:game","push:reviews","push:backfill","push:import","push:lolReview","push:valorantReview","push:reviewWork","push:shell","push:history","push:still","push:page","push:account","push:changelog","push:update","push:live","push:flagTick","push:deathExplain","push:clipPosters","push:menu","push:menuAct","push:shellFocus","push:toast","push:wrapped","push:recorder","push:frames","push:practice","push:trainer","push:social","push:duos"]),
+  "PUSH_LIST": Object.freeze(["push:status","push:state","push:game","push:reviews","push:backfill","push:import","push:lolReview","push:valorantReview","push:reviewWork","push:shell","push:history","push:still","push:page","push:account","push:changelog","push:update","push:live","push:flagTick","push:deathExplain","push:clipPosters","push:menu","push:menuAct","push:shellFocus","push:toast","push:wrapped","push:recorder","push:frames","push:practice","push:trainer","push:social","push:duos","push:coaching"]),
   "PUSH_PAGE": "push:page",
   "PUSH_STILL": "push:still",
   "SHELL_FOCUS": "shell:focus",

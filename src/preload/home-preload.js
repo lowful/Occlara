@@ -147,4 +147,11 @@ contextBridge.exposeInMainWorld('occlara', {
   getWrapped:   () => ipcRenderer.invoke(C.WRAPPED_ENTRY),
   openWrapped:  (year) => ipcRenderer.invoke(C.WRAPPED_OPEN, Number.isInteger(year) ? year : null),
   onPractice:   (cb) => subscribe(C.PUSH_PRACTICE, cb),
+  // From your coach (docs/claude/coaching.md): main's card (coaching.js
+  // homeModel) or null, null with no coach, while coaching is off and mid
+  // match; Open asks main to open one assignment where it is done; a push
+  // when coaching moves.
+  coachingHome: () => ipcRenderer.invoke(C.COACHING_HOME),
+  openCoaching: (ref) => ipcRenderer.invoke(C.COACHING_OPEN, typeof ref === 'string' ? ref : ''),
+  onCoaching:   (cb) => subscribe(C.PUSH_COACHING, cb),
 });

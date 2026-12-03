@@ -178,6 +178,22 @@
           <div id="rank-foot" class="rank-foot" hidden><span id="rank-in"></span><span id="rank-to"></span></div>
         </section>
       </div>
+      <!-- FROM YOUR COACH (docs/claude/coaching.md): up to three open
+           assignments with how far the player is and Open, and the coach's
+           newest focus note as one line, all main's words
+           (coaching.js homeModel). Hidden with no coach, mid match (main
+           answers null) and while coaching is off. -->
+      <section id="h-coach" class="card o-card h-coach" aria-labelledby="h-coach-title" hidden>
+        <div class="card-head">
+          <p id="h-coach-title" class="o-eyebrow">From your coach</p>
+          <button id="h-coach-all" class="btn btn-link sm" type="button">Coaching</button>
+        </div>
+        <p id="h-coach-who" class="h-coach-who"></p>
+        <p id="h-coach-focus" class="h-coach-focus" hidden></p>
+        <ul id="h-coach-list" class="h-coach-list" aria-label="Work from your coach"></ul>
+        <p id="h-coach-more" class="hint" hidden></p>
+        <p id="h-coach-said" class="hint" aria-live="polite"></p>
+      </section>
       <!-- TODAY'S PRACTICE (the Practice page): one quiet line, only with a
            plan and before the day's first drill is marked; main answers null
            mid match. -->

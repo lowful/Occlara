@@ -239,6 +239,18 @@ html.ambient-off .sky-twinkle, html.rec-still .sky-twinkle { animation-play-stat
 .h-practice { margin: -6px 0 0; font-size: 13px; line-height: 1.5; }
 .h-practice[hidden] { display: none; }
 .h-practice .btn-link { height: auto; padding: 2px var(--space-2); margin-left: calc(var(--space-2) * -1); font-size: 13px; color: var(--text-dim); }
+/* FROM YOUR COACH (coaching.md): the coach's newest focus note in the full
+   ink, then up to three assignments as ruled rows, each with Open. */
+.h-coach { gap: var(--space-2); }
+.h-coach[hidden] { display: none; }
+.h-coach-who { margin: 0; font-size: 13px; color: var(--text-mute); }
+.h-coach-focus { margin: 0; font-size: 15px; line-height: 1.45; color: var(--text); }
+.h-coach-focus[hidden] { display: none; }
+.h-coach-list { list-style: none; margin: var(--space-1) 0 0; padding: 0; }
+.h-coach-item { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--line); }
+.h-coach-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.h-coach-t { font-size: 14px; font-weight: 500; color: var(--text); }
+.h-coach-p { font-size: 12.5px; color: var(--text-dim); }
 
 /* ── The last match ─────────────────────────────────────────────────────────
    9.1, the owner's item 1: the whole card is the way into the review (ui.css

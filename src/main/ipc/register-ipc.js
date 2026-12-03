@@ -33,10 +33,11 @@ const registry = require('../windows/registry');
  *   trainer:    { get(), save(run), clear(id), open(id), playing(on) } (services/trainer-store.js, built in index.js)
  *   social:     { state(), checkName(n), setName(n), setFlags(f), search(q), view(u), block(b), report(b), open(u), take() } (services/social-service.js, built in index.js)
  *   duos:       { state(), invite(n), makeCode(), accept(x), decline(n), cancel(r), remove(n), flag(b), setUpload(on), plans(), match(r), openClip(x), pin(b), unpin(r) } (services/duos-service.js)
+ *   coaching:   { state(o), link(x), unlink(), share(x), open(r), home(), ownClip(x), makeCode(), players(), player(x), match(x), openClip(x), want(x), pin(x), unpin(x), focus(x), assign(x), unassign(x), label(x), remove(x), catalog() } (services/coaching-service.js)
  * }
  */
 function registerIpc(deps) {
-  const { controller, license, account, profile, community, changelog, feedback, practice, trainer, wrapped, social, duos } = deps;
+  const { controller, license, account, profile, community, changelog, feedback, practice, trainer, wrapped, social, duos, coaching } = deps;
 
   // ── Occlara Wrapped (docs/claude/wrapped.md) ──────────────────────────────
   // All local, and every one null or refused mid match or sealed (wrapped-service.js busy()).
@@ -121,6 +122,54 @@ function registerIpc(deps) {
     safeHandle(C.DUOS_CLIP, async (_e, x) => { const o = obj(x); return duos.openClip({ ref: text(o.ref, 20), name: text(o.name, 20), match: text(o.match, 20), expiresAt: text(o.expiresAt, 40) }); });
     safeHandle(C.DUOS_PIN, async (_e, b) => { const o = obj(b); return duos.pin({ clip: text(o.clip, 20), at: Number.isInteger(o.at) ? o.at : -1, label: text(o.label, 20), reaction: o.reaction === null ? null : text(o.reaction, 20) }); });
     safeHandle(C.DUOS_UNPIN, async (_e, ref) => duos.unpin(text(ref, 20)));
+  }
+  // ── Occlara Coaching (docs/claude/coaching.md) ───────────────────────────
+  // Every one null mid match or sealed, with no request made (coaching-service.js
+  // busy()). Every input clamped here, to its shape, before the service sees it.
+  if (coaching) {
+    const text = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+    const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+    const bool = (v) => (v === true ? true : v === false ? false : undefined);
+    const whole = (v, max) => (Number.isInteger(v) && v >= 0 && v <= max ? v : -1);
+    const clip = (o) => ({ link: text(o.link, 20), rid: text(o.rid, 40), name: text(o.name, 20) });
+    const target = (t) => {
+      const o = obj(t);
+      const out = {};
+      for (const k of ['times', 'score', 'runs', 'wins']) if (Number.isInteger(o[k]) && o[k] >= 0 && o[k] <= 100000000) out[k] = o[k];
+      return out;
+    };
+    safeHandle(C.COACHING_STATE, async (_e, opts) => coaching.state(opts && opts.only === 'live' ? { only: 'live' } : null));
+    safeHandle(C.COACHING_LINK, async (_e, x) => {
+      const o = obj(x);
+      const s = obj(o.share);
+      return coaching.link({ code: text(o.code, 40), share: { matches: s.matches !== false, clips: s.clips !== false }, backfill: o.backfill === true });
+    });
+    safeHandle(C.COACHING_UNLINK, async () => coaching.unlink());
+    safeHandle(C.COACHING_SHARE, async (_e, x) => { const o = obj(x); return coaching.share({ matches: bool(o.matches), clips: bool(o.clips) }); });
+    safeHandle(C.COACHING_OPEN, async (_e, ref) => coaching.open(text(typeof ref === 'string' ? ref : obj(ref).ref, 20)));
+    safeHandle(C.COACHING_HOME, async () => coaching.home());
+    safeHandle(C.COACHING_OWNCLIP, async (_e, x) => { const o = obj(x); return coaching.ownClip({ rid: text(o.rid, 40), name: text(o.name, 20) }); });
+    safeHandle(C.COACHING_CODE, async () => coaching.makeCode());
+    safeHandle(C.COACHING_PLAYERS, async () => coaching.players());
+    safeHandle(C.COACHING_PLAYER, async (_e, x) => coaching.player({ link: text(obj(x).link, 20) }));
+    safeHandle(C.COACHING_MATCH, async (_e, x) => { const o = obj(x); return coaching.match({ link: text(o.link, 20), rid: text(o.rid, 40) }); });
+    safeHandle(C.COACHING_CLIP, async (_e, x) => coaching.openClip(clip(obj(x))));
+    safeHandle(C.COACHING_WANT, async (_e, x) => coaching.want(clip(obj(x))));
+    safeHandle(C.COACHING_PIN, async (_e, x) => { const o = obj(x); return coaching.pin({ ...clip(o), ms: whole(o.ms, 600000), text: text(o.text, 600) }); });
+    safeHandle(C.COACHING_UNPIN, async (_e, x) => coaching.unpin({ ref: text(typeof x === 'string' ? x : obj(x).ref, 20) }));
+    safeHandle(C.COACHING_FOCUS, async (_e, x) => {
+      const o = obj(x);
+      const list = Array.isArray(o.focus) ? o.focus.slice(0, 4).map((f) => { const g = obj(f); return { text: text(g.text, 400), key: typeof g.key === 'string' ? text(g.key, 48) : null }; }) : null;
+      return coaching.focus({ link: text(o.link, 20), focus: list });
+    });
+    safeHandle(C.COACHING_ASSIGN, async (_e, x) => {
+      const o = obj(x);
+      return coaching.assign({ link: text(o.link, 20), kind: text(o.kind, 10), targetRef: text(o.targetRef, 80), target: target(o.target), note: typeof o.note === 'string' ? text(o.note, 400) : null });
+    });
+    safeHandle(C.COACHING_UNASSIGN, async (_e, x) => { const o = obj(x); return coaching.unassign({ link: text(o.link, 20), ref: text(o.ref, 20) }); });
+    safeHandle(C.COACHING_LABEL, async (_e, x) => { const o = obj(x); return coaching.label({ link: text(o.link, 20), label: o.label === null ? null : text(o.label, 80) }); });
+    safeHandle(C.COACHING_REMOVE, async (_e, x) => coaching.remove({ link: text(obj(x).link, 20) }));
+    safeHandle(C.COACHING_CATALOG, async () => coaching.catalog());
   }
   // ── the Practice page (docs/claude/ui.md, "The Practice page") ───────────
   // All local, and every one quiet mid match or sealed (practice-store.js busy()).

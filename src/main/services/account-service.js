@@ -101,6 +101,10 @@ function normalizeState(data) {
     free_total: num(a.free_total),
     bonus_pool: num(a.bonus_pool) || 0,
     bonus_earned: num(a.bonus_earned) || 0,
+    // Games given for linking a first coach (9.3.0, coaching.md "The bonus"),
+    // 0 or 5, a whole number: the games toast says a rise in it as the coach's.
+    // null when /me left it out (Coaching off, or its read failed): unknown.
+    coach_bonus: num(a.coach_bonus) === null ? null : Math.max(0, Math.round(num(a.coach_bonus))),
     // Where the plan came from ('stripe', 'gift', 'legacy_*'...): the games
     // toast tells a gift from a plan bought by it (games-toast.js, 8.9.1).
     source: typeof a.source === 'string' ? a.source.slice(0, 40) : null,

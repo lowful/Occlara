@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' occlara-clip:; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none';" />
+  <title>Coaching</title>
+  <!-- Before the body: a page of the main window never paints its old window chrome. -->
+  <script src="../shared/embed.js"></script>
+  <link rel="stylesheet" href="../shared/theme.css" />
+  <link rel="stylesheet" href="../shared/ui.css" />
+  <link rel="stylesheet" href="../players/players.css" />
+  <link rel="stylesheet" href="../review/clip-player.css" />
+  <link rel="stylesheet" href="coaching.css" />
+</head>
+<body>
+  <!-- OCCLARA COACHING (docs/claude/coaching.md). A player links a real
+       coach by the code the coach sent; the coach sees a summary of the
+       player's matches and the clips the player shares, leaves notes on
+       them, writes up to three focus notes the reviews lean toward, and
+       gives work (a drill, a Trainer scenario, Fight it again on a death).
+       Every line is main's (src/shared/coaching.js), every string set as
+       text. Opened from the account menu under Duos, shown only while the
+       server says coaching is open, and locked by the seal like every page:
+       nothing here shows, plays or loads mid match. Sandboxed, as Duos is. -->
+  <div class="sheet glass">
+    <header class="drag">
+      <div class="h-brand">
+        <img src="../../../assets/logo-mark.svg" alt="" width="18" height="18" />
+        <h2>Coaching</h2>
+      </div>
+      <!-- ORBIT: the page's grey sub line under its title. -->
+      <p class="page-sub">Work from your coach, and your players' matches.</p>
+    </header>
+
+    <main class="body">
+      <!-- HOME: the coach's code and players, then the player's own coach. -->
+      <div id="co-home" class="pl-col co-col">
+        <section class="pl-sec pl-lead">
+          <h1 class="pl-hero">Work with a coach</h1>
+          <p id="co-what" class="pl-hint">Your coach sees how your matches go, leaves notes on your clips and gives you drills to work on.</p>
+        </section>
+
+        <!-- A state the page cannot go past: signed out, offline, not open, loading. -->
+        <section id="co-state" class="pl-sec co-state" aria-live="polite" hidden>
+          <p id="co-state-line" class="pl-hint"></p>
+          <div class="pl-actions"><button id="co-state-act" class="btn btn-ghost md" type="button" hidden></button></div>
+        </section>
+
+        <!-- THE COACH: their roster code and their players. -->
+        <section id="co-code-sec" class="pl-sec" aria-labelledby="co-code-title" hidden>
+          <h3 id="co-code-title" class="pl-title">Your code</h3>
+          <p id="co-code-hint" class="pl-hint">Send it to a player. They paste it on their Coaching page to link you.</p>
+          <p id="co-code-live" class="pl-note"></p>
+          <div class="pl-actions"><button id="co-code-make" class="btn btn-ghost md" type="button">Make a code</button></div>
+          <div id="co-code-box" class="co-code-box" hidden>
+            <span class="pl-label">Your code, shown once</span>
+            <div class="co-code-row">
+              <b id="co-code" class="co-code"></b>
+              <button id="co-code-copy" class="btn btn-link sm" type="button">Copy</button>
+            </div>
+            <p id="co-code-line" class="pl-note"></p>
+          </div>
+          <p id="co-code-said" class="pl-note" aria-live="polite"></p>
+        </section>
+
+        <section id="co-roster-sec" class="pl-sec" aria-labelledby="co-roster-title" hidden>
+          <h3 id="co-roster-title" class="pl-title">Your players</h3>
+          <p id="co-seats" class="pl-hint"></p>
+          <ul id="co-roster" class="pl-rows" aria-label="Your players"></ul>
+          <p id="co-roster-empty" class="pl-hint" hidden>No player yet. Make a code and send it to one.</p>
+          <p id="co-roster-said" class="pl-note" aria-live="polite"></p>
+        </section>
+
+        <!-- THE PLAYER, NOT LINKED: the code, what the coach will see, the switches, Link. -->
+        <section id="co-link-sec" class="pl-sec" aria-labelledby="co-link-title" hidden>
+          <h3 id="co-link-title" class="pl-title">Add your coach</h3>
+          <p id="co-link-what" class="pl-hint"></p>
+          <form id="co-link-form" class="co-stack" autocomplete="off" novalidate>
+            <label class="pl-label" for="co-link-code">Your coach's code</label>
+            <input id="co-link-code" class="input pl-q co-code-in" type="text" spellcheck="false" maxlength="14" placeholder="K7M2Q-9XH4P" />
+            <div class="co-switches" role="group" aria-label="What your coach will see">
+              <div class="co-switch-row">
+                <button id="co-sw-matches" class="switch" type="button" role="switch" aria-checked="true" aria-labelledby="co-sw-matches-l"></button>
+                <span class="co-switch-text"><span id="co-sw-matches-l" class="co-switch-l"></span><span id="co-sw-matches-h" class="co-sub"></span></span>
+              </div>
+              <div class="co-switch-row co-indent">
+                <button id="co-sw-backfill" class="switch" type="button" role="switch" aria-checked="true" aria-labelledby="co-sw-backfill-l"></button>
+                <span class="co-switch-text"><span id="co-sw-backfill-l" class="co-switch-l"></span></span>
+              </div>
+              <div class="co-switch-row">
+                <button id="co-sw-clips" class="switch" type="button" role="switch" aria-checked="true" aria-labelledby="co-sw-clips-l"></button>
+                <span class="co-switch-text"><span id="co-sw-clips-l" class="co-switch-l"></span><span id="co-sw-clips-h" class="co-sub"></span></span>
+              </div>
+            </div>
+            <p id="co-bonus-line" class="pl-hint"></p>
+            <div class="pl-actions"><button id="co-link-go" class="btn btn-primary md" type="submit">Link</button></div>
+          </form>
+          <p id="co-link-said" class="pl-note" aria-live="polite"></p>
+        </section>
+
+        <!-- THE PLAYER, LINKED: the coach, the switches, focus, work, notes, Unlink. -->
+        <section id="co-mine-sec" class="pl-sec" aria-labelledby="co-mine-title" hidden>
+          <h3 id="co-mine-title" class="pl-title">Your coach</h3>
+          <p class="co-coach"><span id="co-coach-name" class="pl-name"></span><span id="co-linked" class="co-sub"></span></p>
+          <div class="co-switches" role="group" aria-label="What your coach sees">
+            <div class="co-switch-row">
+              <button id="co-my-matches" class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="co-my-matches-l"></button>
+              <span class="co-switch-text"><span id="co-my-matches-l" class="co-switch-l"></span><span id="co-my-matches-h" class="co-sub"></span></span>
+            </div>
+            <div class="co-switch-row">
+              <button id="co-my-clips" class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="co-my-clips-l"></button>
+              <span class="co-switch-text"><span id="co-my-clips-l" class="co-switch-l"></span><span id="co-my-clips-h" class="co-sub"></span></span>
+            </div>
+          </div>
+          <p id="co-off-line" class="pl-note"></p>
+          <p id="co-uploads" class="pl-note"></p>
+          <p id="co-share-said" class="pl-note" aria-live="polite"></p>
+        </section>
+
+        <section id="co-focus-sec" class="pl-sec" aria-labelledby="co-focus-title" hidden>
+          <h3 id="co-focus-title" class="pl-title">What your coach wants you to work on</h3>
+          <p class="pl-hint">Your reviews lean toward these too.</p>
+          <ul id="co-focus" class="co-notes"></ul>
+        </section>
+
+        <section id="co-tasks-sec" class="pl-sec" aria-labelledby="co-tasks-title" hidden>
+          <h3 id="co-tasks-title" class="pl-title">Work from your coach</h3>
+          <ul id="co-tasks" class="pl-rows" aria-label="Work from your coach"></ul>
+          <p id="co-tasks-empty" class="pl-hint" hidden>Nothing to do right now. Work your coach gives you shows here.</p>
+          <p id="co-tasks-said" class="pl-note" aria-live="polite"></p>
+        </section>
+
+        <section id="co-notes-sec" class="pl-sec" aria-labelledby="co-notes-title" hidden>
+          <h3 id="co-notes-title" class="pl-title">Notes on your clips</h3>
+          <ul id="co-notes" class="pl-rows" aria-label="Notes on your clips"></ul>
+          <div id="co-own-stage" class="co-stage" hidden></div>
+          <p id="co-own-said" class="pl-note" aria-live="polite"></p>
+        </section>
+
+        <section id="co-unlink-sec" class="pl-sec" aria-labelledby="co-unlink-title" hidden>
+          <h3 id="co-unlink-title" class="pl-title">Unlink</h3>
+          <p class="pl-hint">Your coach stops seeing your matches and clips, and everything you shared with them is deleted.</p>
+          <div class="pl-actions"><button id="co-unlink" class="btn btn-ghost md" type="button">Unlink</button></div>
+          <p id="co-unlink-said" class="pl-note" aria-live="polite"></p>
+        </section>
+      </div>
+
+      <!-- ONE PLAYER, as their coach sees them: Matches, Progress, Focus and Assignments. -->
+      <article id="co-player" class="pl-col co-col co-wide" aria-labelledby="cp-title" hidden>
+        <div class="pl-back-row">
+          <button id="cp-back" class="btn btn-link sm" type="button">Back to Coaching</button>
+        </div>
+        <section class="pl-sec pl-lead">
+          <h1 id="cp-title" class="pl-hero"></h1>
+          <p id="cp-sub" class="pl-hint"></p>
+          <div class="pl-actions co-acts">
+            <button id="cp-rename" class="btn btn-link sm" type="button">Rename</button>
+            <button id="cp-remove" class="btn btn-link sm" type="button">Remove player</button>
+          </div>
+          <form id="cp-rename-form" class="pl-search" autocomplete="off" novalidate hidden>
+            <input id="cp-label" class="input pl-q" type="text" spellcheck="false" maxlength="32" aria-label="Their name on your list" />
+            <button id="cp-rename-go" class="btn btn-ghost md" type="submit">Save</button>
+          </form>
+          <p id="cp-said" class="pl-note" aria-live="polite"></p>
+        </section>
+
+        <div id="cp-tabs" class="seg co-tabs" role="tablist" aria-label="This player">
+          <button type="button" role="tab" data-tab="matches" aria-selected="true" aria-pressed="true">Matches</button>
+          <button type="button" role="tab" data-tab="progress" aria-selected="false" aria-pressed="false">Progress</button>
+          <button type="button" role="tab" data-tab="focus" aria-selected="false" aria-pressed="false">Focus</button>
+          <button type="button" role="tab" data-tab="assign" aria-selected="false" aria-pressed="false">Assignments</button>
+        </div>
+
+        <!-- MATCHES: the shared matches, and one opened whole. -->
+        <section id="cp-matches" class="pl-sec" role="tabpanel" aria-label="Matches">
+          <ul id="cp-match-list" class="pl-rows" aria-label="Shared matches"></ul>
+          <p id="cp-matches-empty" class="pl-hint" hidden>No shared match yet. Matches show here after the player plays them.</p>
+          <div id="cp-match" class="co-match" hidden>
+            <div class="pl-back-row"><button id="cpm-back" class="btn btn-link sm" type="button">All matches</button></div>
+            <h3 id="cpm-title" class="co-match-title"></h3>
+            <p id="cpm-sub" class="pl-hint"></p>
+            <div id="cpm-stats" class="stats sm pv-stats co-stats"></div>
+            <div id="cpm-cats" class="stats xs co-cats"></div>
+            <p id="cpm-focus" class="pl-note"></p>
+            <div class="co-lists">
+              <div><h4 class="pl-label">Mistakes</h4><ul id="cpm-mistakes" class="co-keys"></ul></div>
+              <div><h4 class="pl-label">Missed</h4><ul id="cpm-missed" class="co-keys"></ul></div>
+              <div><h4 class="pl-label">Went well</h4><ul id="cpm-strengths" class="co-keys"></ul></div>
+            </div>
+
+            <!-- The stage: one clip of a round, the names notice beside it, and the pins. -->
+            <section id="cpm-stage-sec" class="co-stage-sec" aria-labelledby="cpm-stage-title" hidden>
+              <h4 id="cpm-stage-title" class="pl-title"></h4>
+              <div class="co-stage-row">
+                <div id="cpm-stage" class="co-stage"></div>
+                <p id="cpm-names" class="pl-note co-names"></p>
+              </div>
+              <form id="cpm-pin-form" class="pl-search" autocomplete="off" novalidate>
+                <input id="cpm-pin-text" class="input pl-q" type="text" maxlength="280" placeholder="A note at this moment" aria-label="A note at this moment of the clip" />
+                <button id="cpm-pin-go" class="btn btn-ghost md" type="submit">Add a note here</button>
+              </form>
+              <ul id="cpm-pins" class="co-pins" aria-label="Notes on this clip"></ul>
+              <p id="cpm-stage-said" class="pl-note" aria-live="polite"></p>
+            </section>
+
+            <h4 class="pl-title">Round by round</h4>
+            <ol id="cpm-rounds" class="co-rounds"></ol>
+          </div>
+        </section>
+
+        <!-- PROGRESS: the grade line, the categories, each focus note's trend, work done. -->
+        <section id="cp-progress" class="pl-sec" role="tabpanel" aria-label="Progress" hidden>
+          <p id="cpp-count" class="pl-hint"></p>
+          <p id="cpp-empty" class="pl-hint" hidden></p>
+          <div id="cpp-chart" class="co-chart" role="img" aria-label="Grade over the shared matches"></div>
+          <div id="cpp-cats" class="stats xs co-cats"></div>
+          <h4 class="pl-label">Focus notes over time</h4>
+          <ul id="cpp-trends" class="co-notes"></ul>
+          <p id="cpp-trends-empty" class="pl-hint" hidden>A focus note with a mistake picked shows its trend here.</p>
+          <h4 class="pl-label">Work done in the last 30 days</h4>
+          <ul id="cpp-done" class="co-notes"></ul>
+          <p id="cpp-done-empty" class="pl-hint" hidden>Nothing finished yet.</p>
+        </section>
+
+        <!-- FOCUS: up to three notes, each with a mistake from the list if you like. -->
+        <section id="cp-focus" class="pl-sec" role="tabpanel" aria-label="Focus" hidden>
+          <p class="pl-hint">Up to three things for this player to work on. Their reviews lean toward them. Pick a mistake to follow it on Progress.</p>
+          <div id="cpf-rows" class="co-focus-rows"></div>
+          <div class="pl-actions"><button id="cpf-save" class="btn btn-primary md" type="button">Save focus</button></div>
+          <p id="cpf-said" class="pl-note" aria-live="polite"></p>
+        </section>
+
+        <!-- ASSIGNMENTS: what is open, and a new one. -->
+        <section id="cp-assign" class="pl-sec" role="tabpanel" aria-label="Assignments" hidden>
+          <ul id="cpa-list" class="pl-rows" aria-label="Assignments"></ul>
+          <p id="cpa-empty" class="pl-hint" hidden>No assignment yet.</p>
+          <form id="cpa-form" class="co-stack" autocomplete="off" novalidate>
+            <span class="pl-label" id="cpa-kind-l">Give new work</span>
+            <div id="cpa-kind" class="seg" role="group" aria-labelledby="cpa-kind-l">
+              <button type="button" data-val="drill" aria-pressed="true">Drill</button>
+              <button type="button" data-val="trainer" aria-pressed="false">Trainer</button>
+              <button type="button" data-val="replay" aria-pressed="false">Fight it again</button>
+            </div>
+            <label class="pl-label" for="cpa-pick" id="cpa-pick-l">Which drill</label>
+            <select id="cpa-pick" class="input co-select"></select>
+            <p id="cpa-none" class="pl-hint" hidden></p>
+            <div id="cpa-target" class="co-target">
+              <label class="pl-label" for="cpa-num" id="cpa-num-l">Times</label>
+              <input id="cpa-num" class="input co-num" type="number" min="1" step="1" inputmode="numeric" />
+            </div>
+            <label class="pl-label" for="cpa-note">A note for the player, if you like</label>
+            <input id="cpa-note" class="input pl-q" type="text" maxlength="200" />
+            <div class="pl-actions"><button id="cpa-go" class="btn btn-primary md" type="submit">Assign</button></div>
+          </form>
+          <p id="cpa-said" class="pl-note" aria-live="polite"></p>
+        </section>
+      </article>
+    </main>
+  </div>
+
+  <script src="../shared/seg.js"></script>
+  <script src="../review/clip-time.js"></script>
+  <script src="../review/clip-player.js"></script>
+  <script src="coaching.js"></script>
+</body>
+</html>

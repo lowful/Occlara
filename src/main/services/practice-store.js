@@ -9,7 +9,9 @@ const reviewClips = require('./review-clips');
 /**
  * THE PRACTICE PAGE'S MAIN HALF (docs/claude/ui.md, "The Practice page"):
  * the plan, the drill marks and Home's line, from what this PC already
- * holds, and nothing sent anywhere.
+ * holds, and nothing sent anywhere, except, while the player has a coach,
+ * their progress on the coach's assignments (coaching-service.js, said on the
+ * page through deps.coached).
  *
  * It reads the patterns exactly as the Patterns page does (deps.patterns,
  * index.js getPatterns' own read: reviewStore.recent and patterns.summarise),
@@ -133,7 +135,9 @@ function createPractice(deps) {
       const fresh = pending;
       pending = null;
       const riotId = String((d.riotId && d.riotId()) || '').includes('#');
-      return { game: 'valorant', ...P.planView({ ...c, library: c.lib, now: c.t, riotId, focus, clipOf: clipsOver(c.saved) }), opened: fresh || null };
+      let coached = false;
+      try { coached = !!(d.coached && d.coached()); } catch { coached = false; }
+      return { game: 'valorant', ...P.planView({ ...c, library: c.lib, now: c.t, riotId, focus, clipOf: clipsOver(c.saved), coached }), opened: fresh || null };
     },
 
     /** A drill marked practiced today: { ok } or { ok: false, error }. */
@@ -173,12 +177,23 @@ function createPractice(deps) {
       return P.todayOf(c.state, c.lib, c.t, 'valorant');
     },
 
-    /** The review's "Practice this": the page, opened on that mistake. */
+    /**
+     * The review's "Practice this": the page, opened on that mistake. Or a
+     * coach's assignment (9.3, docs/claude/coaching.md): 'drill:<id>', the
+     * page opened with that one drill in the asked slot, only when the
+     * library holds it. True when the page was asked to open.
+     */
     open(key, title) {
-      if (busy() || typeof key !== 'string' || !key || key.length > 80) return;
+      if (busy() || typeof key !== 'string' || !key || key.length > 80) return false;
+      if (key.startsWith(P.DRILL_OPEN)) {
+        const lib = library();
+        const id = key.slice(P.DRILL_OPEN.length);
+        if (!lib || !lib.drills.some((x) => x.id === id)) return false;
+      }
       pending = { key, title: typeof title === 'string' ? title.slice(0, 120) : null };
       if (d.open) d.open('practice');
       say();
+      return true;
     },
 
     library,

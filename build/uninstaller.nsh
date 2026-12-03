@@ -1,8 +1,8 @@
 ; Occlara uninstall cleanup.
 ; Deletes the player's local data (coached sessions, performance history,
 ; match summaries, logs, the match recording, the AI log's frames, a duo
-; partner's cached clips, and Electron caches) but
-; deliberately KEEPS the config file, which holds the license, the Riot ID,
+; partner's cached clips, a coach's cached clips of their players, and
+; Electron caches) but deliberately KEEPS the config file, which holds the license, the Riot ID,
 ; and the cached Valorant tracker profile, so a reinstall picks up right where
 ; the player left off.
 ;
@@ -44,6 +44,10 @@
     ; the duo ended, a block, a sign out), and no app runs after an uninstall,
     ; so it would stay on this PC for good. Its index is inside the folder.
     RMDir /r "$APPDATA\Occlara\duo-cache"
+    ; The coach cache (Occlara Coaching, 9.3): a coach's copies of their
+    ; players' clips, other players' screens. Wiped by the running app on an
+    ; unlink and a sign out, never after an uninstall, so it goes here too.
+    RMDir /r "$APPDATA\Occlara\coach-cache"
 
     ; And the pre-rename one. A player who uninstalls without ever having
     ; launched a build new enough to migrate still has everything under the
@@ -67,5 +71,6 @@
     RMDir /r "$APPDATA\GhostCoach 2.0\recording"
     RMDir /r "$APPDATA\GhostCoach 2.0\ai-log"
     RMDir /r "$APPDATA\GhostCoach 2.0\duo-cache"
+    RMDir /r "$APPDATA\GhostCoach 2.0\coach-cache"
   ${endIf}
 !macroend

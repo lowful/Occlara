@@ -1,5 +1,37 @@
 [
   {
+    "version": "9.3.0",
+    "date": "2026-12-02",
+    "title": "Coaching, on the way",
+    "summary": "Link a real coach to share your matches, get drills and goals from them, and have your reviews lean toward what they want you to fix.",
+    "items": [
+      {
+        "kind": "new",
+        "text": "Coaching, on the way: link a coach with their code, and they see the matches you share, the clips you choose and how you are improving."
+      },
+      {
+        "kind": "new",
+        "text": "Your coach can give you Practice drills, Trainer goals and deaths to fight again. They show on Home after a match, never during one."
+      },
+      {
+        "kind": "new",
+        "text": "Your coach can set up to three things to work on, and your reviews, Further explain and Ask Coach lean toward them."
+      },
+      {
+        "kind": "new",
+        "text": "The first time you link a coach you get 5 free games."
+      },
+      {
+        "kind": "improved",
+        "text": "You choose what is shared, and you can unlink at any time. Everything you shared with your coach is deleted when you do."
+      },
+      {
+        "kind": "improved",
+        "text": "Fight it again now remembers which death you fought and how many fights you won."
+      }
+    ]
+  },
+  {
     "version": "9.2.5",
     "date": "2026-11-29",
     "title": "Connect grades your last 3 matches",

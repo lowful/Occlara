@@ -1,0 +1,115 @@
+/* palette: tokens only */
+/* Occlara Coaching (docs/claude/coaching.md), Players' and Duos' family: the
+   page's question as its one hero, sections on a hairline, people, work and
+   matches as ruled rows (players.css). No card and no box in a box: the
+   framed things are the clips, which are pictures. The coach's words (a
+   focus note, a note on a clip, an assignment's note) are quoted in the
+   full ink, the app's own lines in the dim one. */
+
+.co-col { max-width: 860px; }
+.co-wide { max-width: 1080px; }
+.co-stack { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+.co-stack[hidden], .co-state[hidden], .co-match[hidden], .co-stage[hidden], .co-stage-sec[hidden] { display: none; }
+.co-sub { font-size: 12.5px; line-height: 1.4; color: var(--text-dim); }
+.co-quote { font-size: 13.5px; line-height: 1.45; color: var(--text); padding-left: var(--space-2); border-left: 2px solid var(--line-2); }
+.co-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-1) var(--space-2); }
+.co-arrow { font-size: 12.5px; font-weight: 500; color: var(--text-dim); }
+
+/* The code. */
+.co-code-box { display: flex; flex-direction: column; gap: var(--space-1); margin-top: var(--space-2); }
+.co-code-box[hidden] { display: none; }
+.co-code-row { display: flex; align-items: center; gap: var(--space-3); }
+.co-code { font: 500 26px var(--font-mono); letter-spacing: 0.08em; color: var(--text); user-select: all; }
+.co-code-in.input { max-width: 260px; font-family: var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; }
+
+/* The switches: a switch, its word and what it means under it. */
+.co-switches { display: flex; flex-direction: column; gap: var(--space-3); margin: var(--space-2) 0; align-self: stretch; }
+.co-switch-row { display: flex; align-items: flex-start; gap: var(--space-3); }
+.co-switch-row.co-indent { padding-left: var(--space-6); }
+.co-switch-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-top: 3px; }
+.co-switch-l { font-size: 14px; font-weight: 500; color: var(--text); }
+
+/* The coach, linked. */
+.co-coach { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); margin: 0; }
+
+/* Notes: a focus note, a trend, work done. */
+.co-notes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.co-note { display: flex; flex-direction: column; gap: 3px; padding: var(--space-2) 0; border-top: 1px solid var(--line); }
+.co-note:last-child { border-bottom: 1px solid var(--line); }
+.co-note-t { font-size: 14px; font-weight: 500; color: var(--text); }
+.co-trend.better .co-sub { color: var(--good); }
+.co-trend.worse .co-sub { color: var(--bad); }
+
+/* Work and clips as rows. */
+.co-task, .co-clip-row { grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
+.co-task .pl-who, .co-clip-row .pl-who { display: flex; flex-direction: column; gap: 3px; }
+.co-task.done .pl-name { color: var(--text-dim); }
+.co-done { font-size: 12.5px; font-weight: 600; color: var(--good); }
+.co-player-btn { grid-template-columns: minmax(0, 1fr) auto; }
+.co-match-btn { grid-template-columns: 36px minmax(0, 1fr) auto; }
+.co-grade { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.co-grade-n { font: 500 18px var(--font-mono); color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* The tabs. */
+.co-tabs { align-self: flex-start; margin: var(--space-2) 0 var(--space-4); }
+.co-acts.pl-actions { justify-content: flex-start; }
+
+/* One match. */
+.co-match { display: flex; flex-direction: column; gap: var(--space-3); }
+.co-match-title { margin: 0; font-size: 20px; font-weight: 600; color: var(--text); }
+.co-stats, .co-cats { margin: var(--space-1) 0; }
+.co-lists { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); }
+.co-keys { list-style: none; margin: var(--space-1) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.co-key { display: flex; flex-direction: column; gap: 2px; }
+.co-key-t { font-size: 13.5px; font-weight: 500; color: var(--text); }
+.co-fix { font-size: 12.5px; line-height: 1.45; color: var(--text-dim); }
+
+.co-rounds { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.co-round { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
+.co-round-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
+.co-round-n { font-size: 14px; font-weight: 600; color: var(--text); min-width: 72px; }
+.co-round-body { display: flex; flex-direction: column; gap: 3px; padding-left: var(--space-3); border-left: 2px solid var(--line-2); }
+.co-line { font-size: 13.5px; line-height: 1.4; color: var(--text); }
+.co-tag { font-size: 11.5px; font-weight: 500; line-height: 20px; padding: 0 8px; border-radius: var(--r-pill); border: 1px solid var(--line-2); color: var(--text-dim); }
+.co-chips { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: 2px; }
+.co-chip { font-size: 11.5px; font-weight: 500; line-height: 20px; padding: 0 8px; border-radius: var(--r-pill); border: 1px solid var(--line-2); color: var(--text-dim); }
+.co-chip.good { color: var(--text); border-color: rgba(var(--good-rgb), 0.55); }
+.co-chip.bad { color: var(--text); border-color: rgba(var(--bad-rgb), 0.55); }
+.co-clip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-height: 32px; }
+.co-clip-k { font-size: 12.5px; font-weight: 600; color: var(--text); }
+
+/* The stage: the clip, the names notice beside it, its notes. */
+.co-stage-sec { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) 0; }
+.co-stage-row { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: var(--space-4); align-items: start; }
+.co-stage { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.co-names { margin: 0; }
+.co-pins { list-style: none; margin: 0; padding: 0; }
+.co-pin-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-height: 32px; }
+.co-pin-row + .co-pin-row { border-top: 1px solid var(--line); }
+.co-pin-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text); }
+.co-pin-t { font: 500 12.5px var(--font-mono); color: var(--text-dim); min-width: 44px; }
+.co-pin-w { font-size: 13.5px; color: var(--text); flex: 1 1 200px; min-width: 0; }
+
+/* Progress: the grade line. */
+.co-chart { display: flex; flex-direction: column; gap: var(--space-1); margin: var(--space-2) 0; }
+.co-chart[hidden] { display: none; }
+.co-chart-svg { width: 100%; height: 140px; overflow: visible; }
+.co-chart-line { fill: none; stroke: var(--text); stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
+.co-chart-guide { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; stroke-dasharray: 2 3; }
+.co-chart-foot { display: flex; justify-content: space-between; font: 400 11px var(--font-mono); color: var(--text-mute); }
+
+/* Focus and assignments. */
+.co-focus-rows { display: flex; flex-direction: column; gap: var(--space-3); margin: var(--space-2) 0; }
+.co-focus-row { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: var(--space-2); }
+.co-select.input { max-width: 100%; }
+.co-target { display: flex; flex-direction: column; gap: var(--space-1); }
+.co-num.input { max-width: 160px; font-family: var(--font-mono); }
+
+@media (max-width: 860px) {
+  .co-lists { grid-template-columns: minmax(0, 1fr); }
+  .co-stage-row, .co-focus-row { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* A line that has nothing to say takes no room. */
+#co-code-said:empty, #co-roster-said:empty, #co-link-said:empty, #co-share-said:empty, #co-tasks-said:empty, #co-own-said:empty,
+#co-unlink-said:empty, #cp-said:empty, #cpm-stage-said:empty, #cpf-said:empty, #cpa-said:empty, #co-code-live:empty, #cpm-focus:empty { display: none; }

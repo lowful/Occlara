@@ -46,6 +46,12 @@ const PAGES = [
   // sealed like every page. SANDBOXED (9.2.3), the one page that is: it plays
   // a partner's clip, media another account chose (main-window.js ensureView).
   { id: 'duos', label: 'Duos', surface: 'duos', query: {}, preload: 'duos-preload.js', nav: false, sandbox: true },
+  // Occlara Coaching (docs/claude/coaching.md): a player's coach, the work
+  // they gave, and for a coach their players' matches and clips. The account
+  // menu's row under Duos, shown only once the server says coaching is open,
+  // sealed like every page. SANDBOXED as Duos is: a coach plays a player's
+  // clip, media another account chose.
+  { id: 'coaching', label: 'Coaching', surface: 'coaching', query: {}, preload: 'coaching-preload.js', nav: false, sandbox: true },
   // The Invite page (8.7): a button in the sidebar's foot directly above
   // Settings, not a nav entry, and locked by the seal like every page.
   { id: 'invite', label: 'Invite', surface: 'invite', query: {}, preload: 'invite-preload.js', nav: false },
@@ -76,7 +82,7 @@ function pageOf(id) {
  * it opens; Practice holds the drills and the Trainer; Clips is the Moments
  * page. A link goes to its group's first page. Ask Coach opens from a
  * review's "Ask about this match" and from the account menu, as Profile,
- * Players, Duos, Invite, Settings, What's new and Report a problem do. The
+ * Players, Duos, Coaching, Invite, Settings, What's new and Report a problem do. The
  * `nav` flag on a page above still says it is one of the app's primary pages.
  * The link's id is the page it lands on, so a link is found by its page.
  */

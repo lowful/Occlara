@@ -56,6 +56,7 @@ function createTrainer(deps) {
   const runIds = new Set([...ids, R.SCENARIO]);
   let pending = null;   // the scenario a Train this asked for, or a replay's open id, answered once
   let pendingReplay = null;
+  let pendingFrom = null;   // 'coach' when a coach's assignment opened it (9.3), answered once with the scenario
 
   const read = () => { try { return T.normaliseState(d.store.get(KEY)); } catch { return T.emptyState(); } };
   const write = (s) => { try { d.store.set(KEY, s); return true; } catch (e) { console.log('[trainer] could not save:', e && e.message); return false; } };
@@ -81,14 +82,20 @@ function createTrainer(deps) {
      * Every run's summary for the page's history and bests, and a scenario
      * asked for, or null mid match. A replay opened from a review answers as
      * `opened: 'replay:<reviewId>:<round>'` with the replay itself as `replay`.
+     * `from` is 'coach' when a coach's assignment asked for it, else null.
      */
     get() {
       if (busy()) return null;
       const opened = pending;
       const replay = pendingReplay;
+      const from = pendingFrom;
       pending = null;
       pendingReplay = null;
-      return { runs: read().runs, opened, replay };
+      pendingFrom = null;
+      // Linked to a coach, the progress on their assignments goes to them: the page says so.
+      let coached = false;
+      try { coached = !!(d.coached && d.coached()); } catch { coached = false; }
+      return { runs: read().runs, opened, replay, from, coached };
     },
 
     /**
@@ -142,9 +149,11 @@ function createTrainer(deps) {
     /**
      * Practice's Train this: the page, opened on that scenario. Or a review's
      * Fight it again: 'replay:<reviewId>:<round>', opened only when that
-     * replay exists (trainer-replay.js replayOf).
+     * replay exists (trainer-replay.js replayOf). `from` 'coach' (a coach's
+     * assignment, docs/claude/coaching.md) is answered with it by get(), so
+     * the page can say "Your coach sent you here"; anything else is none.
      */
-    open(scenario) {
+    open(scenario, from) {
       if (busy() || typeof scenario !== 'string') return false;
       let replay = null;
       if (scenario.startsWith('replay:')) {
@@ -155,6 +164,7 @@ function createTrainer(deps) {
       }
       pending = scenario;
       pendingReplay = replay;
+      pendingFrom = from === 'coach' ? 'coach' : null;
       if (d.open) d.open('trainer');
       say();
       return true;

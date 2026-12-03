@@ -1055,6 +1055,7 @@ async function paint() {
   paintTrend(model);
   paintFix(model);
   paintPractice();
+  paintCoach();
   paintMistakes(model);
   closeUp();
   paintRecent(model.recent || [], model);
@@ -1083,6 +1084,65 @@ $('h-practice-open').addEventListener('click', () => window.occlara.go('practice
 if (typeof window.occlara.onPractice === 'function') window.occlara.onPractice(() => paintPractice());
 // A new day asks again: the page coming back to the front.
 if (typeof window.occlara.onPage === 'function') window.occlara.onPage((m) => { if (m && m.phase === 'arm') paintPractice(); });
+
+/*
+ * FROM YOUR COACH (docs/claude/coaching.md): main's card, coaching.js
+ * homeModel, or null with no coach, while coaching is off and mid match, and
+ * the card goes. Asked as Today's practice is: on every paint, when coaching
+ * moves (PUSH_COACHING), and as the page comes back to the front. The
+ * newest ask wins.
+ */
+let coachAsk = 0;
+async function paintCoach() {
+  const n = ++coachAsk;
+  let m = null;
+  try { m = typeof window.occlara.coachingHome === 'function' ? await window.occlara.coachingHome() : null; } catch { m = null; }
+  if (n !== coachAsk) return;
+  const host = $('h-coach');
+  $('h-coach-said').textContent = '';
+  const items = m && Array.isArray(m.items) ? m.items : [];
+  if (!m || (!items.length && !m.focusLine)) { host.hidden = true; $('h-coach-list').replaceChildren(); return; }
+  host.hidden = false;
+  $('h-coach-title').textContent = m.title || 'From your coach';
+  $('h-coach-who').textContent = m.coach || '';
+  $('h-coach-focus').hidden = !m.focusLine;
+  $('h-coach-focus').textContent = m.focusLine || '';
+  $('h-coach-list').replaceChildren(...items.map((a) => {
+    const li = document.createElement('li');
+    li.className = 'h-coach-item';
+    const text = document.createElement('span');
+    text.className = 'h-coach-text';
+    const title = document.createElement('b');
+    title.className = 'h-coach-t';
+    title.textContent = a.title;
+    const line = document.createElement('span');
+    line.className = 'h-coach-p';
+    line.textContent = [a.progress, a.target].filter(Boolean).join(', ');
+    text.append(title, line);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn btn-ghost sm';
+    b.textContent = a.openLabel || 'Open';
+    b.setAttribute('aria-label', `${a.openLabel || 'Open'}: ${a.title}`);
+    b.addEventListener('click', async () => {
+      if (typeof window.occlara.openCoaching !== 'function' || b.disabled) return;
+      // Held while main answers; a target that is gone says so here (main's words).
+      b.disabled = true;
+      $('h-coach-said').textContent = '';
+      try {
+        const r = await window.occlara.openCoaching(a.ref);
+        if (r && r.ok === false && r.line) $('h-coach-said').textContent = String(r.line);
+      } catch { /* nothing opened, nothing said */ } finally { b.disabled = false; }
+    });
+    li.append(text, b);
+    return li;
+  }));
+  $('h-coach-more').hidden = !m.more;
+  $('h-coach-more').textContent = m.more || '';
+}
+$('h-coach-all').addEventListener('click', () => window.occlara.go('coaching'));
+if (typeof window.occlara.onCoaching === 'function') window.occlara.onCoaching(() => paintCoach());
+if (typeof window.occlara.onPage === 'function') window.occlara.onPage((m) => { if (m && m.phase === 'arm') paintCoach(); });
 
 $('top-more').addEventListener('click', () => window.occlara.go('patterns'));
 $('fix-open').addEventListener('click', () => { if (lastId) window.occlara.openReview(lastId); });

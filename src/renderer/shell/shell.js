@@ -50,6 +50,8 @@ const PAGE_ICO = {
   players: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5l5 5"/>',
   // Duos (docs/claude/duos.md): two players side by side.
   duos: '<circle cx="8.5" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><path d="M3 19.5a5.5 5.5 0 0 1 11 0"/><path d="M13.6 14.3A5.5 5.5 0 0 1 21.5 19.5"/>',
+  // Coaching (docs/claude/coaching.md): a clipboard with a tick, the work given.
+  coaching: '<rect x="5" y="4.5" width="14" height="16" rx="2"/><path d="M9 4.5V3h6v1.5"/><path d="M9 12.5l2 2 4-4"/>',
   // Report a problem (docs/claude/feedback.md): a flag, the icon at the end
   // of Profile's row above the Discord.
   feedback: '<path d="M5.5 21V4.5"/><path d="M5.5 4.5h11.2a.6.6 0 0 1 .5.92L15.2 8.5l2 3.08a.6.6 0 0 1-.5.92H5.5"/>',
@@ -122,6 +124,8 @@ navButtons.set('profile', $('nav-profile'));
 navButtons.set('players', $('nav-players'));
 // Duos (docs/claude/duos.md), the account menu's row under Players.
 navButtons.set('duos', $('nav-duos'));
+// Coaching (docs/claude/coaching.md), the account menu's row under Duos.
+navButtons.set('coaching', $('nav-coaching'));
 navButtons.set('settings', $('nav-settings'));
 // Ask Coach (Orbit): no link of its own in the bar, a row of the menu, locked
 // by the seal like every page; a review's "Ask about this match" opens it too.
@@ -136,6 +140,7 @@ $('nav-invite').addEventListener('click', () => window.occlara.go('invite'));
 $('nav-profile').addEventListener('click', () => window.occlara.go('profile'));
 $('nav-players').addEventListener('click', () => window.occlara.go('players'));
 $('nav-duos').addEventListener('click', () => window.occlara.go('duos'));
+$('nav-coaching').addEventListener('click', () => window.occlara.go('coaching'));
 $('nav-settings').addEventListener('click', () => window.occlara.go('settings'));
 $('learn').addEventListener('click', () => { setDrawer(false); window.occlara.openLearn(); });
 
@@ -250,7 +255,7 @@ if (typeof window.occlara.onMenuAct === 'function') {
     }
   });
 }
-for (const id of ['nav-invite', 'nav-profile', 'nav-coach', 'nav-players', 'nav-duos', 'nav-settings', 'nav-feedback', 'discord', 'account']) {
+for (const id of ['nav-invite', 'nav-profile', 'nav-coach', 'nav-players', 'nav-duos', 'nav-coaching', 'nav-settings', 'nav-feedback', 'discord', 'account']) {
   $(id).addEventListener('click', () => setDrawer(false));
 }
 
@@ -583,6 +588,22 @@ async function paintDuos() {
 }
 if (typeof window.occlara.onAccount === 'function') window.occlara.onAccount(() => paintDuos());
 if (typeof window.occlara.onSocial === 'function') window.occlara.onSocial(() => paintDuos());
+
+/*
+ * COACHING (docs/claude/coaching.md): its row shows only once the server says
+ * coaching is open (COACHING_ON, SOCIAL_ON and its SQL), asked as Duos is;
+ * main answers null mid match, and the row is kept as it was. Off, there is
+ * no trace of it.
+ */
+async function paintCoaching() {
+  if (typeof window.occlara.coachingLive !== 'function') return;
+  const s = await Promise.resolve(window.occlara.coachingLive()).catch(() => null);
+  if (!s) return;
+  $('nav-coaching').hidden = s.coaching !== true;
+}
+if (typeof window.occlara.onAccount === 'function') window.occlara.onAccount(() => paintCoaching());
+if (typeof window.occlara.onSocial === 'function') window.occlara.onSocial(() => paintCoaching());
+if (typeof window.occlara.onCoaching === 'function') window.occlara.onCoaching(() => paintCoaching());
 
 /** The config, or what is already known when it cannot be read. */
 function readConfig(fallback) {
@@ -1185,7 +1206,7 @@ window.occlara.onShell((s) => {
   const sealing = !!s.sealed && !shell.sealed;
   const unsealing = !s.sealed && !!shell.sealed;
   shell = s;
-  if (unsealing) { paintPlayers(); paintDuos(); }
+  if (unsealing) { paintPlayers(); paintDuos(); paintCoaching(); }
   if (sealing) setDrawer(false);
   paintNav();
 });
@@ -1216,6 +1237,7 @@ document.querySelector('.bar').addEventListener('dblclick', (e) => {
   paintNav();
   paintPlayers();
   paintDuos();
+  paintCoaching();
   // What's new and the updater as main has them now (9.1).
   askNews();
   askUpdate();

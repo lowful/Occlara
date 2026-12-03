@@ -782,6 +782,23 @@
   function emptyState() { return { schema: SCHEMA, runs: [], seenAt: null }; }
   const cleanSeenAt = (v) => (Number.isInteger(v) && v > 0 ? v : null);
 
+  /*
+   * WHICH DEATH A REPLAY RUN FOUGHT (9.3.0, Occlara Coaching, coaching.md
+   * "Assignments"). Every replay saves under the one scenario `replay`, so a
+   * run of it also keeps `pick`, the death it fought as "replay:<reviewId>:
+   * <round>" (trainer-replay.js OPEN_RE, written again here because the page
+   * loads this file without require; test:coaching holds the two to the same
+   * answers), and `wins` of its `fights`. A coach's replay assignment is done
+   * by a run of that pick with enough wins. Kept on a replay run alone, and
+   * only when whole: a run of any other scenario is the shape it always was.
+   */
+  const PICK_RE = /^replay:([a-z]+-\d{10,}-[a-z0-9]{4,}):(\d{1,3})$/;
+  const FIGHTS_MAX = 50;
+  function pickOf(v) {
+    const m = typeof v === 'string' ? PICK_RE.exec(v) : null;
+    return m && Number(m[2]) > 0 ? v : null;
+  }
+
   function cleanRun(x) {
     if (!x || typeof x !== 'object') return null;
     if (typeof x.scenario !== 'string' || !ID_RE.test(x.scenario)) return null;
@@ -789,7 +806,7 @@
     if (at == null || at <= 0) return null;
     const n0 = (v) => (Number.isFinite(v) ? v : null);
     const int = (v, max) => (Number.isInteger(v) && v >= 0 && v <= max ? v : 0);
-    return {
+    const out = {
       scenario: x.scenario,
       at,
       score: int(x.score, 10000000),
@@ -809,6 +826,13 @@
       weapon: typeof x.weapon === 'string' && ID_RE.test(x.weapon) ? x.weapon : null,
       sens: Number.isFinite(x.sens) && x.sens > 0 && x.sens <= 10 ? x.sens : null,
     };
+    if (x.scenario === 'replay') {
+      const pick = pickOf(x.pick);
+      const fights = Number.isInteger(x.fights) && x.fights >= 1 && x.fights <= FIGHTS_MAX ? x.fights : null;
+      const wins = fights !== null && Number.isInteger(x.wins) && x.wins >= 0 && x.wins <= fights ? x.wins : null;
+      if (pick && fights !== null && wins !== null) { out.pick = pick; out.wins = wins; out.fights = fights; }
+    }
+    return out;
   }
 
   /** The store's `trainer` value made whole: a missing or malformed one is nothing saved, never a throw. */
@@ -844,6 +868,6 @@
     spread, spreadParts, errorPower, coneRadius, fireRateOf, sprayAfter, recoilKick, yawDrift, yawSide, rawDamage, applyDamage, shotsToKill,
     rng, strafer, errorGraph,
     PRIMARIES, SECONDARIES, ENEMY_COLOURS, validKey, BIND_ACTIONS, DEFAULT_BINDS, DEFAULT_CROSSHAIR, DEFAULT_SETTINGS, normaliseSettings, validSettings, normaliseCrosshair, parseCrosshairCode,
-    report, score, killPoints, SCHEMA, RUNS_MAX, emptyState, normaliseState, addRun, historyOf, cleanRun,
+    report, score, killPoints, SCHEMA, RUNS_MAX, emptyState, normaliseState, addRun, historyOf, cleanRun, pickOf, FIGHTS_MAX,
   };
 });
