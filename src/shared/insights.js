@@ -29,7 +29,7 @@
  */
 
 const { CAUSES, isAvoidable, causeTitle } = require('./death-causes');
-const { satOut } = require('./sat-out');
+const { satOut, cardSatOut } = require('./sat-out');
 const { gaveBack } = require('./uneven');
 const { validBand } = require('./rank-band');
 const { TITLES, todaysTitle, todaysEntryTitle } = require('./mistake-titles');
@@ -71,6 +71,7 @@ const WEIGHT = {
   'first-death': 3,       // the round starts four against five
   'lost-advantage': 3,    // the team was ahead in numbers and gave it back
   'untraded': 2,          // nobody could answer the death
+  'low-health': 2.5,      // a fight taken already hurt is lost before it starts, and it was a choice
   'early': 1.5,
   'same-spot': 1.5,
   'same-killer': 1,
@@ -279,6 +280,43 @@ function aliveAtPlant(r) {
   return !!r.planted && (!r.died || r.afterPlant !== false);
 }
 
+/*
+ * FIGHTS TAKEN ON LOW HEALTH (Dec 2026, coach quality: where the review's
+ * focus was still wrong, the blind judges wanted this, "three deaths at 15, 28
+ * and 6 HP, walking into a new fight instead of falling back"). The health is
+ * the player's own HUD read before the death (valorant-rounds.js HP_GAP_MS:
+ * never after it, never a spectated teammate's), `hpAtDeath`, left out where
+ * none was read, so a death without it is unknown and never counted as 0.
+ * LOW_HP is 40: any headshot, or two body shots from a rifle (a Vandal's 39
+ * each, a Phantom's 33 up close), kill a player there, where a player at full
+ * health and shield takes four, so a duel taken on it is one they cannot trade
+ * shots in. The judges' own picks (15, 28 and 6 on the Split) all sit under it.
+ */
+const LOW_HP = 40;
+/** The health a death was fought on, a whole number 1 to 150, or null where none was read. */
+function hpOf(r) {
+  const v = r && r.hpAtDeath;
+  return Number.isInteger(v) && v >= 1 && v <= 150 ? v : null;
+}
+
+/**
+ * A saved review that could not count 'low-health': fewer than two of its
+ * deaths carry a health read (its cards' hpAtDeath) among those the count
+ * itself takes (valorant(), hpKnown: not sat out, not as the last one alive,
+ * not deathBy), as every review saved before the field existed. So it is no
+ * match "without" fights on low health (progress.js couldCount, patterns.js
+ * comparable). A card keeps Riot's facts under `riot` (valorant-review.js).
+ */
+function healthUnread(review) {
+  const cards = review && Array.isArray(review.rounds) ? review.rounds : [];
+  return cards.filter((c) => {
+    if (!c || !c.died || hpOf(c) === null || cardSatOut(c)) return false;
+    const riot = c.riot || {};
+    if (c.deathBy || riot.deathBy) return false;
+    return !diedAlone({ aliveAtDeath: c.aliveAtDeath || riot.alive });
+  }).length < 2;
+}
+
 /** A death as the last player alive on the team: nobody was left to trade it. */
 function diedAlone(r) {
   return !!(r.aliveAtDeath && typeof r.aliveAtDeath.mates === 'number' && r.aliveAtDeath.mates <= 1);
@@ -442,6 +480,28 @@ function valorant(rounds, opts = {}) {
       rounds: early.map((r) => r.n), weight: WEIGHT.early,
       fix: 'In the first 30 seconds, take only fights the enemy walks into: hold a covered spot or use one ability for information until your team has contact.',
       target: targetLine(`${early.length} of your ${plural(mDeaths.length, 'death')} came in the first 30 seconds`, floorOf(earlyClears)),
+    });
+  }
+
+  // Fights taken on low health (LOW_HP), among the deaths whose health was
+  // read. Never a death as the last player alive (8.7.2, as the trades): with
+  // nobody left to fall back to, the fight was the round's. Never a death no
+  // enemy made (deathBy, the spike, their own utility, a teammate). Twice at
+  // least, and a quarter of the deaths with a health read.
+  const hpKnown = mDeaths.filter((r) => hpOf(r) !== null && !diedAlone(r) && !r.deathBy);
+  const hurt = hpKnown.filter((r) => hpOf(r) <= LOW_HP);
+  const hurtClears = (n) => n >= 2 && n * 4 >= hpKnown.length;
+  if (hurtClears(hurt.length)) {
+    const ofRead = `${plural(hpKnown.length, 'death')} the coach read your health before`;
+    const shown = hurt.slice(0, 6).map((r) => hpOf(r));
+    const hp = shown.length === 1 ? `${shown[0]}` : `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`;
+    push(out.mistakes, {
+      key: 'low-health', title: 'Fights taken on low health',
+      detail: `In ${hurt.length} of the ${ofRead}, you went into the fight on ${LOW_HP} health or less, ${roundList(hurt.map((r) => r.n))}, `
+        + `at ${hp} health${hurt.length > shown.length ? ' among them' : ''}.`,
+      rounds: hurt.map((r) => r.n), weight: WEIGHT['low-health'], of: hpKnown.length,
+      fix: 'When you are hurt, give the angle up: fall back to a teammate and play for the trade or the clock, and never open a new fight until you have healed or the round needs you.',
+      target: targetLine(`${hurt.length} of the ${ofRead} came on ${LOW_HP} health or less`, floorOf(hurtClears)),
     });
   }
 
@@ -1012,4 +1072,4 @@ function chainCounts(chains) {
 
 module.exports = { chainCounts, CHAIN_COST, valorant, lol, roundList, repeatTitle, specificOf, WEIGHT, aliveAtPlant, shareFloor,
   factsView, asFacts, countable, inTodaysWords, tradesDetail, clutchWonAlive, CLUTCH_RE, ONLY_RE, TRADES_RE,
-  RANK_CAP, rankOf, HS_USUAL, HS_BELOW, HS_HITS_MIN, hsLine, WHOLE_SITE, isArea, areaSpot, CAUSE_FIX, ADVANTAGE_FIX };
+  RANK_CAP, rankOf, LOW_HP, hpOf, healthUnread, HS_USUAL, HS_BELOW, HS_HITS_MIN, hsLine, WHOLE_SITE, isArea, areaSpot, CAUSE_FIX, ADVANTAGE_FIX };

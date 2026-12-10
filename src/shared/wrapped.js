@@ -28,7 +28,7 @@
 const valorantData = require('./valorant-data.generated.json');
 const kitIndex = require('./valorant-kit-icons.generated.json');
 const champions = require('./lol-champions');
-const { repeatTitle, clutchWonAlive, areaSpot } = require('./insights');
+const { repeatTitle, clutchWonAlive, areaSpot, healthUnread } = require('./insights');
 const { cardSatOut } = require('./sat-out');
 const { savedOwnSide } = require('./valorant-verify');
 const { leadUnjudged } = require('./uneven');
@@ -241,6 +241,10 @@ function rowOf(id, game, at, review, extra) {
     // record could not count, and that its spot, if it has one, is no area.
     ...(mistakes && leadUnjudged(r) ? { leadUnsure: true } : {}),
     ...(mistakes && !listed.some(areaSpot) ? { spots: 1 } : {}),
+    // And that it read the health of enough deaths to count fights on low
+    // health (insights.healthUnread): no review saved before Dec 2026 did, and
+    // a row without the flag, written before it existed, could not either.
+    ...(mistakes && !healthUnread(r) ? { hp: 1 } : {}),
     ...(rank ? { rank } : {}),
     matchStartedAt: num(r.matchStartedAt),
     // Riot's id for the match (a uuid, no name in it), so a rank the history
@@ -488,6 +492,9 @@ const holds = (r, k) => r.mistakes.some((m) => m.key === k);
 function countedOf(recorded, k) {
   if (k === 'lost-advantage') return recorded.filter((r) => r.leadUnsure !== true || holds(r, k));
   if (k === 'same-spot' && recorded.some((r) => r.spots === 1)) return recorded.filter((r) => r.spots === 1);
+  // Fights on low health: only a match whose health was read (hp, rowOf), or
+  // one that holds it, so no match from before reads as one without it.
+  if (k === 'low-health') return recorded.filter((r) => r.hp === 1 || holds(r, k));
   return recorded;
 }
 

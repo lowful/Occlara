@@ -208,6 +208,7 @@ const MISTAKE_TITLES = Object.freeze({
   'first-death': { title: 'First to die', fix: 'Let a teammate or your utility make first contact. Take the second fight, the one you can trade.' },
   'lost-advantage': { title: 'Gave back the advantage', fix: ADVANTAGE_FIX.mixed },
   untraded: { title: TITLES.untraded, fix: 'Before you take a fight, glance at the minimap for your nearest teammate, and if nobody is within a few steps, move toward them first.' },
+  'low-health': { title: 'Fights taken on low health', fix: 'When you are hurt, give the angle up: fall back to a teammate and play for the trade or the clock, and never open a new fight until you have healed or the round needs you.' },
   early: { title: 'Dying in the first 30 seconds', fix: 'In the first 30 seconds, take only fights the enemy walks into: hold a covered spot or use one ability for information until your team has contact.' },
   'same-spot': { title: 'Dying at the same spot', fix: 'Change your position each round, or play one step off where they expect you.' },
   'same-killer': { title: 'One enemy agent kept winning', fix: 'Track where their strongest player plays, then fight them with a teammate or with utility, never alone.' },

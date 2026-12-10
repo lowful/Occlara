@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-11-27T23:20:20.445Z",
+  "generatedAt": "2026-12-04T22:26:00.335Z",
   "source": "valorant-api.com",
-  "patch": "13.10",
-  "version": "13.10.00.5893614",
-  "buildDate": "2026-11-07T00:25:20Z",
+  "patch": "13.11",
+  "version": "13.11.00.6022148",
+  "buildDate": "2026-11-24T00:44:09Z",
   "agents": {
     "Gekko": {
       "role": "Initiator",
@@ -211,7 +211,7 @@
           "slot": "Ability1",
           "key": "Q",
           "name": "Blast Pack",
-          "description": "INSTANTLY throw a destructible <whitebold>Blast Pack</> that sticks to surfaces that fully arms after a delay. REACTIVATE to detonate, <debuffred>knocking away</> anything hit. If fully armed, <whitebold>Blast Pack</> will also deal <debuffred>damage</> to enemies."
+          "description": "INSTANTLY throw a destructible <whitebold>Blast Pack</> that sticks to surfaces and fully arms after a delay. REACTIVATE to detonate, <debuffred>knocking away</> anything hit. If fully armed, <whitebold>Blast Pack</> will also deal <debuffred>damage</> to enemies."
         },
         {
           "slot": "Ability2",
@@ -3538,7 +3538,7 @@
         }
       ],
       "fallsOff": false,
-      "fireRate": 6.5,
+      "fireRate": 7,
       "magazine": 18,
       "reload": 2.5,
       "equip": 1,
@@ -3552,7 +3552,7 @@
       "altFire": "ADS",
       "altPellets": null,
       "airBurst": null,
-      "penetration": "Medium",
+      "penetration": "High",
       "feature": null
     },
     "bulldog": {

@@ -58,6 +58,27 @@ const PLAY_SLACK_MS = 2000;
 // The ultimate read ready while alive, on reads this far apart at least,
 // before a death can be said to have held it (see the ultimate, below).
 const ULT_HELD_MS = 6000;
+/*
+ * THE HEALTH A DEATH WAS FOUGHT ON (Dec 2026, coach quality: the judges wanted
+ * "fights taken on low health" and the app never counted it). The player's own
+ * health read off their HUD, the engine's guarded read of that frame (hpRead:
+ * none while spectating, none on a dead read), from the last frame at least
+ * HP_GAP_MS and at most HP_WINDOW_MS before the first dead read of the run
+ * that registered the death (the engine's deadSince; without it, the frame
+ * that registered it). The gap, because the death registers on the frame after it at a read
+ * a second, so the frame just before can be the killing burst landing (one
+ * Vandal bullet takes 39), and health lost in the duel that killed them is no
+ * fight they chose to take hurt. The window, because a reading older than
+ * that is not the health they fought on: they may have healed, or taken more.
+ * Never a frame after the death, never the spectated teammate's.
+ */
+const HP_GAP_MS = 1500;
+const HP_WINDOW_MS = 8000;
+const HP_MAX = 150;
+/** A health the HUD can show: a whole number from 1 to 150, else null. */
+function healthOf(v) {
+  return Number.isInteger(v) && v >= 1 && v <= HP_MAX ? v : null;
+}
 
 /** "1:05" -> 65, anything unreadable -> null. */
 function clockSeconds(clock) {
@@ -233,7 +254,9 @@ class RoundLedger {
         deathPhase: null,
         afterPlant: false,    // a plant was seen in this round before the death
         ultAtDeath: null,     // the ultimate as it stood while alive, at the death
-        ultSeen: null,        // 'ready' once a ready read was confirmed this round
+        hpAtDeath: null,      // the player's own health going into the death (HP_GAP_MS), or null
+        hpAge: null,          // seconds before the death that health was read
+        ultSeen: null,       // 'ready' once a ready read was confirmed this round
         ult: null,            // 'ready' | 'charging' | null, as it stands while alive
         ultRun: null,         // { n, from } ready reads in a row while alive, unconfirmed
         planted: false,
@@ -262,6 +285,7 @@ class RoundLedger {
    * @param f.deathSpot       where it pinned that death
    * @param f.clock           round timer string
    * @param f.ult             'ready' | 'charging' | null, player owned only
+   * @param f.hpRead          the player's own health read on THIS frame, or null
    * @param f.spike, f.spikeSpot, f.loc
    * @param f.tip             { text, source, death } shown this cycle, or null
    */
@@ -469,6 +493,13 @@ class RoundLedger {
         r.ultSeen = 'ready';
       }
     }
+    // THE PLAYER'S OWN HEALTH, read on this frame while alive (HP_GAP_MS). Kept
+    // by time, not by round: the window is what decides which one a death takes.
+    const hpNow = alive && !f.died && at !== null ? healthOf(f.hpRead) : null;
+    if (hpNow !== null) {
+      this.hpReads = (this.hpReads || []).filter((x) => at - x.at <= HP_WINDOW_MS && x.at <= at);
+      this.hpReads.push({ hp: hpNow, at });
+    }
 
     if (f.died) {
       const prev = this.rounds.get(n - 1);
@@ -501,6 +532,17 @@ class RoundLedger {
         target.deathClock = timed ? clockLeft : null;
         target.deathPhase = endOfLast ? null : (phase || null);
         target.ultAtDeath = target.ult;
+        // The last own health read HP_GAP_MS to HP_WINDOW_MS before the death:
+        // the first dead read of the run that registered it (deadSince, the
+        // engine's), since an unproven death registers on a second dead read,
+        // a frame or more after the burst the gap is there to skip. Without
+        // it, this frame. Never a read at or after the first dead read.
+        const since = at !== null && Number.isFinite(f.deadSince) && f.deadSince <= at ? f.deadSince : at;
+        const hp = since === null ? null : [...(this.hpReads || [])].reverse()
+          .find((x) => x.at <= since - HP_GAP_MS && since - x.at <= HP_WINDOW_MS) || null;
+        target.hpAtDeath = hp ? hp.hp : null;
+        target.hpAge = hp ? Math.round((since - hp.at) / 100) / 10 : null;
+        this.hpReads = [];
         target.afterPlant = target.planted;
         target.notesAtDeath = target.notes.slice();
         this.lastDeathRound = target.n;
@@ -658,6 +700,8 @@ class RoundLedger {
         into.deathClock = e.deathClock;
         into.deathPhase = e.deathPhase;
         into.ultAtDeath = e.ultAtDeath;
+        into.hpAtDeath = e.hpAtDeath;
+        into.hpAge = e.hpAge;
         into.afterPlant = e.afterPlant || into.planted;
         // What the coach saw before that death: this round's play, then the
         // folded round's up to it, the latest three.
@@ -727,6 +771,9 @@ class RoundLedger {
           // Riot's afterPlant: a round the player died in before the spike went
           // down is not a post plant or a retake they played.
           afterPlant: r.died ? !!r.afterPlant : false,
+          // The health the death was fought on, only where one was read
+          // (HP_GAP_MS): left out, never 0, so a round without it is as before.
+          ...(r.died && healthOf(r.hpAtDeath) !== null ? { hpAtDeath: r.hpAtDeath, hpAge: r.hpAge } : {}),
           ultSeen: r.ultSeen, planted: r.planted, plantSpot: r.plantSpot,
           locs: r.locs.slice(), reads: [...r.reads, ...seen].slice(0, MAX_READS_PER_ROUND), frames: r.frames,
         };
@@ -740,4 +787,4 @@ class RoundLedger {
 }
 
 module.exports = { RoundLedger, clockSeconds, isBuyPhase, notPlay, namesSomeone, NOT_PLAY,
-  EARLY_DEATH_LEFT, ROUND_SECONDS, BUY_MAX_LEFT, MID_ROUND_LEFT };
+  EARLY_DEATH_LEFT, ROUND_SECONDS, BUY_MAX_LEFT, MID_ROUND_LEFT, HP_GAP_MS, HP_WINDOW_MS, healthOf };

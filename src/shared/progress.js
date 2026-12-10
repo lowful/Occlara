@@ -70,7 +70,7 @@
  */
 
 const { WINDOW, MIN_MATCHES } = require('./patterns');
-const { countable, repeatTitle, areaSpot } = require('./insights');
+const { countable, repeatTitle, areaSpot, healthUnread } = require('./insights');
 const { leadUnjudged } = require('./uneven');
 const grade = require('./grade');
 const { inSentence } = require('./display');
@@ -161,7 +161,10 @@ const listsCounted = (review) => !review || !Array.isArray(review.rounds)
  */
 const couldCount = (review, key) => listsCounted(review) && (!RIOT_KEYS.has(key) || riotReached(review))
   && !(key === 'lost-advantage' && leadUnjudged(review))
-  && !(key === 'same-spot' && countable(review).mistakes.some(areaSpot));
+  && !(key === 'same-spot' && countable(review).mistakes.some(areaSpot))
+  // Fights on low health need the player's health read at two deaths at least
+  // (insights.js healthUnread): no review saved before Dec 2026 has any.
+  && !(key === 'low-health' && healthUnread(review));
 const isValorant = (s) => !!(s && s.review && (s.review.kind === 'valorant' || s.game === 'valorant'));
 
 /** The counted, unjudged mistakes of one review, by key: { key: { title, count } }. */
@@ -261,7 +264,11 @@ function focusOf(me, prev) {
   if (!me || !prev || !me.review.verified || !prev.review.verified) return null;
   // A recording too short to count a list has no "now" for the mistake (listsCounted).
   if (!listsCounted(me.review) || !listsCounted(prev.review)) return null;
-  const top = [...counted(prev.review).values()].find((e) => num(e.count) !== null && e.count > 0);
+  // Its top mistake as its page ranked it (review.js topMistake): the one its
+  // focusKey names where that was counted, else the first counted.
+  const all = [...counted(prev.review).values()].filter((e) => num(e.count) !== null && e.count > 0);
+  const fk = typeof prev.review.focusKey === 'string' && prev.review.focusKey ? prev.review.focusKey : null;
+  const top = (fk && all.find((e) => e.key === fk)) || all[0];
   if (!top) return null;
   // Neither count is whole where a match could not count the mistake (couldCount).
   if (!couldCount(me.review, top.key) || !couldCount(prev.review, top.key)) return null;

@@ -267,28 +267,9 @@ function paintValorant(r, verdict) {
   $('v-summary').hidden = !lines.length;
   $('v-focus-wrap').hidden = !r.focus;
   paintFixLine($('v-focus'), r.focus || '');
-  // PRACTISE THIS (the Practice page): the review's top mistake, its drills
-  // on the Practice page, opened on it. Valorant's alone. The mistake the
-  // focus is about when the server named it (`focusKey`, Nov 2026) and the
-  // list holds it, else the first card.
-  {
-    const listed = r.kind === 'valorant' && r.insights && Array.isArray(r.insights.mistakes)
-      ? r.insights.mistakes.filter((m) => m && typeof m.key === 'string' && m.key) : [];
-    const top = (typeof r.focusKey === 'string' && r.focusKey && listed.find((m) => m.key === r.focusKey)) || listed[0] || null;
-    let practice = $('v-focus-wrap').querySelector('.v-practice');
-    if (!practice) {
-      practice = el('button', 'btn btn-link sm v-practice', 'Practice this');
-      practice.type = 'button';
-      practice.addEventListener('click', () => {
-        if (practice.dataset.key) window.occlara.openPractice(practice.dataset.key, practice.dataset.title || null);
-      });
-      $('v-focus').after(practice);
-    }
-    const can = !!top && typeof window.occlara.openPractice === 'function';
-    practice.hidden = !can;
-    practice.dataset.key = can ? top.key : '';
-    practice.dataset.title = can && typeof top.title === 'string' ? top.title : '';
-  }
+  // The three layers (plan C): what decided it, the key moments, the plan,
+  // and the full breakdown closed under them (paintLayers).
+  paintLayers(r);
   // Last match's result on its top mistake comes with the progress, after.
   $('v-focus-was').hidden = true;
   $('v-focus-was').textContent = '';
@@ -319,6 +300,207 @@ function paintValorant(r, verdict) {
   const list = $('v-refused');
   list.replaceChildren();
   for (const line of refused) list.append(el('li', 'r-refused-item', line));
+}
+
+/*
+ * THREE LAYERS (Dec 2026, plan C, docs/claude/coach-quality.md and ui.md "The
+ * review in three layers"). The critique: about 21 blocks, three rankings of
+ * the top mistake, no order to read it in. Now, top to bottom:
+ *
+ *   1. The Verdict and the one fix: the grade, the read's first sentence
+ *      (what decided it) and the focus.
+ *   2. The key moments: the rounds the coach wrote a line for (the server
+ *      sends 3, at most 4), in round order, each a card.
+ *   3. The plan: the focus as the habit, the mistake it fixes, what counts as
+ *      progress (the mistake's own target) and Practice this.
+ *
+ * Everything else, unchanged in what it does, behind Full breakdown, closed.
+ * ONE RANKING: the mistake the server's focusKey names (else the first, as
+ * Practice this always took) is the plan's, Practice this's and the first of
+ * the breakdown's lists, its hero card. A review with no focus (no AI text,
+ * from Riot's record alone, saved before) has no layers: its breakdown is
+ * open with no disclosure, the page as it was. Nothing here counts anything:
+ * every word is the review's own.
+ */
+const MAX_MOMENTS = 4;
+
+/** The mistake the focus is about: the server's focusKey where the list holds it, else the first. */
+function topMistake(r) {
+  const listed = r && r.kind === 'valorant' && r.insights && Array.isArray(r.insights.mistakes)
+    ? r.insights.mistakes.filter((m) => m && typeof m.key === 'string' && m.key) : [];
+  return focusMistake(r) || listed[0] || null;
+}
+
+/**
+ * The listed mistake the focus names, strictly: the one whose key is the
+ * server's focusKey, else null. A focusKey can name a kind the list does not
+ * carry (a retake, a side) or be absent, and then the focus fixes no listed
+ * mistake, so the plan claims none (paintPlan).
+ */
+function focusMistake(r) {
+  if (!r || r.kind !== 'valorant' || typeof r.focusKey !== 'string' || !r.focusKey) return null;
+  const listed = r.insights && Array.isArray(r.insights.mistakes) ? r.insights.mistakes : [];
+  return listed.find((m) => m && m.key === r.focusKey) || null;
+}
+
+/** The lists with the top mistake first, so nothing on the page ranks another one above it. */
+function rankedInsights(r) {
+  const ins = r && r.insights;
+  const top = topMistake(r);
+  if (!ins || !top || !Array.isArray(ins.mistakes) || ins.mistakes[0] === top) return ins;
+  return { ...ins, mistakes: [top, ...ins.mistakes.filter((m) => m !== top)] };
+}
+
+/** A Valorant review with a focus is read in layers; any other is the page as it was. */
+function layered(r) {
+  return !!(r && r.kind === 'valorant' && r.locked !== true && typeof r.focus === 'string' && r.focus.trim());
+}
+
+/** The rounds with a coach's line, in round order; past four (a review saved before), the top mistake's first. */
+function keyMoments(r) {
+  const rounds = (Array.isArray(r.rounds) ? r.rounds : [])
+    .filter((c) => c && Number.isInteger(c.n) && typeof c.why === 'string' && c.why.trim());
+  if (rounds.length <= MAX_MOMENTS) return rounds;
+  const top = topMistake(r);
+  const lead = new Set(top && Array.isArray(top.rounds) ? top.rounds : []);
+  return [...rounds.filter((c) => lead.has(c.n)), ...rounds.filter((c) => !lead.has(c.n))]
+    .slice(0, MAX_MOMENTS).sort((a, b) => a.n - b.n);
+}
+
+/*
+ * A KEY MOMENT'S PICTURE: the round's clip as its row has it (the coach's
+ * look, else a flagged death's, else its highlight), drawn with the same
+ * player, else the coach's still nearest the death, else none. The row in
+ * the breakdown keeps its own; the two are the same files.
+ */
+function momentMedia(c, frames) {
+  const f = c.forensics || null;
+  const shots = f ? shotsOf(f, frames || {}) : [];
+  const own = shots.length ? posterOf(shots) : null;
+  const clip = f && f.clipUrl ? { url: f.clipUrl, poster: own || f.clipPoster, frames: f.clipFrames, death: f.clipDeath, screen: f.source === 'screen' }
+    : c.flag && c.flag.clipUrl ? { url: c.flag.clipUrl, poster: c.flag.clipPoster, frames: c.flag.clipFrames, death: c.flag.clipDeath, screen: !c.verified }
+      : c.highlight && c.highlight.clipUrl ? { url: c.highlight.clipUrl, poster: c.highlight.clipPoster, frames: c.highlight.clipFrames,
+        kills: c.highlight.kills, cuts: c.highlight.cuts } : null;
+  if (clip && window.ClipPlayer) {
+    const pic = clipPicture(clip.poster);
+    const player = window.ClipPlayer.create({
+      url: clip.url, poster: pic.poster, label: `The clip of round ${c.n}`, frames: clip.frames, death: clip.death,
+      screen: clip.screen, stills: [], kills: Array.isArray(clip.kills) ? clip.kills : [], cuts: Array.isArray(clip.cuts) ? clip.cuts : [],
+    });
+    markArt(player, pic);
+    return player.el;
+  }
+  if (!own) return null;
+  const img = document.createElement('img');
+  img.className = 'v-km-still';
+  img.src = own;
+  img.alt = `Round ${c.n}, the coach's frame of it`;
+  img.loading = 'lazy';
+  return img;
+}
+
+function momentCard(c, frames) {
+  const card = el('article', 'v-km');
+  card.id = `km-${c.n}`;
+  const media = momentMedia(c, frames);
+  if (media) {
+    const box = el('div', 'v-km-media');
+    box.append(media);
+    card.append(box);
+  } else {
+    card.classList.add('no-media');
+  }
+  const words = el('div', 'v-km-words');
+  const head = el('div', 'v-km-head');
+  head.append(el('span', 'v-km-round', `Round ${c.n}`));
+  if (c.result) head.append(el('span', 'v-chip ' + c.result, c.result === 'won' ? 'Won' : 'Lost'));
+  if (c.side) head.append(el('span', 'v-side', c.side));
+  words.append(head);
+  const facts = factsOf(c, 'div');
+  if (facts) words.append(facts);
+  const line = el('p', 'v-km-line');
+  line.append(el('span', 'gv-fix-label', "Coach's read"), el('span', 'v-why', c.why));
+  words.append(line);
+  const open = el('button', 'btn btn-link sm v-km-open', `Open round ${c.n}`);
+  open.type = 'button';
+  open.setAttribute('aria-label', `Open round ${c.n} in the full breakdown`);
+  open.addEventListener('click', () => goRound(c.n));
+  words.append(open);
+  card.append(words);
+  return card;
+}
+
+function paintKeyMoments(r, on) {
+  const host = $('v-moments');
+  releaseClips(host);
+  host.replaceChildren();
+  const list = on ? keyMoments(r) : [];
+  $('v-moments-wrap').hidden = !list.length;
+  const words = ['', 'One', 'Two', 'Three', 'Four'];
+  $('km-title').textContent = list.length ? `${words[list.length] || list.length} key moment${list.length === 1 ? '' : 's'}` : 'Key moments';
+  for (const c of list) host.append(momentCard(c, r.frameData));
+}
+
+/** The plan: the focus as the habit, the mistake it fixes, what counts as progress, and Practice this. */
+function paintPlan(r, on) {
+  const top = on ? topMistake(r) : null;
+  // What it fixes and what counts as progress only of the mistake the focus
+  // names (focusMistake), never the first listed one standing in for it.
+  const fixes = on ? focusMistake(r) : null;
+  const rows = [];
+  if (on) {
+    const focus = String(r.focus || '');
+    const at = focus.indexOf(': ');
+    if (at > 0) rows.push(['The habit', focus.slice(0, at)]);
+    if (fixes && typeof fixes.title === 'string' && fixes.title) rows.push(['What it fixes', fixes.title]);
+    if (fixes && typeof fixes.target === 'string' && fixes.target) rows.push(['What counts as progress', fixes.target]);
+  }
+  const host = $('v-plan');
+  host.replaceChildren();
+  for (const [label, text] of rows) {
+    const row = el('div', 'v-plan-row');
+    row.append(el('dt', 'v-plan-label', label), el('dd', 'v-plan-text', text));
+    host.append(row);
+  }
+  // PRACTISE THIS (the Practice page): the top mistake's drills, opened on it. Valorant's alone.
+  const practice = $('v-practice');
+  const can = !!top && typeof window.occlara.openPractice === 'function';
+  practice.hidden = !can;
+  practice.dataset.key = can ? top.key : '';
+  practice.dataset.title = can && typeof top.title === 'string' ? top.title : '';
+  // A plan that would only say the fix again is not shown.
+  $('v-plan-wrap').hidden = !(top && (rows.length > 1 || can));
+}
+
+/** Full breakdown open or closed; a review with no layers has it open and no disclosure. */
+function setFull(open, asked) {
+  $('v-full-body').hidden = !open;
+  $('v-full').classList.toggle('open', open);
+  $('v-full-toggle').setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (open && asked) arriveRows();
+}
+
+function paintLayers(r) {
+  const on = layered(r);
+  const lines = Array.isArray(r.summaryLines) && r.summaryLines.length ? r.summaryLines : r.summary ? [r.summary] : [];
+  const decided = on && r.summary && typeof lines[0] === 'string' ? lines[0] : '';
+  $('v-decided').textContent = decided;
+  $('v-decided').hidden = !decided;
+  paintKeyMoments(r, on);
+  paintPlan(r, on);
+  $('v-full').hidden = false;
+  $('v-full-toggle').hidden = !on;
+  $('v-full').classList.toggle('layered', on);
+  setFull(!on || openedFor(r).full);
+}
+
+/** A round asked for (a chip, a swing, a key moment, Moments) opens the breakdown it sits in. */
+function openFullFor(node) {
+  const body = $('v-full-body');
+  if (node && body && body.hidden && body.contains(node)) {
+    openedFor(current).full = true;
+    setFull(true, true);
+  }
 }
 
 /*
@@ -1298,7 +1480,7 @@ function paintComps(r) {
  * or the study notes snapping shut under the player's hand reads as a bug.
  * Another review starts closed.
  */
-const opened = { id: null, rounds: new Set(), study: false, refused: false };
+const opened = { id: null, rounds: new Set(), study: false, refused: false, full: false };
 function openedFor(r) {
   const id = (r && r.id) || null;
   if (!id || opened.id !== id) {
@@ -1306,6 +1488,7 @@ function openedFor(r) {
     opened.rounds = new Set();
     opened.study = false;
     opened.refused = false;
+    opened.full = false;
   }
   return opened;
 }
@@ -1945,7 +2128,12 @@ function flashTo(card) {
 }
 
 /** Jump to one round's row. */
-function goRound(n) { flashTo(document.getElementById(`round-${n}`)); }
+function goRound(n) {
+  const row = document.getElementById(`round-${n}`);
+  // Its row sits in the full breakdown, opened first where it is closed (plan C).
+  openFullFor(row);
+  flashTo(row);
+}
 
 /*
  * THE READ'S ROUNDS ARE LINKS (Nov 2026, as Ask Coach's are): a line of the
@@ -2042,7 +2230,9 @@ function paintCommon(r, at, verdict) {
   gHost.replaceChildren();
   iHost.replaceChildren();
   if (at.lists) {
-    if (at.grade && at.grade.parentNode) at.grade.after(gHost);
+    // Plan C: the grade's categories open the full breakdown (`into`).
+    if (at.into) at.into.prepend(gHost);
+    else if (at.grade && at.grade.parentNode) at.grade.after(gHost);
     if (at.lists.parentNode) at.lists.after(iHost);
   } else {
     common.append(gHost, iHost);
@@ -2067,7 +2257,8 @@ function paintCommon(r, at, verdict) {
     }
   }
   if (r.insights) {
-    iHost.append(window.GradeView.insightLists(r.insights, {
+    // One ranking (plan C): the focus's mistake first, so the hero card is it.
+    iHost.append(window.GradeView.insightLists(r.kind === 'valorant' ? rankedInsights(r) : r.insights, {
       hero: true,
       onRound: r.kind === 'valorant' ? goRound : false,
       saidInRound: r.kind === 'valorant' ? saidInRound(r) : null,
@@ -2086,7 +2277,7 @@ function paintCommon(r, at, verdict) {
  * A review saved before has none and shows none. The page is sealed mid match.
  */
 function paintTarget(r, host) {
-  const top = r.kind === 'valorant' && r.insights && Array.isArray(r.insights.mistakes) ? r.insights.mistakes[0] : null;
+  const top = topMistake(r);
   const card = host.querySelector('.gv-hero');
   if (!top || !card || typeof top.target !== 'string' || !top.target) return;
   const line = el('p', 'v-target', top.target);
@@ -2390,7 +2581,7 @@ function arriveRows() {
 }
 function arriveNow() {
   if (still()) return;
-  for (const id of ['v-rounds', 'r-deaths']) {
+  for (const id of ['v-moments', 'v-rounds', 'r-deaths']) {
     const host = $(id);
     if (!host || (host.closest && host.closest('[hidden]'))) continue;
     fadeThumbs(host);
@@ -2736,6 +2927,7 @@ function paint(r) {
     progressFor = null;
     paintBuilding(null);
     releaseClips($('v-rounds'));
+    releaseClips($('v-moments'));
     releaseClips($('r-deaths'));
     for (const id of ['common', 'grade-host', 'insights-host']) $(id).hidden = true;
     $('empty').hidden = false;
@@ -2772,7 +2964,7 @@ function paint(r) {
     $('vreview').hidden = false;
     paintValorant(r, verdict);
     // The Verdict, the strip against the matches before it, then the grade.
-    paintCommon(r, { grade: $('v-prog'), lists: $('v-summary-wrap') }, verdict);
+    paintCommon(r, { into: $('v-full-body'), lists: $('v-summary-wrap') }, verdict);
     paintProgress(r);
     paintRiot(r);
     // Whole at last, it rises in where the loading screen was.
@@ -2789,6 +2981,7 @@ function paint(r) {
     return;
   }
   releaseClips($('v-rounds'));
+  releaseClips($('v-moments'));
   $('vreview').hidden = true;
   $('review').hidden = false;
 
@@ -2887,6 +3080,7 @@ function paintLocked(r) {
     $('v-verdict').after(card);
   } else {
     releaseClips($('v-rounds'));
+    releaseClips($('v-moments'));
     releaseClips($('r-deaths'));
     $('vreview').hidden = true;
     $('review').hidden = false;
@@ -2942,6 +3136,17 @@ function paintLockedValorant(r) {
   // is Riot's numbers against Riot's numbers, no grade in it.
   for (const id of ['v-summary-wrap', 'v-rounds-wrap', 'v-study-wrap', 'v-refused-wrap', 'v-rating-wrap']) $(id).hidden = true;
   $('v-rounds').replaceChildren();
+  // No layers either (plan C): what decided it, the moments, the plan.
+  $('v-decided').hidden = true;
+  $('v-decided').textContent = '';
+  paintKeyMoments(r, false);
+  paintPlan(r, false);
+  $('v-full-toggle').hidden = true;
+  $('v-full').classList.remove('layered');
+  setFull(true);
+  // Every child of the breakdown is hidden here, so the breakdown is too: a
+  // flex item with nothing in it still took its gap (paintLayers shows it again).
+  $('v-full').hidden = true;
   // With the rounds hidden, Every round has nowhere to go (9.1).
   $('v-every').hidden = true;
 }
@@ -3232,8 +3437,21 @@ $('ask').addEventListener('click', () => { if (current && current.id) window.occ
 $('v-every').addEventListener('click', () => {
   const to = $('v-rounds-wrap');
   if (!to || typeof to.scrollIntoView !== 'function') return;
+  // The rounds sit in the full breakdown (plan C), opened first.
+  openFullFor(to);
   const calm = !!(window.Motion && window.Motion.reduced());
   to.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
+});
+// Full breakdown (plan C): opened and closed by its one row, kept per review on a repaint.
+$('v-full-toggle').addEventListener('click', () => {
+  const open = $('v-full-body').hidden;
+  if (current) openedFor(current).full = open;
+  setFull(open, true);
+});
+// Practice this, in the plan: the top mistake's drills on the Practice page.
+$('v-practice').addEventListener('click', () => {
+  const b = $('v-practice');
+  if (b.dataset.key && typeof window.occlara.openPractice === 'function') window.occlara.openPractice(b.dataset.key, b.dataset.title || null);
 });
 // Esc closes what is open over the page first, the confirm, then the menu,
 // then the share sheet, and only with none open the page.

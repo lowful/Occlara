@@ -55,7 +55,7 @@
  * Pure: the library hands it the saved reviews, newest first.
  */
 
-const { repeatTitle, specificOf, countable, areaSpot, RANK_CAP } = require('./insights');
+const { repeatTitle, specificOf, countable, areaSpot, healthUnread, RANK_CAP } = require('./insights');
 const { variantOf } = require('./death-causes');
 const { cardSatOut } = require('./sat-out');
 const { leadUnjudged, someUneven } = require('./uneven');
@@ -116,6 +116,8 @@ function comparable(review, key, seen) {
   if (key === 'lost-advantage') return seen || !leadUnjudged(review);
   if (key === 'clutch' || key === 'one-v-one') return seen || !someUneven(review);
   if (key === 'same-spot') return !countable(review).mistakes.some(areaSpot);
+  // No health read at two deaths, as every review before Dec 2026: no count either way.
+  if (key === 'low-health') return seen || !healthUnread(review);
   return true;
 }
 

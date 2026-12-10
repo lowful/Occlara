@@ -67,6 +67,7 @@ class CoachingEngine extends EventEmitter {
     this.skipMark = 0;
     this.lastNote = null;
     this.lastUltRead = null;  // this frame's own ultimate read, for the ledger's strict rule
+    this.lastHpRead = null;   // this frame's own health read, after the guards, for the health a death was fought on
     this.frameAt = 0;         // when the frame being applied was CAPTURED
     this.onTrial = null;      // a death on a weak tell, waiting one read for its verdict (judgeTrial)
     this.deathClock = null;   // { at, left } the round clock at the last registered death
@@ -221,6 +222,7 @@ class CoachingEngine extends EventEmitter {
     this.labelDoubt = 0;               // printed labels the locked map does not have, since the lock
     this.aliveFalseStreak = 0;
     this.lastUltRead = null;
+    this.lastHpRead = null;
     this.frameAt = 0;
     this.onTrial = null;
     this.deathClock = null;
@@ -338,6 +340,12 @@ class CoachingEngine extends EventEmitter {
       // last one read, which the context keeps, so one misread "ready" rode on
       // to a false death two frames later (valorant-rounds.js, the ultimate).
       ultRead: this.lastUltRead,
+      // This frame's own health read, null when it read none or it was not
+      // the player's (processRead): the health a death was fought on.
+      hpRead: this.lastHpRead,
+      // On the frame that registered a death, when the run of dead reads that
+      // registered it began (processRead): its health gap counts back from there.
+      deadSince: died && this.aliveFalseStreak > 0 && Number.isFinite(this.deadSince) ? this.deadSince : null,
       loc: c.locLabel || c.playerSpot,
       // What the player was SEEN doing this frame, a fact. It fills the round's
       // "what the coach saw" lines, which live tips used to fill.
@@ -883,6 +891,7 @@ class CoachingEngine extends EventEmitter {
   processRead(data, now = Date.now()) {
     this.lastNote = null;
     this.lastUltRead = null;
+    this.lastHpRead = null;
     if (!data || data.lobby) {
       if (!this.inLobby) console.log('[engine] menu or lobby');
       this.inLobby = true;
@@ -908,6 +917,16 @@ class CoachingEngine extends EventEmitter {
     // is the spectated teammate's.
     if ((c.playerUlt === 'ready' || c.playerUlt === 'charging') && !this.isSpectating()) {
       this.lastUltRead = c.playerUlt;
+    }
+    // The health THIS frame read, the player's own only, as the guards left it
+    // (valorant-rounds.js HP_GAP_MS): a spectated teammate's is deleted from the
+    // read above and never merged, so only a number the context took on this
+    // frame, with the player alive, not spectating and no dead read waiting
+    // for its second, is theirs. Read here, never changed: no guard moves.
+    const hpRead = Number.isFinite(c.playerHp) ? Math.round(c.playerHp) : null;
+    if (hpRead !== null && hpRead >= 1 && hpRead <= 150 && this.matchContext.playerHp === c.playerHp
+        && this.matchContext.playerAlive !== false && !this.isSpectating() && !this.aliveFalseStreak) {
+      this.lastHpRead = hpRead;
     }
     this.trackEnemy(c);
     // What the player was SEEN doing, a fact rather than advice. It goes into
@@ -2219,6 +2238,10 @@ class CoachingEngine extends EventEmitter {
       const proven = healthAbsent && spectate.affirms(DEAD_TELL, tell) && !UNSURE_TELL.test(tell)
         && !spectate.countsSpectators(tell);
       this.aliveFalseStreak = (this.aliveFalseStreak || 0) + 1;
+      // When this run of dead reads began, only carried to the ledger: the
+      // health a death was fought on is counted back from it (valorant-rounds.js
+      // HP_GAP_MS), not from the later frame a second read registered it on.
+      if (this.aliveFalseStreak === 1) this.deadSince = now;
       if (proven) {
         if (this.aliveFalseStreak === 1) console.log(`[engine] death seen on one frame: its tell names the death, ${updates.playerHp == null ? 'no health read' : 'health 0'}`);
       } else if (this.aliveFalseStreak < 2 && prevAlive !== false) {

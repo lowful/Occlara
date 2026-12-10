@@ -353,10 +353,6 @@ header {
 /* The fix (Progress v3): a tile of its own inside the Verdict's card, the
    one place a box sits in a box, because it is the thing to take away. */
 .v-focus { padding: var(--space-5) var(--space-6); border-radius: var(--r-tile); background: var(--s2); box-shadow: var(--rim); }
-/* Practice this (the Practice page), under the fix, on its left edge. */
-.v-focus .v-practice { display: inline-flex; height: auto; margin-top: var(--space-2); padding: 0; color: var(--text-dim); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
-.v-focus .v-practice:hover { color: var(--text); }
-.v-focus .v-practice[hidden] { display: none; }
 .v-focus[hidden] { display: none; }
 .v-focus-label { font-size: 12px; font-weight: 500; color: var(--text-mute); margin-bottom: var(--space-2); }
 .v-focus-text {
@@ -512,6 +508,79 @@ header {
 .v-study-note + .v-study-note { border-top: 1px solid var(--line); }
 
 .v-foot { font-size: 12px; color: var(--text-mute); margin: 0; }
+
+/* ── Three layers (Dec 2026, plan C, review.js paintLayers) ──────────────────
+   The Verdict and the one fix, the key moments, the plan, then Full
+   breakdown, closed. Each layer is a heading and ruled rows, as every section
+   is; the fix stays the one tile. */
+
+/* What decided it: the read's first sentence, over the fix, in the ink. */
+.v-decided { margin: 0; max-width: 62ch; font-size: 17px; line-height: 1.5; color: var(--text); text-wrap: pretty; }
+.v-decided[hidden] { display: none; }
+
+/* The key moments: a card a round, its picture at the left, its words beside,
+   hairlines between, one under the other when narrow. */
+.v-km-wrap[hidden], .v-plan[hidden] { display: none; }
+.v-kms { container: kms / inline-size; display: flex; flex-direction: column; }
+.v-km {
+  display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: var(--space-6); align-items: start;
+  padding: var(--space-5) 0; border-top: 1px solid var(--line);
+}
+.v-km:last-child { border-bottom: 1px solid var(--line); }
+.v-km.no-media { grid-template-columns: minmax(0, 1fr); }
+@container kms (max-width: 620px) {
+  .v-km { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+}
+.v-km-media { min-width: 0; }
+.v-km-still {
+  display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover;
+  border-radius: var(--r-frame); border: 1px solid var(--line); background: #000;
+}
+.v-km-words { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); min-width: 0; }
+.v-km-head { display: flex; align-items: center; gap: var(--space-3); }
+.v-km-round { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); }
+.v-km-line { margin: 0; max-width: 62ch; font-size: 15px; line-height: 1.55; color: var(--text); text-wrap: pretty; }
+.v-km-line .gv-fix-label { margin-right: 6px; }
+.v-km-open, .v-plan .v-practice { height: auto; padding: 0; color: var(--text-dim); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.v-km-open:hover { color: var(--text); }
+
+/* The plan: three labelled lines, then Practice this. */
+.v-plan-rows { margin: 0; display: flex; flex-direction: column; }
+.v-plan-row { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--space-5); padding: var(--space-3) 0; border-top: 1px solid var(--line); }
+.v-plan-row:last-child { border-bottom: 1px solid var(--line); }
+.v-plan-label { font-size: 13px; font-weight: 500; color: var(--text-mute); line-height: 1.55; }
+.v-plan-text { margin: 0; font-size: 15px; line-height: 1.55; color: var(--text); max-width: 62ch; text-wrap: pretty; }
+.v-plan-row:first-child .v-plan-text { font-weight: 600; }
+.v-plan-acts { display: flex; gap: var(--space-3); }
+.v-plan .v-practice { padding: 0 var(--space-4); height: 32px; text-decoration: none; color: var(--text); }
+.v-plan .v-practice[hidden] { display: none; }
+@media (max-width: 620px) {
+  .v-plan-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+}
+
+/* Full breakdown: one ruled row that opens what was the whole page. Under a
+   review with no layers it is open and its row is not drawn. */
+.v-full { display: flex; flex-direction: column; gap: var(--space-8); }
+.v-full[hidden] { display: none; }
+.v-full-toggle {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-4);
+  width: 100%; margin: 0; padding: var(--space-5) 0; text-align: left; cursor: pointer;
+  border: 0; border-top: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2); background: transparent; color: var(--text);
+  font: inherit;
+}
+.v-full-toggle[hidden] { display: none; }
+.v-full-toggle:focus-visible { outline: 2px solid rgba(var(--cyan-rgb), 0.55); outline-offset: 4px; border-radius: 2px; }
+.v-full-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.v-full-title { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+.v-full-sub { font-size: 13px; line-height: 1.45; color: var(--text-mute); }
+.v-full-toggle:hover .v-full-sub { color: var(--text-dim); }
+.v-full-chev { flex: none; color: var(--text-dim); transition: transform var(--t-med) var(--ease); }
+.v-full.open .v-full-chev { transform: rotate(180deg); }
+.v-full-body { display: flex; flex-direction: column; gap: var(--space-10); }
+.v-full-body[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .v-full-chev { transition: none; }
+}
 
 @media (max-width: 620px) {
   .vd-main { flex-wrap: wrap; gap: var(--space-5); }
@@ -1211,3 +1280,10 @@ html.embedded .sheet > .body { animation: none; }
   .vd-hl, .vd-hl-toggle, .vd-hl-round { transition: none; }
   .vd-hl { transform: none; filter: none; }
 }
+/* Plan C, in the hero: what decided it sits between the medals and the fix,
+   in the fix's measure, clear of the best highlight's card. */
+.vd > .v-decided { margin-top: 36px; max-width: 640px; color: var(--text-2); }
+.vd.has-hl > .v-decided { max-width: min(640px, calc(100% - var(--hl-w) - 40px)); }
+.vd > .v-decided + .v-focus { margin-top: 36px; }
+@media (max-width: 900px) { .vd.has-hl > .v-decided { max-width: none; } }
+.v-km .v-km-open { padding: 0; height: auto; min-height: 0; }

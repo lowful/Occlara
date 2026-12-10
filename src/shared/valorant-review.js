@@ -19,6 +19,7 @@
  */
 
 const insights = require('./insights');
+const { hpOf } = insights;
 const deathChain = require('./death-chain');
 const grader = require('./grade');
 const { CLIP_RE, LOOK_AT } = require('./clips');
@@ -959,6 +960,9 @@ function build(input) {
     // deathPlace), else where the screen placed it.
     spot: deathPlace(r),
     ultReady: !!(r.died && r.ultAtDeath === 'ready'),
+    // The health the death was fought on, only where the screen read one
+    // (insights.js 'low-health'), so a card built before keeps its keys.
+    ...(r.died && hpOf(r) !== null ? { hpAtDeath: hpOf(r) } : {}),
     riot: r.verified ? {
       sec: typeof r.deathSec === 'number' ? r.deathSec : null,
       killer: r.killerAgent || null,
@@ -1859,6 +1863,11 @@ function requestBody({ rounds, context, endedBy, tips, notes, riot, recurring })
       n: r.n, side: r.side, result: r.result, died: r.died, deathSpot: (r.verified && r.died && r.riotSpot) || r.deathSpot,
       timing: timingOf(r), planted: r.planted, plantSpot: r.plantSpot,
       ultReady: r.died && r.ultAtDeath === 'ready',
+      // The health the death was fought on (valorant-rounds.js HP_GAP_MS), the
+      // player's own HUD read before it, only where one was read: a round
+      // without it is sent as before, byte for byte (server match-review.js
+      // normalise takes it only on a died round, a whole number 1 to 150).
+      ...(r.died && hpOf(r) !== null ? { hpAtDeath: hpOf(r) } : {}),
       reads: readsOf(r, map, kitAgent),
       // Riot's exact facts, when the match has been checked against them.
       ...(r.verified ? {
@@ -2031,6 +2040,8 @@ function ledgerOf(snap) {
       deathClock: typeof r.deathClock === 'number' ? r.deathClock : null,
       early: !!r.early,
       ultAtDeath: r.ultAtDeath || null,
+      // The health the death was fought on, only where the ledger read one.
+      ...(r.died && hpOf(r) !== null ? { hpAtDeath: r.hpAtDeath, ...(typeof r.hpAge === 'number' ? { hpAge: r.hpAge } : {}) } : {}),
       ultSeen: r.ultSeen === undefined ? null : r.ultSeen,
       planted: !!r.planted,
       plantSpot: r.plantSpot || null,

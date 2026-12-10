@@ -251,6 +251,10 @@
                best grade or a first letter in the last matches, a run, the
                place in the lobby by rating. Never another player's name. -->
           <div id="v-medals" class="vd-medals" hidden></div>
+          <!-- WHAT DECIDED IT (Dec 2026, plan C): the coach's read's first
+               sentence, the one line of the read the first layer says; the
+               whole read is in the full breakdown. Only beside a focus. -->
+          <p id="v-decided" class="v-decided" hidden></p>
           <!-- THE FIX FOR NEXT MATCH (8.7): the one 44px line on the page,
                straight under the Verdict's row and before the numbers, so it
                is read before anything is counted. Last match's top mistake
@@ -286,6 +290,36 @@
         <!-- This match against the ones before it (8.7, shared/progress.js),
              a chip a line; hidden until main answers, and with nothing to say. -->
         <div id="v-prog" class="v-prog" hidden></div>
+
+        <!-- THREE LAYERS, READ TOP TO BOTTOM (Dec 2026, plan C,
+             docs/claude/coach-quality.md): the Verdict and the one fix above,
+             then the key moments, then the plan, and everything else behind
+             Full breakdown, closed. One ranking: the mistake the server's
+             focusKey names is the top mistake in all three and in the
+             breakdown. A review with no focus has no layers: its breakdown
+             is open, as the page was. -->
+        <section class="block v-km-wrap" id="v-moments-wrap" aria-labelledby="km-title" hidden>
+          <h3 id="km-title">Key moments</h3>
+          <div id="v-moments" class="v-kms"></div>
+        </section>
+
+        <section class="block v-plan" id="v-plan-wrap" aria-labelledby="plan-title" hidden>
+          <h3 id="plan-title">The plan</h3>
+          <dl id="v-plan" class="v-plan-rows"></dl>
+          <div class="v-plan-acts">
+            <button id="v-practice" class="btn btn-ghost sm v-practice" type="button" hidden>Practice this</button>
+          </div>
+        </section>
+
+        <section id="v-full" class="v-full">
+          <button id="v-full-toggle" class="v-full-toggle" type="button" aria-expanded="false" aria-controls="v-full-body">
+            <span class="v-full-text">
+              <span class="v-full-title">Full breakdown</span>
+              <span class="v-full-sub">The four categories, every mistake and strength, the match rating, every round and what to study</span>
+            </span>
+            <svg class="v-full-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+          <div id="v-full-body" class="v-full-body" hidden>
 
         <section class="block" id="v-summary-wrap">
           <h3>The coach's read</h3>
@@ -357,6 +391,8 @@
           <summary><h3>What this review cannot tell you</h3></summary>
           <ul id="v-refused" class="r-refused"></ul>
         </details>
+          </div>
+        </section>
 
         <p class="v-foot">Read silently. Nothing was coached on your screen while you played.</p>
       </div>

@@ -91,6 +91,7 @@ const GROUP_IDS = new Set(GROUPS.map((g) => g.id));
 const GROUP_OF_CAUSE = {
   'lost-duel': 'mechanics', 'low-headshots': 'mechanics',
   isolated: 'awareness', untraded: 'awareness', crossfire: 'awareness', rotating: 'awareness',
+  'low-health': 'sense',
 };
 // The Trainer under Mechanics: its scenarios offered when no drill there names one.
 const TRAINER_PICKS = ['flick-grid', 'micro-flicks', 'counter-strafe'];

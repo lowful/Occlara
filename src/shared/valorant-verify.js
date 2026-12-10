@@ -539,6 +539,11 @@ function reconcile(rounds, riot, opts) {
       deathClock: sec !== null ? Math.max(0, 100 - sec) : null,
       early: !!rr.died && !rr.afterPlant && sec !== null && sec <= 30,
       ultAtDeath: rr.died && r && screenDeath ? r.ultAtDeath : null,
+      // The health the death was fought on (valorant-rounds.js HP_GAP_MS), as
+      // the ultimate: only a death the screen filed itself, in Riot's round, and
+      // left out otherwise, never 0, so a round without it is as before.
+      ...(rr.died && r && screenDeath && Number.isInteger(r.hpAtDeath) && r.hpAtDeath >= 1 && r.hpAtDeath <= 150
+        ? { hpAtDeath: r.hpAtDeath, ...(typeof r.hpAge === 'number' ? { hpAge: r.hpAge } : {}) } : {}),
       ultSeen: r ? r.ultSeen : null,
       planted,
       // Only in a round that was planted, on Riot's site (plantSpotOf).

@@ -1,5 +1,33 @@
 [
  {
+  "version": "9.4.0",
+  "date": "2026-12-09",
+  "title": "Reviews that coach what mattered",
+  "summary": "Your review now leads with the one fix that cost you the most rounds, then your key moments and a plan.",
+  "items": [
+   {
+    "kind": "improved",
+    "text": "The fix on your review is now chosen by what cost you the most rounds in that match, such as a lead given back or dying right after your own kill, whatever your rank."
+   },
+   {
+    "kind": "improved",
+    "text": "Your review reads in order: the grade and the one fix, then your key moments, each teaching something different, then the plan. Everything else is under Full breakdown."
+   },
+   {
+    "kind": "new",
+    "text": "Occlara now notices fights you took on low health in the matches it records, and your review can tell you when to back off instead."
+   },
+   {
+    "kind": "improved",
+    "text": "Reviews use more of how the match went, such as how often your team won the rounds it opened with the first kill and how often the attack reached a plant."
+   },
+   {
+    "kind": "fixed",
+    "text": "The plan on your review only names the mistake your fix is about, and the next match checks that same mistake."
+   }
+  ]
+ },
+ {
   "version": "9.3.0",
   "date": "2026-12-02",
   "title": "Coaching, on the way",
