@@ -107,6 +107,9 @@ const deathFrames = require('../shared/death-frames');
 const deathFlags = require('../shared/death-flags');
 const flagKeys = require('../shared/flag-key');
 const { createDeathExplain } = require('./services/death-explain');
+// THE NARRATIVE OWED (9.4.1): asked again with the same body (narrative-owed.js).
+const { failureOf, retryInOf, SCREEN_RETRY, SCREEN_RETRY_MS, OWED_LAUNCH_MS, OWED_CREDITS_GAP_MS } = require('../shared/narrative-owed');
+const { createNarrativeRetry } = require('./services/narrative-retry');
 const clips = require('../shared/clips');
 const clipScheme = require('./services/clip-scheme');
 const reviewClips = require('./services/review-clips');
@@ -1590,6 +1593,10 @@ function present(review, forHome) {
   }
   out.aiLog = aiLogStateOf(reviewLogEntry(review, review.at));
   out.work = review.id ? workForId(review.id) : null;
+  // ITS NARRATIVE OWED (9.4.1): the page is told what to say and whether Try
+  // again is offered (narrative-retry.js view), never the mark itself.
+  if (review.narrativeOwed && !review.summary) out.owed = narrativeRetry().view(review);
+  delete out.narrativeOwed;
   // FIGHT IT AGAIN (shared/trainer-replay.js): a death the Trainer can replay
   // carries its replay's id, so its row draws the button; main decides, the
   // page only paints. Never mid match or sealed, when the Trainer is shut.
@@ -2000,6 +2007,99 @@ function explainer() {
     });
   }
   return deathExplainer;
+}
+
+/*
+ * THE NARRATIVE OWED, ASKED AGAIN (9.4.1, services/narrative-retry.js), made
+ * where it is first used. When this process started is the session a
+ * screen-only body is asked in (its side file says which), and when a match
+ * of any game last began is read off the seal's tick (noteMatchBegun): a
+ * screen-only ask after one would land on that match's game.
+ */
+const OWED_SESSION = Date.now();
+let matchBegunAt = 0;
+let matchWasOn = false;
+let matchOnStartedAt = null;
+function noteMatchBegun() {
+  const on = matchInProgress();
+  // A match begun straight over the last one (the engine's next-match,
+  // closeUnendedMatch) never reads as off between the two: the seal stays on
+  // and only the engine's matchStartedAt moves. Read as on and off alone, the
+  // second match never began here, and a screen-only ask of the first one's
+  // review was let through after it, to land on the second's game.
+  const started = on && engine instanceof CoachingEngine ? engine.matchStartedAt : null;
+  if (on && (!matchWasOn || started !== matchOnStartedAt)) matchBegunAt = Date.now();
+  matchWasOn = on;
+  matchOnStartedAt = started;
+}
+let narrativeRetryOne = null;
+function narrativeRetry() {
+  if (narrativeRetryOne) return narrativeRetryOne;
+  narrativeRetryOne = createNarrativeRetry({
+    get: (id) => reviewStore.get(id),
+    list: () => reviewStore.list('valorant'),
+    owedOf: (id) => reviewStore.owedOf(id),
+    dropOwed: (id) => reviewStore.dropOwed(id),
+    saveMark: saveOwedMark,
+    // As openReviewById shows one, its frames with it, and never over a match.
+    show: (id) => {
+      if (!lastReviewShown || lastReviewShown.id !== id || matchInProgress() || windowSealed()) return;
+      const e = reviewStore.get(id);
+      if (e && e.review) showReview(withFrames(e.review));
+    },
+    post: (body) => api.post(API.MATCH_REVIEW, body, authed, 60000),
+    // purpose=fill: the round record asked again for its name set, never a puuid noted (free-allowance.js linkMayNote).
+    refreshNames: async (matchId, riotId) => {
+      const id = String(riotId || '').trim();
+      if (!matchId || !id.includes('#')) return false;
+      const res = await api.get(`/api/coach/match-rounds?matchId=${encodeURIComponent(matchId)}`
+        + `&username=${encodeURIComponent(id)}&purpose=fill`, authed, 30000);
+      return !!(res && res.ok && res.data && !res.data.error);
+    },
+    sealed: () => matchInProgress() || windowSealed() || sealHeld,
+    // The backfill or a review's own job at work, Ask Coach's rule (askCoach busy).
+    busy: () => !!backfill.running || [...reviewJobs.values()].some((j) => j && !j.cancelled && !j.finished),
+    unfinished: (id) => [...reviewJobs.values()].some((j) => j && j.id === id && !j.cancelled && !j.finished),
+    held: (id) => savesHeld.has(id),
+    matchBegunSince: (t) => matchBegunAt > t,
+    sessionStart: () => OWED_SESSION,
+    accountId: () => gamesToast.whoOf(account.cached()),
+    hasAuth: () => account.hasAuth(),
+    lastHenrikAt: () => backfill.lastCall || 0,
+    now: () => Date.now(),
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    log: (...a) => console.log(...a),
+  });
+  return narrativeRetryOne;
+}
+
+/**
+ * An owed review's mark saved, or its narrative once it came (9.4.1): at
+ * store level, as Ask Coach's fill saves (saveFilled), since nothing graded
+ * changes. Never for a review the player deleted, nor one whose delete is
+ * tried (savesHeld): saved over the copy on disk, it would replace the newer
+ * version waiting there, saveExplain's old bug. False when not saved.
+ */
+function saveOwedMark(entry) {
+  if (!entry || !entry.id || reviewStore.buried(entry.id) || savesHeld.has(entry.id)) return false;
+  try {
+    if (!reviewStore.save({ id: entry.id, game: entry.game, at: entry.at, review: entry.review })) return false;
+  } catch (e) {
+    console.warn('[narrative] the review was not saved:', e.message);
+    return false;
+  }
+  breakdownCache.clear();
+  pushLibrary(C.PUSH_REVIEWS, { id: entry.id, game: entry.game });
+  return true;
+}
+
+/** The launch's ask of every review still owed (9.4.1), put off again while a match or a review's work holds it. */
+let owedTimer = null;
+function owedAtLaunch() {
+  owedTimer = null;
+  narrativeRetry().sweep('launch').then((got) => {
+    if (got && (got.why === 'busy' || got.why === 'match') && surfacesUp && !owedTimer) owedTimer = setTimeout(owedAtLaunch, OWED_LAUNCH_MS);
+  }).catch((e) => console.log('[narrative] the launch ask failed:', e.message));
 }
 
 /** The AI log's two frames around a death, base64, while the log still keeps them. */
@@ -3314,9 +3414,125 @@ function onValorantMatchReview(reviewText, snap) {
   if (!snap.ai && !job.locked) console.log('[review] no model narrative for this match');
   // Which way this review is finished, decided here, where the link and the
   // look from the screen start (shared/review-work.js pathOf).
-  job.narrated = true;
   // An imported recording goes by Riot's record only when a match was picked.
   job.byRiot = job.importRun ? !!job.importRun.match : riotIdSet();
+  // THE SCREEN NARRATIVE ASKED AGAIN, ONCE (9.4.1, shared/narrative-owed.js).
+  // Where it is the review's last word (no Riot record coming), a 503, the
+  // 60 s abort, no connection or an empty reply asked nothing again, and the
+  // review said "The coach could not be reached" for good. Now the same body
+  // is sent once more a minute later, before the look and the link start,
+  // the page on its writing step meanwhile. Never for an import (its own
+  // auth and watchdog), a locked review or a part (a match maybe still
+  // played), and never while a match is in progress: then it is owed.
+  if (job.byRiot === false && !job.importRun && !job.locked && !snap.stoppedLive && snap.endedBy !== 'next-match'
+    && snap.aiBody && SCREEN_RETRY.has(snap.aiFailure)) {
+    askScreenAgain(job, snap).catch((e) => console.log('[review] the narrative asked again failed:', e.message));
+    return;
+  }
+  // The engine's body, owed if it failed; Riot's ask, if one comes, replaces it (riotLook).
+  job.owed = owedOf(snap.aiBody, snap.aiFailure, snap.aiRetryIn, false);
+  narrated(job, snap);
+}
+
+/**
+ * What a job owes once its narrative failed (9.4.1): the body sent, why it
+ * failed and whether it carries Riot's matchId, or null when nothing is
+ * worth asking again (a summary written, thin, the cap's 402, a refusal).
+ */
+function owedOf(body, why, retryIn, late, linkId) {
+  if (!body || !why || why === 'cap' || why === 'refused') return null;
+  return { body, why, retryIn: retryIn || 0, late: !!late, ...(late ? { linkId: linkId || null } : {}) };
+}
+
+/**
+ * The screen narrative's one ask again (9.4.1): SCREEN_RETRY_MS after it
+ * failed, the same body, under the account's auth. Only once the match the
+ * player is in is over: with one in progress then it is not asked, and the
+ * review is owed (markOwed) instead of waiting out a match. A job withdrawn,
+ * deleted or held by a delete meanwhile asks nothing. A 402 cap here never
+ * locks the review: its game was counted by its first ask's gate already.
+ */
+async function askScreenAgain(job, snap) {
+  let why = snap.aiFailure;
+  let retryIn = snap.aiRetryIn || 0;
+  await new Promise((r) => setTimeout(r, SCREEN_RETRY_MS * LINK_DELAY_SCALE));
+  if (job.cancelled || snap.voided || snap.deletedByPlayer) return;
+  if (job.held && !(await goOn(job))) return;
+  if (!matchInProgress()) {
+    let res = null;
+    let err = null;
+    try { res = await api.post(API.MATCH_REVIEW, snap.aiBody, authed, 60000); } catch (e) { err = e; }
+    if (job.cancelled || snap.voided || snap.deletedByPlayer) return;
+    why = failureOf(res, err);
+    retryIn = retryInOf(res);
+    if (!why) snap.ai = res.data;
+    console.log(`[review] the narrative asked again: ${why || 'written'}`);
+  } else {
+    console.log('[review] a match is in progress: the narrative is owed, not asked again now');
+  }
+  if (job.held && !(await goOn(job))) return;
+  job.owed = why ? owedOf(snap.aiBody, why, retryIn, false) : null;
+  narrated(job, snap);
+}
+
+/**
+ * A NARRATIVE STILL OWED AT THE JOB'S END (9.4.1), marked once, here, never
+ * on a version on the way (stampReview): only the review the job ended on is
+ * read, and only one with no summary, not thin, not locked and not marked
+ * already, whose job kept a body worth sending again (job.owed). A body the
+ * engine sent from the screen gets the matchId the scoreboard linked since,
+ * so it is asked as the late review of the same match. The body goes beside
+ * the review first (review-store.js saveOwed), and only once it is on disk
+ * is the review marked, so a mark never names a body that is not there.
+ * Then it is asked once by itself a minute on (narrative-retry.js soon), and,
+ * with no other job at work, every review owed after a game (the window's).
+ */
+function markOwed(job) {
+  const after = () => {
+    if (job.locked || [...reviewJobs.values()].some((j) => j && !j.cancelled && !j.finished)) return;
+    narrativeRetry().sweep('after-game').catch(() => {});
+  };
+  const o = job.owed;
+  if (!o || !o.body || job.locked || job.cancelled || job.importRun) { after(); return false; }
+  const e = reviewStore.get(job.id);
+  const r = e && e.review;
+  if (!r || r.summary || r.thin || r.narrativeOwed || reviewStore.buried(job.id) || savesHeld.has(job.id)) { after(); return false; }
+  const body = { ...o.body };
+  let late = !!o.late && typeof body.matchId === 'string' && !!body.matchId;
+  if (!body.matchId && typeof r.matchId === 'string' && r.matchId) { body.matchId = r.matchId; late = true; }
+  // A screen-only body of a match the next one began over (next-match): a
+  // match had begun by its end, so its ask could only land on that match's game.
+  if (!late && job.snap && job.snap.endedBy === 'next-match') {
+    console.log(`[narrative] ${job.id} is not owed: the next match began over it, and it has no matchId`);
+    after();
+    return false;
+  }
+  const who = gamesToast.whoOf(account.cached());
+  if (!who) { console.log(`[narrative] ${job.id} is not owed: no account is known to ask under`); after(); return false; }
+  const token = require('crypto').randomBytes(6).toString('hex');
+  const since = Number(job.snap && job.snap.endedAt) || e.at || Date.now();
+  const kept = reviewStore.saveOwed(job.id, {
+    token, body, linkId: late ? String(job.riotId || '').trim() || null : null, account: who, late, since, session: OWED_SESSION,
+  });
+  if (!kept) { console.log(`[narrative] ${job.id} is not owed: its body could not be kept`); after(); return false; }
+  // Owed for credits gone: the server's own wait and the half hour hold from
+  // here, as an ask's credits answer holds (narrative-retry.js), so neither the
+  // ask a minute on nor a Try again goes to a wallet just found empty.
+  const t = Date.now();
+  const wait = o.why === 'credits' ? Math.max(0, Number(o.retryIn) || 0) : 0;
+  const hold = o.why === 'credits' ? { next: t + Math.max(wait, OWED_CREDITS_GAP_MS), retryAt: t + wait } : { next: 0, retryAt: 0 };
+  const review = { ...r, narrativeOwed: { token, state: 'owed', since, late, tries: 0, ...hold, why: o.why } };
+  if (!saveOwedMark({ id: e.id, game: e.game, at: e.at, review })) { reviewStore.dropOwed(job.id); after(); return false; }
+  console.log(`[narrative] ${job.id} is owed its coach's read (${o.why}${late ? ', with its matchId' : ''})`);
+  if (lastReviewShown && lastReviewShown.id === job.id && !(matchInProgress() || windowSealed())) showReview(withFrames(review));
+  narrativeRetry().soon(job.id);
+  after();
+  return true;
+}
+
+/** The narrative is in, or failed for good: repainted, then the look from the screen and the link (onValorantMatchReview). */
+function narrated(job, snap) {
+  job.narrated = true;
   repaintReview(job, buildValorantReview(snap, null, { history: job.history }).built);
   if (!job.byRiot && !job.locked) screenLook(job);
   linkRiotRecord(job);
@@ -3469,8 +3685,13 @@ function linkRiotRecord(job) {
       noteWork(job);
       if (reviewJobs.get(snap.startedAt) === job) reviewJobs.delete(snap.startedAt);
       if (job.importRun) job.importRun.finish({ id: job.id, locked: !!job.locked, matched: !!job.tracker });
-      // The review is whole: the deaths the player flagged are explained (8.13).
-      else if (!job.cancelled) explainFlagged(job).catch((e) => console.log('[explain] flagged deaths:', e.message));
+      else if (!job.cancelled) {
+        // A narrative still missing is owed, decided once, here (9.4.1), and
+        // the reviews owed after a game played are asked again.
+        markOwed(job);
+        // The review is whole: the deaths the player flagged are explained (8.13).
+        explainFlagged(job).catch((e) => console.log('[explain] flagged deaths:', e.message));
+      }
     });
   };
   const lastTry = {};
@@ -3582,8 +3803,16 @@ function linkRiotRecord(job) {
     job.stage = 'writing';
     noteWork(job);
     let ai = null;
+    // What was sent, and why it failed (9.4.1): a review left with no
+    // narrative is owed it, asked again with this same body, so the same
+    // matchId (markOwed). It replaces the engine's body, written from facts
+    // Riot's record corrects. Asked once here, as before: the asks again come
+    // after the job, never inside it.
+    let body = null;
+    let res = null;
+    let err = null;
     if (!job.locked) try {
-      const body = valorantReview.requestBody({
+      body = valorantReview.requestBody({
         rounds, context, endedBy: snap.endedBy, tips: [], notes: snap.notes,
         // What the library finds again across the matches before this one.
         recurring: recurringNow(job.id),
@@ -3602,12 +3831,14 @@ function linkRiotRecord(job) {
       // Riot's match id (8.5.0): the key to the match's own name set, which the
       // server holds for its review's name gate and never sends back.
       if (lm.matchId) body.matchId = lm.matchId;
-      const res = await api.post(API.MATCH_REVIEW, body, job.importRun ? job.importRun.auth : authed, 60000);
+      res = await api.post(API.MATCH_REVIEW, body, job.importRun ? job.importRun.auth : authed, 60000);
       ai = res && res.ok ? res.data : null;
       if (res && res.status === 402 && res.data && res.data.error === 'cap') lockReview(job);
     } catch (e) {
+      err = e;
       console.log('[review] verified narrative failed:', e.message);
     }
+    if (body) job.owed = owedOf(body, failureOf(res, err), retryInOf(res), !!lm.matchId, job.riotId);
     const final = buildValorantReview({ ...vsnap, ai }, lm, extra).built;
     // The review is whole: this version is the one its page paints (8.4.1).
     job.finished = true;
@@ -4339,6 +4570,15 @@ const controller = {
     // As saved: showReview presents what it sends, and holds the review as main has it.
     showReview(withFrames(e.review));
     openPage('review');
+    // Its narrative still owed is asked again as it opens (9.4.1), never mid match.
+    if (e.review.narrativeOwed && !e.review.summary) narrativeRetry().ask(id, 'open').catch(() => {});
+  },
+  /** Try again on a review still missing the coach's read (9.4.1, narrative-retry.js). */
+  retryNarrative(id) {
+    if (!id) return { error: 'gone' };
+    if (matchInProgress() || windowSealed()) return { error: 'match' };
+    if (!account.hasAuth()) return { error: 'failed' };
+    return narrativeRetry().ask(id, 'player');
   },
   /**
    * The eye on a library row and on the review page (8.2): the AI log, on that
@@ -6819,6 +7059,9 @@ function teardownSession() {
   // late link starts after it.
   try { backfill.cancel(); } catch (e) {}
   if (lateLinkTimer) { clearTimeout(lateLinkTimer); lateLinkTimer = null; }
+  // Nor any ask of a narrative owed (9.4.1): the next sign in may be another account.
+  if (owedTimer) { clearTimeout(owedTimer); owedTimer = null; }
+  if (narrativeRetryOne) narrativeRetryOne.stop();
   try { hotkeys.unregister(); } catch (e) {}
   try { tray.destroy(); } catch (e) {}
   try { capture.disposeWorker(); } catch (e) {}
@@ -7613,7 +7856,8 @@ function createAppSurfaces(opts) {
     });
   }
   // The seal follows the match (syncSeal()), checked once a second.
-  if (!sealTimer) sealTimer = setInterval(() => { try { syncSeal(); } catch {} try { followLiveRatingAsk(); } catch {} }, 1000);
+  // And when a match last began (noteMatchBegun), for the narrative owed (9.4.1).
+  if (!sealTimer) sealTimer = setInterval(() => { try { syncSeal(); } catch {} try { followLiveRatingAsk(); } catch {} try { noteMatchBegun(); } catch {} }, 1000);
   startLicenseWatch(); // detect expiry / revocation mid-session and keep Settings fresh
   paymentWarned = false;
   notePaymentGrace();  // a key launched in its payment grace says so once
@@ -7627,6 +7871,9 @@ function createAppSurfaces(opts) {
   // are checked against it by themselves, a little after launch, out of the
   // launch's way. backfill.js late() and atLaunch() say when it runs.
   if (!lateLinkTimer) lateLinkTimer = setTimeout(lateLinkAtLaunch, LATE_LINK_DELAY_MS);
+  // THE NARRATIVES STILL OWED (9.4.1) are asked again a little after launch,
+  // once no match, no review's job and no backfill (the late link) holds them.
+  if (!owedTimer) owedTimer = setTimeout(owedAtLaunch, OWED_LAUNCH_MS);
 
   maybeShowWeeklyReport();
   console.log('[main] app surfaces created');

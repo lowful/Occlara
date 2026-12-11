@@ -25,6 +25,7 @@ const { MatchEndWatch, isFinalScore } = require('../../shared/match-end');
 const { ReadCadence } = require('../../shared/read-cadence');
 const { validBand } = require('../../shared/rank-band');
 const valorantReview = require('../../shared/valorant-review');
+const { failureOf, retryInOf } = require('../../shared/narrative-owed');
 
 /**
  * The match reader. Lives in the main process; the heavy screen capture runs in
@@ -2787,8 +2788,15 @@ class CoachingEngine extends EventEmitter {
       if (!snap.voided) this.emit('match-review', null, { ...snap, ai: null });
       return;
     }
+    // WHY IT FAILED AND WHAT WAS SENT (9.4.1, shared/narrative-owed.js): handed
+    // to the app with the review, which asks again with this same body a
+    // minute later, and later still once it is owed. The engine keeps no
+    // timer of its own.
+    let body = null;
+    let failure = null;
+    let retryIn = 0;
     try {
-      const body = valorantReview.requestBody({ ...snap, recurring });
+      body = valorantReview.requestBody({ ...snap, recurring });
       body.context = { ...body.context, proPlaybook: snap.context.proPlaybook };
       // The player's rank band (8.8, index.js rankBandNow), only when known.
       const band = validBand(this.experiments().rankBand);
@@ -2797,10 +2805,13 @@ class CoachingEngine extends EventEmitter {
       // writes up to ten round explanations, and the player is in a menu.
       const res = await api.post(API.MATCH_REVIEW, body, this.licenseKey, 60000);
       data = res && res.ok ? res.data : null;
+      failure = failureOf(res);
+      retryIn = retryInOf(res);
       // Refused for the cap (8.7): the review is saved locked.
       if (res && res.status === 402 && res.data && res.data.error === 'cap') snap.capped = true;
       else if (!data) console.error('[engine] match-review status', res && res.status);
     } catch (e) {
+      failure = body ? failureOf(null, e) : null;
       console.error('[engine] match-review error:', e.message);
     }
     // The match resumed while the narrative was being written: this review is
@@ -2809,7 +2820,8 @@ class CoachingEngine extends EventEmitter {
       console.log('[engine] review dropped, the match it reviewed is still being played');
       return;
     }
-    this.emit('match-review', data && data.review ? data.review : null, { ...snap, ai: data });
+    this.emit('match-review', data && data.review ? data.review : null,
+      { ...snap, ai: data, aiFailure: failure, aiRetryIn: retryIn, aiBody: failure ? body : null });
   }
 }
 

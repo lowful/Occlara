@@ -1,5 +1,25 @@
 [
  {
+  "version": "9.4.1",
+  "date": "2026-12-10",
+  "title": "Your coach tries again",
+  "summary": "When the coach cannot be reached after a match, your review now asks again by itself instead of leaving that part empty.",
+  "items": [
+   {
+    "kind": "fixed",
+    "text": "When the coach could not be reached as a match ended, its read of that match was missing for good. Occlara now asks again a minute later, and again when you open the review, after your next match, or when you start Occlara."
+   },
+   {
+    "kind": "new",
+    "text": "A review still missing the coach's read has a Try again button under it."
+   },
+   {
+    "kind": "improved",
+    "text": "Asking again is part of the same match and does not use another game."
+   }
+  ]
+ },
+ {
   "version": "9.4.0",
   "date": "2026-12-09",
   "title": "Reviews that coach what mattered",

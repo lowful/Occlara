@@ -999,7 +999,7 @@ function build(input) {
     } : null,
     facts: roundFacts(r, { riotOnly }),
     reads: readsOf(r, mapName, kitAgent),
-    why: typeof whys[r.n] === 'string' && whys[r.n] ? whys[r.n] : null,
+    why: whyOf(whys, r.n),
     // The coach's look at the frame before the death, when it took one.
     forensics: r.forensics && r.forensics.cause ? {
       cause: r.forensics.cause, what: r.forensics.what || null, better: r.forensics.better || null,
@@ -1200,17 +1200,8 @@ function build(input) {
       rounds, scoreline, role: input.role || null, history: input.history || [], totalRounds,
       riotIdSet: input.riotIdSet, linkMissing: input.linkMissing, riotOnly,
     }), riotOnly),
-    summary: ai.summary || null,
-    focus: ai.focus || null,
-    // The key of the counted mistake the focus is about (Nov 2026), when the
-    // server names one: the review's Practice this opens on it. A key only.
-    ...(typeof ai.focusKey === 'string' && /^[a-z0-9:-]{1,40}$/.test(ai.focusKey) ? { focusKey: ai.focusKey } : {}),
-    // A study note is kept as its text alone. A server from before 8.2 sent
-    // the name of whoever a note was imported from with it, and the app never
-    // says where its knowledge comes from.
-    study: Array.isArray(ai.study)
-      ? ai.study.filter((n) => n && typeof n.text === 'string' && n.text).slice(0, 3).map((n) => ({ text: n.text }))
-      : [],
+    // The coach's written read (narrativeFields), the one part the model writes.
+    ...narrativeFields(ai),
     rounds: cards,
     against: vs,
     refused,
@@ -1225,6 +1216,53 @@ function build(input) {
     // page says what would give it one (served, withRating).
     ...ratingField(cards, game),
   };
+}
+
+/** A round's why from the narrative's round lines, or null. */
+function whyOf(whys, n) {
+  return whys && typeof whys[n] === 'string' && whys[n] ? whys[n] : null;
+}
+
+/**
+ * THE COACH'S WRITTEN READ as a review keeps it: its summary, focus, the key
+ * of the mistake the focus is about, and the study notes. Moved out of build
+ * (9.4.1) so a narrative asked again later (withNarrative) is kept by the
+ * same rules as one that came with the match.
+ */
+function narrativeFields(ai) {
+  const a = ai || {};
+  return {
+    summary: a.summary || null,
+    focus: a.focus || null,
+    // The key of the counted mistake the focus is about (Nov 2026), when the
+    // server names one: the review's Practice this opens on it. A key only.
+    ...(typeof a.focusKey === 'string' && /^[a-z0-9:-]{1,40}$/.test(a.focusKey) ? { focusKey: a.focusKey } : {}),
+    // A study note is kept as its text alone. A server from before 8.2 sent
+    // the name of whoever a note was imported from with it, and the app never
+    // says where its knowledge comes from.
+    study: Array.isArray(a.study)
+      ? a.study.filter((n) => n && typeof n.text === 'string' && n.text).slice(0, 3).map((n) => ({ text: n.text }))
+      : [],
+  };
+}
+
+/**
+ * A SAVED REVIEW WITH ITS NARRATIVE, written after the fact (9.4.1,
+ * services/narrative-retry.js): the review as saved, its written read and
+ * each round's why set from `ai` by build's own rules, and nothing else
+ * changed, so its grade, rating, clips, flags and answers stay as they were.
+ * The mark that it was owed goes.
+ */
+function withNarrative(review, ai) {
+  const a = ai || {};
+  const out = { ...review, ...narrativeFields(a) };
+  if (!('focusKey' in narrativeFields(a))) delete out.focusKey;
+  out.rounds = (Array.isArray(review && review.rounds) ? review.rounds : [])
+    .map((c) => (c && typeof c === 'object' ? { ...c, why: whyOf(a.rounds, c.n) } : c));
+  out.aiUnavailable = false;
+  out.thin = !!a.thin;
+  delete out.narrativeOwed;
+  return out;
 }
 
 /** The rating of a review's cards as a field, or nothing. */
@@ -2094,4 +2132,5 @@ module.exports = { build, served, patterns, roundFacts, historyEntry, ledgerOf, 
   queueLabel, queueHalves, withArticle, spans, endedTooSoon, foreignPlace, foreignKit, readsOf, compsOf, compsLine, enemyAgentsOf, teamAgentsOf, lookJudgement,
   factTags, summaryLines, withoutView, satOutCard, VIEW_FIELDS, VIEW_CARD_FIELDS, contextOf, chainsSent,
   BASELINE_GAMES, BASELINE_MIN, swingOf, standingsOf, SWING_MAX, countsOf, strictLead,
-  buyDiscipline, castsNamed, recordOnCard, BUY_WORDS, BUYS_MIN, deathPlace, ECONOMY_PATTERNS, recordCausesSaved };
+  buyDiscipline, castsNamed, recordOnCard, BUY_WORDS, BUYS_MIN, deathPlace, ECONOMY_PATTERNS, recordCausesSaved,
+  narrativeFields, withNarrative };

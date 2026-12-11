@@ -249,10 +249,13 @@ function paintValorant(r, verdict) {
   const summary = r.summary;
   // The focus is the Verdict's own line now (8.7), so the read is shown only
   // with a line to read.
-  $('v-summary-wrap').hidden = !summary && !r.aiUnavailable && !r.thin && !r.narrativePending;
+  // A read still owed (9.4.1) says what main says of it (r.owed, narrative-retry.js view).
+  const owed = !summary && r.owed && typeof r.owed === 'object' ? r.owed : null;
+  $('v-summary-wrap').hidden = !summary && !r.aiUnavailable && !r.thin && !r.narrativePending && !owed;
   const said = summary
     || (r.narrativePending ? "Rewriting the coach's read with Riot's record of the match. This takes a few seconds."
       : r.thin ? 'Too little of this match was seen to write a read of it.'
+      : owed && owed.line ? owed.line
       : r.aiUnavailable ? 'The coach could not be reached to write this part. Everything else on this page was computed from the match.'
         : '');
   const lines = summary && Array.isArray(r.summaryLines) && r.summaryLines.length ? r.summaryLines : said ? [said] : [];
@@ -265,6 +268,7 @@ function paintValorant(r, verdict) {
     ...(repeat ? [linkedLine(repeat, 'v-summary-line v-chain-main', named)] : []));
   // A focus with no read above it: no empty line between the heading and it.
   $('v-summary').hidden = !lines.length;
+  paintOwed(r, owed);
   $('v-focus-wrap').hidden = !r.focus;
   paintFixLine($('v-focus'), r.focus || '');
   // The three layers (plan C): what decided it, the key moments, the plan,
@@ -1280,6 +1284,69 @@ function explainBlock(r, c) {
   err.setAttribute('role', 'status');
   box.append(b, err);
   return box;
+}
+
+/*
+ * THE COACH'S READ STILL OWED (9.4.1, main's narrative-retry.js): under the
+ * line main sends, its note (Occlara asks again by itself, or after the next
+ * match) and Try again, built as Further explain is. Main decides whether it
+ * is offered (owed.canTry: never mid match, while the review is still being
+ * built, or once it gave up); the page only paints it, and the read that
+ * lands comes as the whole review again.
+ */
+const owedAsking = new Set();
+const owedErrors = new Map();
+const OWED_SAID = {
+  match: 'This opens once your match is over.',
+  later: 'The coach is busy. Try again in a few minutes.',
+  busy: 'The coach is busy. Try again in a few minutes.',
+  window: 'The coach can write this after your next match.',
+  gone: 'This review can no longer be written.',
+  failed: 'The coach could not be reached. Try again.',
+};
+
+function owedBlock(r, owed) {
+  const box = el('div', 'v-owed');
+  if (owed.note) box.append(el('p', 'v-owed-note', owed.note));
+  const said = owedErrors.get(r.id);
+  let err = null;
+  if (owed.canTry && !r.work && r.id && window.occlara && window.occlara.retryNarrative) {
+    const busy = owedAsking.has(r.id) || !!owed.asking;
+    const b = el('button', 'btn btn-ghost sm v-owed-btn', busy ? 'Asking' : 'Try again');
+    b.type = 'button';
+    b.disabled = busy;
+    b.setAttribute('aria-busy', busy ? 'true' : 'false');
+    b.addEventListener('click', async () => {
+      owedAsking.add(r.id);
+      owedErrors.delete(r.id);
+      b.disabled = true;
+      b.textContent = 'Asking';
+      b.setAttribute('aria-busy', 'true');
+      if (err) err.hidden = true;
+      let got = null;
+      try { got = await window.occlara.retryNarrative(r.id); } catch { got = null; }
+      owedAsking.delete(r.id);
+      // Written: main paints the review again with its read.
+      if (got && got.ok) return;
+      owedErrors.set(r.id, OWED_SAID[(got && got.error) || 'failed'] || OWED_SAID.failed);
+      // The review as it stands now: main may have painted it again meanwhile.
+      if (current && current.id === r.id) paintOwed(current, !current.summary && current.owed ? current.owed : null);
+    });
+    box.append(b);
+  }
+  err = el('p', 'v-owed-error', said || '');
+  err.hidden = !said;
+  err.setAttribute('role', 'status');
+  box.append(err);
+  return box;
+}
+
+function paintOwed(r, owed) {
+  const host = $('v-owed');
+  if (!host) return;
+  const box = owed ? owedBlock(r, owed) : null;
+  host.replaceChildren(...(box ? [...box.children] : []));
+  host.hidden = !box || ![...host.children].some((n) => !n.hidden);
 }
 
 // An answer saved, asked here or by itself for a flagged death: its row alone.

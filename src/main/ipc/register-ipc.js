@@ -280,6 +280,8 @@ function registerIpc(deps) {
   // each null or {} mid match and sealed (index.js getReviewRiot, getReviewsRR).
   safeHandle(C.REVIEW_RIOT, async (_e, id) => (controller.getReviewRiot ? controller.getReviewRiot(typeof id === 'string' ? id : null) : null));
   safeHandle(C.REVIEW_EXPLAIN, async (_e, id, n) => controller.explainDeath(typeof id === 'string' ? id : null, Number(n)));
+  // Try again on a review still missing the coach's read (9.4.1, index.js retryNarrative).
+  safeHandle(C.REVIEW_NARRATIVE, async (_e, id) => controller.retryNarrative(typeof id === 'string' ? id : null));
   safeHandle(C.FLAG_KEY_TEST, async (_e, accel) => controller.testFlagKey(typeof accel === 'string' ? accel : ''));
   safeHandle(C.REVIEWS_RR, async (_e, game) => (controller.getReviewsRR ? controller.getReviewsRR(typeof game === 'string' ? game : null) : {}));
   safeHandle(C.BREAKDOWN_GET, async (_e, game, opts) => controller.getBreakdown(game, opts));

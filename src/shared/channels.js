@@ -187,6 +187,7 @@ const CHANNELS = {
   // Riot match id. Null mid match, sealed, for League or with neither known.
   REVIEW_RIOT:     'reviews:riot',       // (id) -> { rr: { text, tone, title } | null, accolades: [{ title, detail }] } | null
   REVIEW_EXPLAIN:  'reviews:explain',    // (id, round) -> { ok, explain } | { error }: Further explain on one death (8.13)
+  REVIEW_NARRATIVE: 'reviews:narrative', // (id) -> { ok } | { error }: Try again on a review missing the coach's read (9.4.1)
   FLAG_KEY_TEST:   'flagKey:test',       // (accel) -> { ok, accel } | { ok: false, why }: can this key flag a death (8.13)
   // The RR chip of each rated row in Matches (8.7.9, home-model.js rrForRows).
   REVIEWS_RR:      'reviews:rr',         // (game) -> { [rowId]: { text, tone, title } } ({} for League or with no history)

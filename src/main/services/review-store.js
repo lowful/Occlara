@@ -60,6 +60,8 @@ const DELETED_KEEP_MS = 365 * 24 * 3600 * 1000;
 // writes and flushes the whole file; the next delete and the quit try at
 // once, and a file only held for reading is asked again at every ask.
 const TOMB_RETRY_MS = 2000;
+// The narrative owed's body beside a review (saveOwed, 9.4.1).
+const OWED_FILE = 'narrative-owed.json';
 
 /** A review id of a retired game: an id starts with its game (newId). */
 const retiredId = (id) => isRetired(String(id || '').split('-')[0]);
@@ -259,6 +261,10 @@ function metaOf(id, game, review, at) {
     // log was off; left out for a review saved before 8.2, which kept none
     // and is looked up by when its match ended (ai-log-store.js scopeFor).
     ...(r.aiLog !== undefined ? { aiLog: r.aiLog || null } : {}),
+    // ITS NARRATIVE STILL OWED (9.4.1, services/narrative-retry.js): the
+    // launch's sweep reads the index alone for the reviews to ask again. Only
+    // on one still to be asked, so every other row is written as it was.
+    ...(r.narrativeOwed && (r.narrativeOwed.state === 'owed' || r.narrativeOwed.state === 'window') ? { owed: true } : {}),
   };
 }
 
@@ -674,6 +680,41 @@ class ReviewStore {
       if (b64) out[name] = b64;
     }
     return out;
+  }
+
+  /*
+   * THE NARRATIVE OWED'S BODY (9.4.1, services/narrative-retry.js): what was
+   * sent to /match-review, kept beside the review in its own folder, never
+   * in the review the page, Ask Coach and every other reader get. Its name is
+   * neither a frame's nor a clip's, so neither list ever counts it, and it
+   * goes with the folder (trim, remove, removeMatch). Never for a review the
+   * player deleted. saveOwed returns whether it was written.
+   */
+  owedFile(id) {
+    return ID_RE.test(String(id || '')) ? path.join(this.root, id, OWED_FILE) : null;
+  }
+  saveOwed(id, data) {
+    const file = this.owedFile(id);
+    if (!file || !data || typeof data !== 'object' || this.buried(id)) return false;
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      writeJson(file, data);
+      return true;
+    } catch (e) {
+      console.warn(`[reviews] ${id}'s owed narrative was not kept: ${e && (e.code || e.message)}`);
+      return false;
+    }
+  }
+  owedOf(id) {
+    const file = this.owedFile(id);
+    const got = file ? readJson(file, null) : null;
+    return got && typeof got === 'object' ? got : null;
+  }
+  dropOwed(id) {
+    const file = this.owedFile(id);
+    if (!file) return false;
+    try { fs.rmSync(file, { force: true }); } catch { return false; }
+    return !fs.existsSync(file);
   }
 
   /**
@@ -1172,4 +1213,4 @@ class ReviewStore {
   }
 }
 
-module.exports = { ReviewStore, newId, metaOf, MAX_REVIEWS, ID_RE, FRAME_RE, CLIP_RE, MAX_DELETED, DELETED_KEEP_MS };
+module.exports = { ReviewStore, newId, metaOf, MAX_REVIEWS, ID_RE, FRAME_RE, CLIP_RE, MAX_DELETED, DELETED_KEEP_MS, OWED_FILE };

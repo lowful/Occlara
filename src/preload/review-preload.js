@@ -79,6 +79,9 @@ contextBridge.exposeInMainWorld('occlara', {
   // Further explain on one death (8.13): main gathers what is kept of it, asks
   // the coach once and saves the answer on the review.
   explainDeath: (id, n) => ipcRenderer.invoke(C.REVIEW_EXPLAIN, id, n),
+  // Try again on a review still missing the coach's read (9.4.1): main asks
+  // the coach with what was sent before and repaints the review if it lands.
+  retryNarrative: (id) => ipcRenderer.invoke(C.REVIEW_NARRATIVE, id),
   onDeathExplained: (cb) => {
     const h = (_e, a) => cb(a);
     ipcRenderer.on(C.PUSH_DEATH_EXPLAIN, h);
