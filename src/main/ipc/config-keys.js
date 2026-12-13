@@ -56,6 +56,8 @@ const RULES = Object.freeze({
   recordingMode:  oneOf('auto', 'off'),
   recordingRes:   oneOf('480', '720', '1080'),
   clipCapGB:      (v) => CAPS_GB.includes(v),
+  // Keep full match recordings (off by default, kept-recordings.js).
+  keepRecordings: bool,
   // The Trainer's settings, only as the whole object normaliseSettings makes.
   trainerSettings: (v) => validSettings(v),
 });

@@ -129,6 +129,27 @@
             </div>
           </div>
         </div>
+        <!-- KEEP FULL MATCH RECORDINGS (off by default, kept-recordings.js):
+             each finished Valorant match's whole recording moved into a folder
+             of its own rather than deleted once its clips are cut. Never
+             uploaded, never under the clip limit. The size line is main's
+             (keptGBPerHour, from the recorder's bitrates). -->
+        <div class="rec-clips">
+          <div class="row">
+            <div class="row-text">
+              <h3>Keep full match recordings</h3>
+              <p class="hint">Keeps the whole video of each Valorant match, not only the clips, so a coach can watch it. The files stay on this PC, are never uploaded and are not counted in the clip limit: they stay until you delete them. Needs Record match video on.</p>
+              <p class="hint" id="keep-rec-size"></p>
+            </div>
+            <div class="ctl ctl-pair">
+              <div class="seg" id="keeprecordings">
+                <button data-val="on">On</button>
+                <button data-val="off">Off</button>
+              </div>
+              <button id="keep-rec-open" class="btn btn-ghost sm" type="button">Open folder</button>
+            </div>
+          </div>
+        </div>
       </section>
 
       <section class="group">

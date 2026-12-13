@@ -13,6 +13,7 @@ const liveRatingAsk = require('../services/live-rating-ask');
 const updater = require('../updater');
 const pcCheck = require('../services/pc-check');
 const { resOf } = require('../services/recorder');
+const { gbPerHour } = require('../services/kept-recordings');
 const { isOwnPage } = require('../windows/web-guard');
 const registry = require('../windows/registry');
 
@@ -301,6 +302,8 @@ function registerIpc(deps) {
   safeHandle(C.CLIP_DELETE, async (_e, id, name) => controller.deleteClip(typeof id === 'string' ? id : null, typeof name === 'string' ? name : null));
   safeHandle(C.CLIP_REVEAL, async (_e, id, name) => controller.revealClip(typeof id === 'string' ? id : null, typeof name === 'string' ? name : null));
   safeHandle(C.STORAGE_GET, async () => controller.storage());
+  // Settings' Open folder under Keep full match recordings: main's own folder, never a page's path.
+  safeHandle(C.KEPT_RECORDINGS_OPEN, async () => controller.openKeptRecordings());
   // Onboarding's PC check (8.3.1): what Node can tell of this PC, and the
   // recorder's encoder asks for the page to put to WebCodecs. Called through
   // the module, so check:onboardingriot can stand facts in for this PC's.
@@ -445,6 +448,10 @@ function snapshotConfig() {
     recordingLast:    store.get('recordingLast') || null,
     // The cap on the clips kept beside the reviews, in GB (5, 10, 20, 50).
     clipCapGB:        capGB(store.get('clipCapGB')),
+    // Keep full match recordings (off by default, kept-recordings.js), and
+    // about how many GB an hour of play takes at each size, from the bitrates.
+    keepRecordings:   store.get('keepRecordings') === true,
+    keptGBPerHour:    gbPerHour(),
   };
 }
 

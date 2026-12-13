@@ -70,6 +70,8 @@ contextBridge.exposeInMainWorld('occlara', {
   // just applied), after which the line is read again.
   getClipsUsage: () => ipcRenderer.invoke(C.CLIPS_USAGE),
   clearClips:    () => ipcRenderer.invoke(C.CLIPS_CLEAR),
+  // Keep full match recordings' Open folder: main's own folder in Explorer.
+  openKeptRecordings: () => ipcRenderer.invoke(C.KEPT_RECORDINGS_OPEN),
   // Whether Occlara Duos is open (duos.md), as the account menu's row asks it,
   // for what the recording lines say of where a duo's clips go; null mid match.
   duosLive:      () => ipcRenderer.invoke(C.DUOS_STATE, { only: 'live' }),

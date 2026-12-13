@@ -264,11 +264,14 @@ function focusOf(me, prev) {
   if (!me || !prev || !me.review.verified || !prev.review.verified) return null;
   // A recording too short to count a list has no "now" for the mistake (listsCounted).
   if (!listsCounted(me.review) || !listsCounted(prev.review)) return null;
-  // Its top mistake as its page ranked it (review.js topMistake): the one its
-  // focusKey names where that was counted, else the first counted.
+  // Its top mistake as its page ranked it (review.js focusMistake): the one its
+  // focusKey names where that was counted. A focusKey naming no counted
+  // mistake (a retake, a judged cause) gives nothing, never another mistake
+  // standing in for it: the page shows this under "Your last fix, checked".
+  // With no focusKey (saved before it, or no fix), the first counted.
   const all = [...counted(prev.review).values()].filter((e) => num(e.count) !== null && e.count > 0);
   const fk = typeof prev.review.focusKey === 'string' && prev.review.focusKey ? prev.review.focusKey : null;
-  const top = (fk && all.find((e) => e.key === fk)) || all[0];
+  const top = fk ? all.find((e) => e.key === fk) : all[0];
   if (!top) return null;
   // Neither count is whole where a match could not count the mistake (couldCount).
   if (!couldCount(me.review, top.key) || !couldCount(prev.review, top.key)) return null;

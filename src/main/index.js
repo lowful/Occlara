@@ -2635,7 +2635,8 @@ function recordingCut(job, cut, lit) {
   job.highlightsCut = new Map(lit || []);
   if (job.recordingLetGo) return;
   job.recordingLetGo = true;
-  releaseRecording(job.recording);
+  // Kept whole first when Settings says so (releaseRecording, given the job).
+  releaseRecording(job.recording, job);
   job.recording = null;
   console.log(`[clips] ${job.id}: Riot's look has its clips, the match's recording is let go`);
 }
@@ -4960,6 +4961,20 @@ const controller = {
   },
 
   /**
+   * THE KEPT RECORDINGS' FOLDER IN EXPLORER (Settings' Open folder under Keep
+   * full match recordings, kept-recordings.js): main's own folder, made if it
+   * is not there yet, never a path a page names. Not mid match or sealed, as
+   * it would open over the game.
+   */
+  openKeptRecordings() {
+    if (importBusy()) return { ok: false, error: 'match' };
+    const dir = keptRoot();
+    try { fs.mkdirSync(dir, { recursive: true }); } catch { return { ok: false, error: 'folder' }; }
+    shell.openPath(dir);
+    return { ok: true };
+  },
+
+  /**
    * WHAT OCCLARA KEEPS ON THIS PC (9.1, the owner's item 18, Clips' storage
    * bar): the clips, the recordings, the frames and the rest, the total and
    * the room left on the drive (services/storage-usage.js), the cap, and what
@@ -6724,7 +6739,60 @@ function releaseAiLogFrames(log) {
  * HOLD_MAX_MS).
  */
 function holdRecording(from, to, forMs) { return recorder.hold(from, to, forMs); }
-function releaseRecording(hold) { recorder.release(hold); }
+/**
+ * A hold let go. Given the Valorant job it was held for (recordingCut,
+ * releaseMatchHolds), the match's recording is kept whole first when Settings
+ * says so (keepMatchRecording, a no-op off, for a cancelled job, an import,
+ * or once Riot's look has let it go and kept it then). The keep lives here,
+ * under the release, and not at its two callers: the tests that run
+ * index.js's own look and link (test:clips, test:matchlink,
+ * test:narrativeowed) stand their own release in, and a name called beside
+ * it that they do not know threw in all three.
+ */
+function releaseRecording(hold, job) {
+  if (job) keepMatchRecording(job);
+  recorder.release(hold);
+}
+
+/*
+ * KEEP FULL MATCH RECORDINGS (Settings, off by default, kept-recordings.js).
+ * Called once a Valorant match's clips are cut, just before its hold is let
+ * go (releaseRecording: from recordingCut, or from the link's end when Riot's
+ * look never cut them, releaseMatchHolds). Off,
+ * it returns before anything, and the recording goes as it always has. On,
+ * the match's pages go to `<userData>/Kept recordings`, named by its date,
+ * map and mode, and are joined into one file once no match is in progress.
+ * Never uploaded; the clip cap never sees them; under the disk guard nothing
+ * is kept and the review is untouched. An import holds no recording (null).
+ */
+const keptRecordings = require('./services/kept-recordings');
+const keptRoot = () => path.join(app.getPath('userData'), keptRecordings.DIR);
+// The joined file written again by the bundled ffmpeg, its frames copied, so a
+// player can seek in it (kept-recordings.js madeSeekable): the ffmpeg of the
+// clips and the imports, run on main's own file and nothing else.
+const keptSeekable = () => keptRecordings.seekableWith(importVideo.ffmpegPath({ packaged: app.isPackaged, resourcesPath: process.resourcesPath }));
+function keepMatchRecording(job) {
+  if (store.get('keepRecordings') !== true) return;
+  // Never a withdrawn, deleted or folded job's (cancelled): its hold is let go, and its pages go as they did.
+  if (!job || job.cancelled || !job.recording || job.recordingKept || job.importRun) return;
+  job.recordingKept = true;
+  const snap = job.snap || {};
+  const lm = job.tracker || {};
+  const ctx = snap.context || {};
+  try {
+    const r = keptRecordings.keepMatch({
+      on: true, recorder, root: keptRoot(), hold: job.recording,
+      from: job.recording.from, to: (Number.isFinite(snap.endedAt) ? snap.endedAt : job.recording.to) + 5000,
+      name: keptRecordings.nameFor(snap.startedAt, lm.map || ctx.map, lm.mode || ctx.gameMode),
+      busy: () => matchInProgress(),
+      seekable: keptSeekable(),
+      log: (...a) => console.log(...a),
+    });
+    if (r.result === 'none') console.log(`[kept] ${job.id}: nothing of it on disk to keep`);
+  } catch (e) {
+    console.log('[kept] the recording could not be kept:', e.message);
+  }
+}
 
 /**
  * A review's work is done (or withdrawn): its AI log frames and its recording
@@ -6736,7 +6804,7 @@ function releaseRecording(hold) { recorder.release(hold); }
 function releaseMatchHolds(job) {
   if (!job) return;
   releaseAiLogFrames(job.log);
-  releaseRecording(job.recording);
+  releaseRecording(job.recording, job);
 }
 
 /**
@@ -8189,6 +8257,10 @@ if (!app.requestSingleInstanceLock()) {
     // Whatever recording a run before this one left (a crash, a kill) is a
     // picture of somebody's screen that no review is waiting for any more.
     try { recorder.sweep(); } catch (e) { console.warn('[recorder] sweep failed:', e.message); }
+    // A match kept whole whose join a quit cut short (kept-recordings.js): its
+    // pages wait outside recording/, and are joined now, never mid match and
+    // never under the disk guard, which the join asks again (joinOne).
+    keptRecordings.joinAll(keptRoot(), { busy: () => matchInProgress(), free: () => recorder.free(), seekable: keptSeekable(), log: (...a) => console.log(...a) });
     // And the AI log kept to its five sessions (pruneAiLogIdle), a little after
     // launch, out of its way: a run that only imported never pruned it.
     setTimeout(() => pruneAiLogIdle('at launch'), AI_LOG_LAUNCH_PRUNE_MS);

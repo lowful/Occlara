@@ -255,6 +255,7 @@ const CHANNELS = {
   MATCH_DELETE:    'reviews:delete',     // (reviewId) -> { ok, id } | { ok: false, error } ('held' when a file of it would not go: the match stays, 9.2.2): the review, its clips, posters and kept frames, its library row and year record; an import's log too. PUSH_REVIEWS { id, game, removed: true } follows
   CLIP_DELETE:     'clips:delete',       // (reviewId, clipName) -> { ok, id, clip, bytes } | { ok: false, error }: one clip and its poster. PUSH_REVIEWS { id, game, clip, removed: true } follows
   CLIP_REVEAL:     'clips:reveal',       // (reviewId, clipName) -> { ok } | { ok: false, error }: Explorer opened with that clip's file selected; only a clip in a review's own folder
+  KEPT_RECORDINGS_OPEN: 'recordings:openKept', // () -> { ok } | { ok: false, error: 'match' | 'folder' }: Explorer opened on main's Kept recordings folder (Settings' Keep full match recordings, kept-recordings.js)
   STORAGE_GET:     'storage:get',        // () -> { clips: { bytes, count, matches }, recordings: { bytes, count }, frames: { bytes, review, log }, other: { bytes }, total, free: { bytes, drive }, capGB, clearable: { clips } } | null
   // The PC check behind onboarding's Record gameplay or Frames only (8.3.1,
   // src/main/services/pc-check.js): what Node can tell of this PC, and the

@@ -207,6 +207,11 @@ const STORE_DEFAULTS = {
   // 20 or 50 (src/shared/clips.js CAPS_GB). Past it the oldest reviews lose
   // their clips first and keep their frames and facts.
   clipCapGB:        10,
+  // Keep full match recordings (Settings, off by default): a finished
+  // Valorant match's whole recording moved into userData/Kept recordings
+  // rather than deleted once its clips are cut (main/services/kept-recordings.js).
+  // Never uploaded, never under the clip cap, never past the disk guard.
+  keepRecordings:   false,
   // How many times the log window has shown its keyboard hint. It appears for
   // the first few opens and then stops, the same way coachStartCount drives the
   // minimize nudge: a shortcut nobody is told about is a shortcut nobody uses,

@@ -570,6 +570,9 @@ const realFiles = {
   remove: (f) => fs.rmSync(f, { force: true }),
   removeTree: (d) => fs.rmSync(d, { recursive: true, force: true }),
   list: (d) => { try { return fs.readdirSync(d); } catch { return []; } },
+  // A page taken to be kept whole (takeMatch): moved, or copied while still wanted here.
+  move: (a, b) => fs.renameSync(a, b),
+  copy: (a, b) => fs.copyFileSync(a, b),
 };
 
 /** Free bytes on the drive a folder is on, or null when it cannot be told. */
@@ -1984,19 +1987,113 @@ class Recorder extends EventEmitter {
    */
   prune(now) {
     if (!this.segments.length) return;
+    // Off the prototype, not `this`: test:lolrecorder runs this very prune on
+    // a stand in that has holds, a clock and keepSince and no method of ours.
+    const kept = Recorder.prototype.keeper.call(this, now, this.holds);
+    for (const g of this.segments) g.prune(kept);
+    this.segments = this.segments.filter((g) => !g.gone);
+  }
+
+  /** prune's rule, (g, p) => whether page p of g is still wanted, by `holds`. */
+  keeper(now, holds) {
     const since = this.keepSince();
     const liveFrom = Number.isFinite(since) ? since : null;
-    const holds = this.holds;
     const recent = this.keepRecentMs;
-    const kept = (g, p) => {
+    return (g, p) => {
       const span = g.spanOf(p);
       if (!span) return true;
       if (now - span.to < recent) return true;
       if (liveFrom !== null && span.to >= liveFrom) return true;
       return holds.some((h) => span.from <= h.to && span.to >= h.from);
     };
-    for (const g of this.segments) g.prune(kept);
+  }
+
+  /** The pages of [from, to] (wall clock ms) on disk, a recording Off took excepted: [{ g, p }]. */
+  pagesOf(from, to) {
+    const out = [];
+    if (!Number.isFinite(from) || !Number.isFinite(to)) return out;
+    for (const g of this.segments) {
+      if (g.discarded || !g.init) continue;
+      for (const p of g.pages) {
+        const span = g.spanOf(p);
+        if (span && span.from <= to && span.to >= from) out.push({ g, p });
+      }
+    }
+    return out;
+  }
+
+  /** What the pages of [from, to] take on disk, bytes (kept-recordings.js keepMatch). */
+  matchBytes(from, to) {
+    return this.pagesOf(from, to).reduce((n, { p }) => n + (p.bytes || 0), 0);
+  }
+
+  /**
+   * KEPT WHOLE (Settings' Keep full match recordings, off by default,
+   * kept-recordings.js): the pages of [from, to] taken out into `dirFor(i)`,
+   * one folder per recording that holds any of them (i from 0), each with its
+   * init segment, to be joined there into one file. Called as the match's
+   * own hold (`hold`) is let go. A page nothing else wants once that hold is
+   * gone (prune's rule: another match's hold, the match in progress, the
+   * last two minutes, the page being written) is MOVED; one still wanted is
+   * copied, so no other match loses a second of its clips. Returns [{ dir,
+   * pages, bytes }], empty when nothing of it is on disk. `dirFor` names a
+   * folder that does not exist yet, this call's own: a page that could not
+   * be copied whole is taken back out of it, and it goes when no page came.
+   */
+  takeMatch(from, to, hold, dirFor) {
+    if (typeof dirFor !== 'function') return [];
+    const wanted = this.keeper(this.now(), this.holds.filter((h) => h !== hold));
+    const bySeg = new Map();
+    for (const { g, p } of this.pagesOf(from, to)) {
+      if (!bySeg.has(g)) bySeg.set(g, []);
+      bySeg.get(g).push(p);
+    }
+    const out = [];
+    for (const [g, pages] of bySeg) {
+      const dir = dirFor(out.length);
+      try {
+        this.files.mkdir(dir);
+        this.files.write(path.join(dir, 'init.mkv'), g.init);
+      } catch (e) {
+        this.log(`[recorder] a recording could not be kept: ${e.message}`);
+        continue;
+      }
+      const open = g.writing();
+      const moved = new Set();
+      const part = { dir, pages: 0, bytes: 0 };
+      for (const p of pages) {
+        const src = path.join(g.dir, p.name);
+        const dst = path.join(dir, p.name);
+        try {
+          if (p !== open && !wanted(g, p)) {
+            this.files.move(src, dst);
+            moved.add(p);
+            g.bytesOnDisk -= p.bytes;
+          } else {
+            this.files.copy(src, dst);
+          }
+          part.pages += 1;
+          part.bytes += p.bytes;
+        } catch (e) {
+          this.log(`[recorder] ${p.name} could not be kept: ${e.message}`);
+          // A copy cut short (the disk full) leaves no half page to be joined as a whole one.
+          try { this.files.remove(dst); } catch { /* nothing was written */ }
+        }
+      }
+      g.pages = g.pages.filter((p) => !moved.has(p));
+      if (!g.active && !g.pages.length) {
+        try { this.files.removeTree(g.dir); g.gone = true; } catch { /* the next prune tries again */ }
+      }
+      // Not one page taken (its folder gone at a logout, every move refused):
+      // no folder with an init segment alone is left waiting, never to be joined.
+      if (!part.pages) {
+        try { this.files.removeTree(dir); } catch { /* an empty folder the join leaves as it is */ }
+        continue;
+      }
+      out.push(part);
+    }
     this.segments = this.segments.filter((g) => !g.gone);
+    return out;
   }
 }
 

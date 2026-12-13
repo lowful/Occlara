@@ -319,9 +319,12 @@ function paintValorant(r, verdict) {
  *      progress (the mistake's own target) and Practice this.
  *
  * Everything else, unchanged in what it does, behind Full breakdown, closed.
- * ONE RANKING: the mistake the server's focusKey names (else the first, as
- * Practice this always took) is the plan's, Practice this's and the first of
- * the breakdown's lists, its hero card. A review with no focus (no AI text,
+ * ONE RANKING: the mistake the server's focusKey names is the plan's,
+ * Practice this's and the first of the breakdown's lists, its hero card.
+ * Where the focusKey names no listed mistake, or there is none, the hero card
+ * and the key moments take the first listed (topMistake), and the plan and
+ * Practice this take none (focusMistake): the plan, with only the fix to say
+ * again, is hidden. A review with no focus (no AI text,
  * from Riot's record alone, saved before) has no layers: its breakdown is
  * open with no disclosure, the page as it was. Nothing here counts anything:
  * every word is the review's own.
@@ -447,9 +450,9 @@ function paintKeyMoments(r, on) {
 
 /** The plan: the focus as the habit, the mistake it fixes, what counts as progress, and Practice this. */
 function paintPlan(r, on) {
-  const top = on ? topMistake(r) : null;
-  // What it fixes and what counts as progress only of the mistake the focus
-  // names (focusMistake), never the first listed one standing in for it.
+  // What it fixes, what counts as progress and Practice this only of the
+  // mistake the focus names (focusMistake), never the first listed one
+  // standing in for it: with none, Practice this is hidden.
   const fixes = on ? focusMistake(r) : null;
   const rows = [];
   if (on) {
@@ -466,14 +469,14 @@ function paintPlan(r, on) {
     row.append(el('dt', 'v-plan-label', label), el('dd', 'v-plan-text', text));
     host.append(row);
   }
-  // PRACTISE THIS (the Practice page): the top mistake's drills, opened on it. Valorant's alone.
+  // PRACTISE THIS (the Practice page): the focus's mistake's drills, opened on it. Valorant's alone.
   const practice = $('v-practice');
-  const can = !!top && typeof window.occlara.openPractice === 'function';
+  const can = !!fixes && typeof window.occlara.openPractice === 'function';
   practice.hidden = !can;
-  practice.dataset.key = can ? top.key : '';
-  practice.dataset.title = can && typeof top.title === 'string' ? top.title : '';
+  practice.dataset.key = can ? fixes.key : '';
+  practice.dataset.title = can && typeof fixes.title === 'string' ? fixes.title : '';
   // A plan that would only say the fix again is not shown.
-  $('v-plan-wrap').hidden = !(top && (rows.length > 1 || can));
+  $('v-plan-wrap').hidden = !(fixes && (rows.length > 1 || can));
 }
 
 /** Full breakdown open or closed; a review with no layers has it open and no disclosure. */

@@ -13,7 +13,7 @@ function slideSeg(id) {
   if (el && typeof window.occlaraSeg === 'function' && typeof MutationObserver === 'function') window.occlaraSeg(el);
   return el;
 }
-for (const id of ['capturespeed', 'recording', 'recordingres', 'clipcap', 'advanced', 'capturequality', 'sounds', 'ailog', 'livemap', 'liveagent', 'livescore', 'liveround', 'liverating', 'liveratingstream', 'lr-size']) slideSeg(id);
+for (const id of ['capturespeed', 'recording', 'recordingres', 'clipcap', 'keeprecordings', 'advanced', 'capturequality', 'sounds', 'ailog', 'livemap', 'liveagent', 'livescore', 'liveround', 'liverating', 'liveratingstream', 'lr-size']) slideSeg(id);
 
 function markSeg(seg, value) {
   for (const btn of seg.querySelectorAll('button')) {
@@ -516,6 +516,25 @@ clipClear.addEventListener('click', async () => {
 window.occlara.onReviews(() => readClips());
 
 /*
+ * KEEP FULL MATCH RECORDINGS (off by default, main/services/kept-recordings.js):
+ * the switch, what an hour of play takes at each size (main's figures, from
+ * the recorder's bitrates), and Open folder, which opens main's own folder.
+ */
+const keepRecSeg = wireBoolSeg('keeprecordings', 'keepRecordings');
+const keepRecSize = document.getElementById('keep-rec-size');
+const keepRecOpen = document.getElementById('keep-rec-open');
+function paintKeepRec(cfg) {
+  markSeg(keepRecSeg, cfg.keepRecordings === true ? 'on' : 'off');
+  const g = cfg.keptGBPerHour;
+  keepRecSize.textContent = g && typeof g === 'object'
+    ? `Each match kept takes about ${g['480']} GB for every hour played at 480p, ${g['720']} GB at 720p and ${g['1080']} GB at 1080p.`
+    : '';
+}
+keepRecOpen.addEventListener('click', () => {
+  if (typeof window.occlara.openKeptRecordings === 'function') window.occlara.openKeptRecordings().catch(() => {});
+});
+
+/*
  * OPENED AT THE CLIPS ROW (9.1, Clips' Storage card, "Clear clips or change
  * the limit"): main keeps the row a page asked for a few seconds, and the
  * page takes it once as it comes on screen, then brings the row into view
@@ -983,6 +1002,7 @@ async function load() {
         paintRecording({ mode: cfg.recordingMode, res: cfg.recordingRes, autoOff: cfg.recordingAutoOff, last: cfg.recordingLast });
       }
       markSeg(clipCapSeg, String(cfg.clipCapGB || 10));
+      paintKeepRec(cfg);
       buildGamePicker(cfg.game || 'valorant', cfg.devGames === true);
       // ON is the default since 8.8, so the test is for an explicit false.
       markSeg(advancedSeg, cfg.advancedTips !== false ? 'on' : 'off');

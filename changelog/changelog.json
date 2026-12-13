@@ -1,5 +1,25 @@
 [
  {
+  "version": "9.4.2",
+  "date": "2026-12-12",
+  "title": "Keep your whole match",
+  "summary": "You can now keep the full recording of your matches on your PC, and your plan only points at the mistake your review told you to fix.",
+  "items": [
+   {
+    "kind": "new",
+    "text": "Settings, Recording: Keep full match recordings. Off by default. When it is on, each finished match is saved whole on this PC, ready to scrub through or show a coach. Nothing is uploaded, and Occlara stops keeping them when your drive runs low."
+   },
+   {
+    "kind": "fixed",
+    "text": "Your last fix, checked on the Progress page, could report a different mistake than the one your review asked you to fix. It now reports only that one."
+   },
+   {
+    "kind": "fixed",
+    "text": "Practice this under a review's plan could open drills for a mistake the plan did not name. It now opens the drills for your focus, and is hidden when the focus has none."
+   }
+  ]
+ },
+ {
   "version": "9.4.1",
   "date": "2026-12-10",
   "title": "Your coach tries again",
