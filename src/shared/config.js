@@ -16,6 +16,9 @@ const API = {
   MATCH_REVIEW: '/api/coach/match-review',
   DEATH_FORENSICS: '/api/coach/death-forensics',   // the frame before each teachable death
   DEATH_EXPLAIN:   '/api/coach/death-explain',     // Further explain on one death (8.13)
+  // Help improve the coach turned off: every review sample kept for the
+  // account is deleted (docs/claude/improve-coach.md, services/improve-coach.js).
+  SAMPLES_FORGET:  '/api/coach/samples/forget',
   // The changelog (server/routes/changelog.js): public, no auth, the What's
   // new page's background refresh of the copy bundled in src/shared.
   CHANGELOG:    '/api/changelog',
@@ -169,6 +172,16 @@ const STORE_DEFAULTS = {
   liveRatingAsked:   false,
   ratingWidgetToken: '',
   ratingWidgetPort:  0,
+  // HELP IMPROVE THE COACH (docs/claude/improve-coach.md): OFF until the
+  // player turns it on in Settings. On, each Valorant review asks the server
+  // to keep its facts (X-Occlara-Improve, api-client.js), only while the
+  // account it was turned on for is signed in (improveCoachAccount, a hash of
+  // it). Turned off, every sample kept is deleted: improveCoachForget, main's
+  // alone, lists the accounts a forget is owed for until the server says it
+  // is done for each (services/improve-coach.js).
+  improveCoach:        false,
+  improveCoachAccount: '',
+  improveCoachForget:  [],
   sounds:          true,         // the interface sounds: recording armed, stood down, the flag key heard
   flagKey:         'F8',         // the key that flags a death mid match (8.13, flag-key.js), '' for none
   // The Trainer's settings (docs/claude/trainer.md): sens, DPI, the scoped

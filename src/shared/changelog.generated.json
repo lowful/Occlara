@@ -1,5 +1,25 @@
 [
   {
+    "version": "9.4.3",
+    "date": "2026-12-13",
+    "title": "A shorter review",
+    "summary": "Your review now leads with one fix, the rounds it happened in, three key moments and one thing to keep doing, the rest one tap away.",
+    "items": [
+      {
+        "kind": "new",
+        "text": "The review opens on your fix for next match, then why: the mistake, every round it happened in as a tap to that round, and what your next review will count. Then three key moments, with their clips, and one strength to keep doing."
+      },
+      {
+        "kind": "new",
+        "text": "Your scoreboard, the four categories, every mistake and strength, the match rating and every round now sit under Full breakdown, closed until you open it."
+      },
+      {
+        "kind": "new",
+        "text": "Settings, Help improve the coach. Off by default. When on, the facts of each Valorant review (agents, map, rank band, rounds and numbers) are kept under a code, not your account. Never a name, Riot ID, the review's words or video. Turning it off deletes them."
+      }
+    ]
+  },
+  {
     "version": "9.4.2",
     "date": "2026-12-12",
     "title": "Keep your whole match",

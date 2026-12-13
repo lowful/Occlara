@@ -413,6 +413,8 @@ function snapshotConfig() {
     // The live rating and its widget, off unless turned on (never the token).
     liveRating:       store.get('liveRating') === true,
     liveRatingStream: store.get('liveRating') === true && store.get('liveRatingStream') === true,
+    // Help improve the coach, off unless turned on (never whether a forget is pending).
+    improveCoach:     store.get('improveCoach') === true,
     panelMinimized:  store.get('panelMinimized'),
     // The log window's keyboard hint counts its own appearances. Same trap as
     // language below: without it here, getConfig() reads undefined, the counter

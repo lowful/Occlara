@@ -137,6 +137,18 @@ const account = createAccountService({
 });
 /** The auth every request to the server sends (api-client.js authHeaders). */
 const authed = () => account.auth();
+// HELP IMPROVE THE COACH (docs/claude/improve-coach.md): the switch marks
+// every review request of the account it was turned on for (read when it is
+// sent), and turning it off asks the server to forget, again at each launch,
+// sign in and account state until it is done for that account. The account
+// is known only by a session's /me, as a hash of its email (accountOf),
+// never of its key, which a purchase moves.
+const { createImproveCoach, accountOf } = require('./services/improve-coach');
+const improveCoach = createImproveCoach({ store, post: (p, b) => api.post(p, b, authed, 15000),
+  who: () => (account.signedIn() ? accountOf(account.cached()) : null),
+  log: (...a) => console.log(...a) });
+api.setReviewHeaders(() => improveCoach.headers());
+account.onChange(() => { improveCoach.retry().catch(() => {}); });
 
 // THE YEAR RECORD (docs/claude/wrapped.md): one compact row per reviewed match,
 // never trimmed, written on every save of a review and taken back only by a
@@ -5682,6 +5694,8 @@ const controller = {
   },
   onConfigChanged() {
     flagKeyChosen = undefined;   // the flag key, read again (8.13)
+    // Help improve the coach turned off: the server forgets what it kept.
+    improveCoach.sync();
     // The live rating's two switches: applied now, not at the next tick.
     try { syncLiveRating(); } catch (e) { /* the tick tries again */ }
     if (engine && engine.setCaptureSpeed) engine.setCaptureSpeed(store.get('captureSpeed') || 'auto');
@@ -7171,6 +7185,8 @@ function logoutToActivation(reason) {
  * key form behind "Use a licence key".
  */
 function launchWithAccount() {
+  // A forget the server never confirmed is asked again (improve-coach.js).
+  improveCoach.retry();
   if (account.signedIn()) {
     launchMainApp();
     account.me({ force: true }).catch(() => {});
@@ -7183,6 +7199,7 @@ function launchWithAccount() {
 
 /** The browser sign in landed: the Sign in window goes and the app opens. */
 function onSignedIn() {
+  improveCoach.retry();
   state.licenseActive = true;
   state.licenseReason = '';
   state.notice = null;

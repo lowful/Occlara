@@ -1,6 +1,6 @@
 'use strict';
 
-const { SERVER_BASE_URL, TIMING } = require('../../shared/config');
+const { SERVER_BASE_URL, TIMING, API } = require('../../shared/config');
 // Which build is calling, so the server's live view can tell an updated client
 // from one still on an old release.
 const VERSION = (() => { try { return require('../../../package.json').version; } catch { return 'unknown'; } })();
@@ -30,6 +30,17 @@ function authHeaders(auth) {
   return out;
 }
 
+/*
+ * THE REVIEW'S OWN HEADERS (Help improve the coach, services/improve-coach.js):
+ * a provider asked when a POST to the review route is sent, so every review
+ * call site carries it and a retry of an old body carries what is true now.
+ * Read as authHeaders reads auth: one that throws or gives no object sends none.
+ */
+let reviewHeaders = null;
+function setReviewHeaders(fn) {
+  reviewHeaders = typeof fn === 'function' ? fn : null;
+}
+
 /**
  * Minimal POST helper for the Occlara backend. Always JSON, always bounded by
  * a timeout.
@@ -48,6 +59,7 @@ async function post(path, body, auth, timeoutMs, extraHeaders) {
         'Content-Type': 'application/json',
         'X-Occlara-Version': VERSION,
         ...authHeaders(auth),
+        ...(path === API.MATCH_REVIEW ? authHeaders(reviewHeaders) : {}),
         ...(extraHeaders || {}),
       },
       body: JSON.stringify(body || {}),
@@ -82,4 +94,4 @@ async function get(path, auth, timeoutMs) {
   }
 }
 
-module.exports = { post, get, authHeaders };
+module.exports = { post, get, authHeaders, setReviewHeaders };

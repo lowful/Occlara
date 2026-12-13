@@ -216,10 +216,10 @@
     return card;
   }
 
-  /** "R2", "R9", ... as chips, clickable when the caller can jump to a round. */
-  function roundChips(rounds, onRound) {
+  /** "R2", "R9", ... as chips, clickable when the caller can jump to a round; twelve unless the caller asks for more. */
+  function roundChips(rounds, onRound, max = 12) {
     const wrap = el('div', 'gv-rounds');
-    for (const n of (rounds || []).slice(0, 12)) {
+    for (const n of (rounds || []).slice(0, max)) {
       const chip = el(onRound ? 'button' : 'span', 'gv-rchip', `R${n}`);
       if (onRound) {
         chip.type = 'button';
@@ -428,7 +428,7 @@
     return ul;
   }
 
-  const api = { gradeCard, insightLists, progressStrip, chip, LEAD_NUM, scoreBadge, GRADE_NAME, GRADE_TIP, letterOf, tone, scoreTone, gradeTone, whyUngraded, checking, el };
+  const api = { gradeCard, insightLists, progressStrip, roundChips, chip, LEAD_NUM, scoreBadge, GRADE_NAME, GRADE_TIP, letterOf, tone, scoreTone, gradeTone, whyUngraded, checking, el };
   if (typeof window !== 'undefined') window.GradeView = api;
   // Node, for the test that holds the colour rule to grade.js. Nothing here
   // touches the DOM until a card is drawn, so requiring it is safe.

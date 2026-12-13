@@ -46,6 +46,10 @@ const RULES = Object.freeze({
   // are main's alone and never a page's to write.
   liveRating:       bool,
   liveRatingStream: bool,
+  // Help improve the coach (off by default, docs/claude/improve-coach.md).
+  // The account it is on for (improveCoachAccount) and the forgets owed
+  // (improveCoachForget) are main's alone.
+  improveCoach:     bool,
   ailogHintSeen:  (v) => Number.isInteger(v) && v >= 0 && v <= 1000,
   // Typed a character at a time, so a Riot ID without its # yet is a value.
   riotId:         (v) => typeof v === 'string' && v.length <= 64,

@@ -527,7 +527,7 @@ header {
 
 /* The key moments: a card a round, its picture at the left, its words beside,
    hairlines between, one under the other when narrow. */
-.v-km-wrap[hidden], .v-plan[hidden] { display: none; }
+.v-km-wrap[hidden], .v-plan[hidden], .v-keep[hidden] { display: none; }
 .v-kms { container: kms / inline-size; display: flex; flex-direction: column; }
 .v-km {
   display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: var(--space-6); align-items: start;
@@ -551,19 +551,30 @@ header {
 .v-km-open, .v-plan .v-practice { height: auto; padding: 0; color: var(--text-dim); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
 .v-km-open:hover { color: var(--text); }
 
-/* The plan: three labelled lines, then Practice this. */
+/* Why this fix: the mistake in bold, its sentence over its round chips in
+   one row, what the next review counts, then Practice this. */
 .v-plan-rows { margin: 0; display: flex; flex-direction: column; }
 .v-plan-row { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--space-5); padding: var(--space-3) 0; border-top: 1px solid var(--line); }
 .v-plan-row:last-child { border-bottom: 1px solid var(--line); }
 .v-plan-label { font-size: 13px; font-weight: 500; color: var(--text-mute); line-height: 1.55; }
 .v-plan-text { margin: 0; font-size: 15px; line-height: 1.55; color: var(--text); max-width: 62ch; text-wrap: pretty; }
-.v-plan-row:first-child .v-plan-text { font-weight: 600; }
+.v-plan-name { display: block; font-weight: 600; }
+.v-plan-text .gv-rounds { margin-top: var(--space-2); }
 .v-plan-acts { display: flex; gap: var(--space-3); }
 .v-plan .v-practice { padding: 0 var(--space-4); height: 32px; text-decoration: none; color: var(--text); }
 .v-plan .v-practice[hidden] { display: none; }
 @media (max-width: 620px) {
   .v-plan-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 }
+
+/* Keep doing: one strength, its title, its sentence and its round chips,
+   under a hairline; Full breakdown's own rule closes it. */
+.v-keep-body {
+  display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2);
+  padding: var(--space-3) 0; border-top: 1px solid var(--line);
+}
+.v-keep-title { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.55; color: var(--text); }
+.v-keep-detail { margin: 0; font-size: 15px; line-height: 1.55; color: var(--text-2); max-width: 62ch; text-wrap: pretty; }
 
 /* Full breakdown: one ruled row that opens what was the whole page. Under a
    review with no layers it is open and its row is not drawn. */
@@ -957,6 +968,12 @@ html.embedded .share {
 @media (prefers-reduced-motion: reduce) { .vd-agent-full { animation: none !important; } }
 /* Riot's scoreboard under the hero, a card. */
 .vd .v-stats-wrap { margin-top: 44px; padding: 22px 28px; border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--card); }
+/* The shorter page: under a review with layers the scoreboard opens the full
+   breakdown after the categories (review.js placeNumbers), the same card, and
+   the progress chips under it sit in the breakdown's own rhythm, not pulled
+   up to a hero that is no longer above them. */
+.v-full-body .v-stats-wrap { padding: 22px 28px; border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--card); }
+.v-full-body .v-prog { margin-top: 0; }
 .vd .v-verified, .vd .v-flags { margin-top: var(--space-4); }
 @media (max-width: 900px) { .vd-agent { display: none; } .vd-score { font-size: 112px; } }
 

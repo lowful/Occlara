@@ -271,8 +271,9 @@ function paintValorant(r, verdict) {
   paintOwed(r, owed);
   $('v-focus-wrap').hidden = !r.focus;
   paintFixLine($('v-focus'), r.focus || '');
-  // The three layers (plan C): what decided it, the key moments, the plan,
-  // and the full breakdown closed under them (paintLayers).
+  // The layers (plan C, then the shorter page): the verdict line, why this
+  // fix, the key moments, Keep doing, and the full breakdown closed under
+  // them (paintLayers).
   paintLayers(r);
   // Last match's result on its top mistake comes with the progress, after.
   $('v-focus-was').hidden = true;
@@ -311,25 +312,31 @@ function paintValorant(r, verdict) {
  * review in three layers"). The critique: about 21 blocks, three rankings of
  * the top mistake, no order to read it in. Now, top to bottom:
  *
- *   1. The Verdict and the one fix: the grade, the read's first sentence
- *      (what decided it) and the focus.
- *   2. The key moments: the rounds the coach wrote a line for (the server
- *      sends 3, at most 4), in round order, each a card.
- *   3. The plan: the focus as the habit, the mistake it fixes, what counts as
- *      progress (the mistake's own target) and Practice this.
+ *   1. The Verdict and the one fix: the grade, the verdict line (the sides
+ *      pattern's sentence where it names a stronger side, else the read's
+ *      first, else the sides' sentence) and the focus.
+ *   2. Why this fix (the shorter page, coach-plan.md stage 3): the mistake it
+ *      fixes, its sentence and every one of its round chips in one row, what
+ *      the next review counts (the mistake's own target) and Practice this.
+ *   3. The key moments: the rounds the coach wrote a line for, three at most
+ *      (a real coach keeps two to four points, coach-method.md), in round
+ *      order, each a card.
+ *   4. Keep doing: a strength counted in rounds, never one against the fix.
  *
- * Everything else, unchanged in what it does, behind Full breakdown, closed.
+ * Everything else, unchanged in what it does, behind Full breakdown, closed,
+ * Riot's scoreboard and the progress chips among it (placeNumbers).
  * ONE RANKING: the mistake the server's focusKey names is the plan's,
  * Practice this's and the first of the breakdown's lists, its hero card.
  * Where the focusKey names no listed mistake, or there is none, the hero card
  * and the key moments take the first listed (topMistake), and the plan and
  * Practice this take none (focusMistake): the plan, with only the fix to say
- * again, is hidden. A review with no focus (no AI text,
+ * again, is hidden, and no count is shown. A review with no focus (no AI text,
  * from Riot's record alone, saved before) has no layers: its breakdown is
  * open with no disclosure, the page as it was. Nothing here counts anything:
- * every word is the review's own.
+ * every word and number is the review's own, a count the length of a list
+ * of rounds it carries.
  */
-const MAX_MOMENTS = 4;
+const MAX_MOMENTS = 3;
 
 /** The mistake the focus is about: the server's focusKey where the list holds it, else the first. */
 function topMistake(r) {
@@ -363,7 +370,7 @@ function layered(r) {
   return !!(r && r.kind === 'valorant' && r.locked !== true && typeof r.focus === 'string' && r.focus.trim());
 }
 
-/** The rounds with a coach's line, in round order; past four (a review saved before), the top mistake's first. */
+/** The rounds with a coach's line, in round order; past three (a review saved before), the top mistake's first. */
 function keyMoments(r) {
   const rounds = (Array.isArray(r.rounds) ? r.rounds : [])
     .filter((c) => c && Number.isInteger(c.n) && typeof c.why === 'string' && c.why.trim());
@@ -448,25 +455,47 @@ function paintKeyMoments(r, on) {
   for (const c of list) host.append(momentCard(c, r.frameData));
 }
 
-/** The plan: the focus as the habit, the mistake it fixes, what counts as progress, and Practice this. */
+/**
+ * Why this fix: the mistake it fixes, its sentence and its round chips in one
+ * row, what the next review counts, and Practice this.
+ */
 function paintPlan(r, on) {
-  // What it fixes, what counts as progress and Practice this only of the
-  // mistake the focus names (focusMistake), never the first listed one
-  // standing in for it: with none, Practice this is hidden.
+  // Every row and Practice this only of the mistake the focus names
+  // (focusMistake), never the first listed one standing in for it: with none,
+  // the block is hidden. THE COUNT IS ITS ROUNDS: a mistake's count without
+  // rounds (low-headshots: count 1, rounds []) is a flag, not a count, so it
+  // shows no number.
+  //
+  // ONE ROW SAYS IT ONCE: the title in bold, its sentence, its chips. The
+  // sentence states the count or lists the rounds, so the title carries the
+  // count only where there is no sentence. EVERY ROUND IT COUNTS is a chip,
+  // none cut (roundChips' twelve is the breakdown's), so the chips are the
+  // count the sentence and the hero state.
   const fixes = on ? focusMistake(r) : null;
   const rows = [];
-  if (on) {
-    const focus = String(r.focus || '');
-    const at = focus.indexOf(': ');
-    if (at > 0) rows.push(['The habit', focus.slice(0, at)]);
-    if (fixes && typeof fixes.title === 'string' && fixes.title) rows.push(['What it fixes', fixes.title]);
-    if (fixes && typeof fixes.target === 'string' && fixes.target) rows.push(['What counts as progress', fixes.target]);
+  let said = 0;
+  if (fixes) {
+    const rounds = Array.isArray(fixes.rounds) ? fixes.rounds.filter((n) => Number.isInteger(n)) : [];
+    const n = rounds.length;
+    const title = typeof fixes.title === 'string' && fixes.title ? fixes.title : '';
+    const detail = typeof fixes.detail === 'string' && fixes.detail ? fixes.detail : '';
+    const head = title ? [el('strong', 'v-plan-name', n && !detail ? `${title}, ${n} round${n === 1 ? '' : 's'}` : title)] : [];
+    const body = [...(detail ? [el('span', 'v-plan-detail', detail)] : []),
+      ...(n ? [window.GradeView.roundChips(rounds, goRound, Infinity)] : [])];
+    said = head.length + (body.length ? 1 : 0);
+    if (said) rows.push(['What it fixes', [...head, ...body]]);
+    if (typeof fixes.target === 'string' && fixes.target) {
+      rows.push(['Next review counts', [fixes.target]]);
+      said += 1;
+    }
   }
   const host = $('v-plan');
   host.replaceChildren();
-  for (const [label, text] of rows) {
+  for (const [label, parts] of rows) {
     const row = el('div', 'v-plan-row');
-    row.append(el('dt', 'v-plan-label', label), el('dd', 'v-plan-text', text));
+    const text = el('dd', 'v-plan-text');
+    text.append(...parts);
+    row.append(el('dt', 'v-plan-label', label), text);
     host.append(row);
   }
   // PRACTISE THIS (the Practice page): the focus's mistake's drills, opened on it. Valorant's alone.
@@ -476,7 +505,7 @@ function paintPlan(r, on) {
   practice.dataset.key = can ? fixes.key : '';
   practice.dataset.title = can && typeof fixes.title === 'string' ? fixes.title : '';
   // A plan that would only say the fix again is not shown.
-  $('v-plan-wrap').hidden = !(fixes && (rows.length > 1 || can));
+  $('v-plan-wrap').hidden = !(fixes && (said > 1 || can));
 }
 
 /** Full breakdown open or closed; a review with no layers has it open and no disclosure. */
@@ -487,14 +516,68 @@ function setFull(open, asked) {
   if (open && asked) arriveRows();
 }
 
+/**
+ * Keep doing: a strength the review counted in rounds, in What went well's
+ * order (insights.js pushes the scoreline last, and it has no rounds), and
+ * NEVER ONE AGAINST THE FIX (coach-method.md P8): Opened rounds is not kept
+ * beside a fix about dying first or early, and a strength in none of the fix's
+ * rounds goes before one that shares them. None left, or no layers: hidden.
+ */
+const KEEP_AGAINST = { 'first-kill': ['first-death', 'early'] };
+function paintKeep(r, on) {
+  const all = on && r.insights && Array.isArray(r.insights.strengths) ? r.insights.strengths : [];
+  const fits = all.filter((x) => x && typeof x.title === 'string' && x.title && Array.isArray(x.rounds)
+    && x.rounds.some((n) => Number.isInteger(n)) && !(Object.hasOwn(KEEP_AGAINST, x.key) ? KEEP_AGAINST[x.key] : []).includes(r.focusKey));
+  const fixes = focusMistake(r);
+  const lost = new Set(fixes && Array.isArray(fixes.rounds) ? fixes.rounds : []);
+  const s = fits.find((x) => !x.rounds.some((n) => lost.has(n))) || fits[0] || null;
+  const host = $('v-keep');
+  host.replaceChildren();
+  $('v-keep-wrap').hidden = !s;
+  if (!s) return;
+  host.append(el('p', 'v-keep-title', s.title));
+  if (typeof s.detail === 'string' && s.detail) host.append(el('p', 'v-keep-detail', s.detail));
+  host.append(window.GradeView.roundChips(s.rounds.filter((n) => Number.isInteger(n)), goRound, Infinity));
+}
+
+/**
+ * The progress chips and Riot's scoreboard: under a review with layers they
+ * open the full breakdown after the grade's categories, the chips beside the
+ * grade they are about; otherwise (no focus,
+ * locked) they stay where the page always had them, the scoreboard in the
+ * hero and the chips under it. Moved, never copied, so any call order holds.
+ */
+function placeNumbers(on) {
+  const stats = $('v-stats-wrap');
+  const prog = $('v-prog');
+  if (on) {
+    const read = $('v-summary-wrap');
+    read.parentNode.insertBefore(prog, read);
+    read.parentNode.insertBefore(stats, read);
+  } else {
+    $('v-verdict').insertBefore(stats, $('v-verified'));
+    $('v-plan-wrap').parentNode.insertBefore(prog, $('v-plan-wrap'));
+  }
+}
+
 function paintLayers(r) {
   const on = layered(r);
   const lines = Array.isArray(r.summaryLines) && r.summaryLines.length ? r.summaryLines : r.summary ? [r.summary] : [];
-  const decided = on && r.summary && typeof lines[0] === 'string' ? lines[0] : '';
+  // THE VERDICT LINE: how the sides went, as the review counted them (the
+  // sides pattern), where it names the stronger side; else the read's first
+  // sentence; else the sides' sentence that names none ("Neither side was
+  // clearly stronger", "level"), which says only the score again.
+  const sides = on && Array.isArray(r.patterns)
+    ? r.patterns.find((p) => p && p.key === 'sides' && typeof p.text === 'string' && p.text) : null;
+  const named = !!sides && (sides.text.startsWith('Attack was your stronger side') || sides.text.startsWith('Defence was your stronger side'));
+  const read = r.summary && typeof lines[0] === 'string' ? lines[0] : '';
+  const decided = !on ? '' : named ? sides.text : read || (sides ? sides.text : '');
   $('v-decided').textContent = decided;
   $('v-decided').hidden = !decided;
-  paintKeyMoments(r, on);
+  placeNumbers(on);
   paintPlan(r, on);
+  paintKeyMoments(r, on);
+  paintKeep(r, on);
   $('v-full').hidden = false;
   $('v-full-toggle').hidden = !on;
   $('v-full').classList.toggle('layered', on);
@@ -3201,16 +3284,19 @@ function paintLockedValorant(r) {
     r.imported ? (r.matchId || r.verified ? 'Imported recording' : "Imported recording, not matched to Riot's record") : null].filter(Boolean).join('  ·  ');
   $('v-verified').hidden = true;
   $('v-verified').textContent = '';
+  // The scoreboard is what a locked review keeps: in the hero, as always.
+  placeNumbers(false);
   paintStats(r);
   // The comparison under each number is the player's own average, kept: it
   // is Riot's numbers against Riot's numbers, no grade in it.
   for (const id of ['v-summary-wrap', 'v-rounds-wrap', 'v-study-wrap', 'v-refused-wrap', 'v-rating-wrap']) $(id).hidden = true;
   $('v-rounds').replaceChildren();
-  // No layers either (plan C): what decided it, the moments, the plan.
+  // No layers either (plan C): the verdict line, the plan, the moments, Keep doing.
   $('v-decided').hidden = true;
   $('v-decided').textContent = '';
   paintKeyMoments(r, false);
   paintPlan(r, false);
+  paintKeep(r, false);
   $('v-full-toggle').hidden = true;
   $('v-full').classList.remove('layered');
   setFull(true);

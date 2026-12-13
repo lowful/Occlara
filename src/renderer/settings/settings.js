@@ -67,6 +67,8 @@ function wireBoolSeg(id, key) {
   return seg;
 }
 const advancedSeg = wireBoolSeg('advanced', 'advancedTips');
+// Help improve the coach, off unless turned on (main's improve-coach.js).
+const improveSeg = wireBoolSeg('improvecoach', 'improveCoach');
 /*
  * THE AI LOG, LOCKED ON BOTH WAYS (8.9, the owner's rule: "if the recording
  * setting is on, lock the captures, vice versa"). A Valorant review finds
@@ -1006,6 +1008,7 @@ async function load() {
       buildGamePicker(cfg.game || 'valorant', cfg.devGames === true);
       // ON is the default since 8.8, so the test is for an explicit false.
       markSeg(advancedSeg, cfg.advancedTips !== false ? 'on' : 'off');
+      markSeg(improveSeg, cfg.improveCoach === true ? 'on' : 'off');
       paintAiLog();
       // The log stored off (an install from before the lock): main writes it
       // whatever is stored (index.js startAiLog), and it is stored on here so
